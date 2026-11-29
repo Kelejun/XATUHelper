@@ -132,11 +132,23 @@ struct MainTabView: View {
             }
         }
         .onOpenURL { url in
-            guard url.scheme == "xatuhelper", url.host == "timetable" else { return }
-            timetableWeek = nil
-            showsSettings = false
-            sidebarSelection = .timetable
-            selection = .timetable
+            guard url.scheme == "xatuhelper" else { return }
+            switch url.host {
+            case "timetable":
+                timetableWeek = nil
+                showsSettings = false
+                sidebarSelection = .timetable
+                selection = .timetable
+            case "exam":
+                showsSettings = false
+                if usesWorkspace {
+                    sidebarSelection = .exam
+                } else {
+                    app.deepLink = .exam
+                }
+            default:
+                break
+            }
         }
         .onChange(of: sidebarSelection) { _, page in
             guard let page else { return }

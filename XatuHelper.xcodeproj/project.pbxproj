@@ -503,6 +503,10 @@
 					"$(inherited)",
 					"-weak_framework",
 					ActivityKit,
+					"-Wl,-weak_reference_mismatches,weak",
+					"-Wl,-U,_$s11ActivityKit0A5StyleO8standardyA2CmFWC",
+					"-Wl,-U,_$s11ActivityKit0A5StyleOMa",
+					"-Wl,-U,_$s11ActivityKit0A5StyleOMn",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.cell.xatuapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -537,6 +541,10 @@
 					"$(inherited)",
 					"-weak_framework",
 					ActivityKit,
+					"-Wl,-weak_reference_mismatches,weak",
+					"-Wl,-U,_$s11ActivityKit0A5StyleO8standardyA2CmFWC",
+					"-Wl,-U,_$s11ActivityKit0A5StyleOMa",
+					"-Wl,-U,_$s11ActivityKit0A5StyleOMn",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.cell.xatuapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
