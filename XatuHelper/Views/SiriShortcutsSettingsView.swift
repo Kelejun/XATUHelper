@@ -40,6 +40,89 @@ struct SiriShortcutsSettingsView: View {
                 Text("在系统「快捷指令」App 中可查看所有 XATune 指令，或通过「自动化」按时间、专注模式与操作按钮自动触发。")
             }
 
+            Section {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "waveform.circle.fill")
+                            .font(.title2)
+                            .foregroundStyle(.tint)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Siri 唤醒读音与别名")
+                                .font(.headline)
+                            Text("对 Siri 说话时可按下方读音或别名直接唤醒")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("XATune")
+                                .font(.title3.weight(.bold))
+                            Spacer()
+                            Text("X-A-Tune")
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(.tint.opacity(0.14), in: Capsule())
+                                .foregroundStyle(.tint)
+                        }
+                        Text("/ˌeks eɪ tjuːn/")
+                            .font(.subheadline.monospaced())
+                            .foregroundStyle(.primary)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("也可用以下别名唤醒")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+
+                        HStack(spacing: 8) {
+                            Text("仙宫小助手")
+                                .font(.subheadline.weight(.semibold))
+                            Spacer()
+                            Text("中文直呼")
+                                .font(.caption.weight(.medium))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Color(.tertiarySystemFill), in: Capsule())
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Divider()
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text("XATUHelper")
+                                    .font(.subheadline.weight(.semibold))
+                                Spacer()
+                                Text("X-A-T-U-Helper")
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(Color(.tertiarySystemFill), in: Capsule())
+                                    .foregroundStyle(.primary)
+                            }
+                            Text("/ˌeks eɪ tiː juː ˈhelpər/")
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(Color(.separator).opacity(0.35), lineWidth: 0.5)
+                    )
+                }
+                .padding(.vertical, 6)
+            }
+
             Section("内置指令与 Siri 短语") {
                 shortcutRow(
                     icon: "calendar",

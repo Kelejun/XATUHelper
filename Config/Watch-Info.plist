@@ -8,6 +8,27 @@
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
 	<string>XATune</string>
+	<key>CFBundleSpokenName</key>
+	<string>X A Tune</string>
+	<key>INAlternativeAppNames</key>
+	<array>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>X A Tune</string>
+			<key>INAlternativeAppNamePronunciationHint</key>
+			<string>X A Tune</string>
+		</dict>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>仙宫小助手</string>
+		</dict>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>XATUHelper</string>
+			<key>INAlternativeAppNamePronunciationHint</key>
+			<string>X A T U Helper</string>
+		</dict>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
