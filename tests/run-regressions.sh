@@ -34,3 +34,9 @@ swiftc -module-cache-path "$build_dir/modules" \
   XatuHelper/Services/WidgetSnapshot.swift tests/ExamDisplayTests.swift \
   -o "$build_dir/exam-display"
 "$build_dir/exam-display"
+swiftc -module-cache-path "$build_dir/modules" \
+  XatuHelper/Models/Course.swift XatuHelper/Models/Exam.swift \
+  XatuHelper/Models/TimetableEdit.swift XatuHelper/Models/PeriodSchedule.swift \
+  XatuHelper/Intents/ShortcutDataReader.swift tests/ShortcutScheduleTests.swift \
+  -o "$build_dir/shortcut-schedule"
+"$build_dir/shortcut-schedule"

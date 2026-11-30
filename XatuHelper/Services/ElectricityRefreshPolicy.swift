@@ -37,11 +37,11 @@ enum ElectricityRefreshSettings {
 }
 
 enum ElectricityRefreshSource: Equatable {
-    case manual, automatic, background
+    case manual, automatic, background, shortcut
 
     var isAllowed: Bool {
         switch self {
-        case .manual: return true
+        case .manual, .shortcut: return true
         case .automatic: return ElectricityRefreshSettings.automaticEnabled
         case .background: return ElectricityRefreshSettings.backgroundEnabled
         }

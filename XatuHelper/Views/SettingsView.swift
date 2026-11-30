@@ -95,6 +95,9 @@ struct SettingsContent: View {
                             .withReminderPreviewData()
                             .navigationBarTitleDisplayMode(.inline)
                     }
+                    NavigationLink("Siri 与快捷指令") {
+                        SiriShortcutsSettingsView()
+                    }
                 }
                 NavigationLink {
                     TimetableSettingsContent()

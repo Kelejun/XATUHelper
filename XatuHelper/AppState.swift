@@ -91,6 +91,7 @@ final class AppState: ObservableObject {
     @Published var planCatalog = PlanCatalog(updatedAt: .distantPast, courses: [])
     @Published var inAppNotice: InAppNotice?
     @Published var deepLink: DeepLink?
+    @Published var pendingCampusPage: CampusPage?
     @Published var planFetchedAt: Date?
     @Published var planLoading = false
     @Published var planError: String?
@@ -1093,7 +1094,7 @@ final class AppState: ObservableObject {
     func refreshElectricity(source: ElectricityRefreshSource = .manual) async -> Bool {
         guard !isDemoMode else { return true }
         guard let dorm, isLoggedIn, !electricityLoading, source.isAllowed, !Task.isCancelled else { return false }
-        if source != .manual, ElectricityRefreshPolicy.hasRefreshedToday(
+        if source != .manual && source != .shortcut, ElectricityRefreshPolicy.hasRefreshedToday(
             checkedAt: electricityCheckedAt, hasBalance: electricityBalance != nil, now: Date()
         ) {
             ElectricityRefreshSettings.awaitingForeground = false

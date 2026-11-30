@@ -163,6 +163,16 @@ struct MainTabView: View {
         .onReceive(NotificationCenter.default.publisher(for: RefreshRequest.notification)) { _ in
             Task { await handlePendingRefresh() }
         }
+        .onChange(of: app.pendingCampusPage, initial: true) { _, target in
+            guard let target else { return }
+            app.pendingCampusPage = nil
+            showsSettings = false
+            if target == .timetable {
+                timetableWeek = nil
+            }
+            sidebarSelection = target
+            selection = target == .home ? .home : target == .timetable ? .timetable : .info
+        }
     }
 
     private var workspace: some View {

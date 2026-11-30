@@ -20,6 +20,7 @@ struct RefreshElectricityIntent: AppIntent {
     static var title: LocalizedStringResource = "刷新电费"
     static var description = IntentDescription("打开 App 并刷新电费余额。")
     static var openAppWhenRun: Bool = true
+    static var isDiscoverable: Bool = false
 
     func perform() async throws -> some IntentResult {
         UserDefaults.standard.set(true, forKey: RefreshRequest.electricityKey)

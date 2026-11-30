@@ -1,4 +1,5 @@
 import ActivityKit
+import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -18,6 +19,8 @@ struct XatuHelperApp: App {
     init() {
         CourseActivityController.migratePreferences()
         let state = AppState()
+        AppDependencyManager.shared.add(dependency: state)
+        XATuneShortcuts.updateAppShortcutParameters()
         _permissionReview = StateObject(wrappedValue: NotificationPermissionReview(hasCachedAccount: state.isLoggedIn))
         _app = StateObject(wrappedValue: state)
         // Activate even for a background launch triggered by the paired watch.
