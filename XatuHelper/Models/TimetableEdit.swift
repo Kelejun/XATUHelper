@@ -73,6 +73,9 @@ struct TimetableEdit: Codable, Identifiable {
         var day: Int
         var startPeriod: Int
         var room: String? = nil
+        var weekOffset: Int? = nil
+
+        var effectiveWeekOffset: Int { weekOffset ?? 0 }
     }
 
     enum Change: Codable {
@@ -155,13 +158,19 @@ struct EditedTimetable {
             for (index, anchor) in source.weeks.enumerated() {
                 let week = anchor.resolve(monday: monday)
                 guard TimetableDates.weeks.contains(week) else { continue }
+                let targetWeek = destination.map { week + $0.effectiveWeekOffset } ?? week
                 let ids = source.replacements[index] ?? source.ids
                 let matches = ids.compactMap { id -> CourseOccurrence? in
                     guard let occurrence = byID[id], occurrence.weeks.contains(week) else { return nil }
                     return occurrence
                 }.sorted { $0.period < $1.period }
                 guard !matches.isEmpty, matches.count == ids.count,
-                      destination.map({ $0.startPeriod >= 1 && $0.startPeriod + matches.count - 1 <= unitCount }) ?? true else {
+                      destination.map({
+                          TimetableDates.weeks.contains(targetWeek)
+                              && (1...7).contains($0.day)
+                              && $0.startPeriod >= 1
+                              && $0.startPeriod + matches.count - 1 <= unitCount
+                      }) ?? true else {
                     pending[edit.id, default: []].append(week)
                     continue
                 }
@@ -176,7 +185,7 @@ struct EditedTimetable {
                         moved.day = destination.day
                         moved.period = destination.startPeriod + offset
                         moved.room = destination.room ?? original.room
-                        moved.weeks = [week]
+                        moved.weeks = [targetWeek]
                         insert(moved)
                     }
                 }

@@ -59,6 +59,7 @@ struct TimetableEditSheet: View {
     @State private var firstDate = Date()
     @State private var lastDate = Date()
     @State private var selectedWeeks: Set<Int> = []
+    @State private var weekOffset = 0
     @State private var error: String?
     @State private var conflicts: [TimetableConflict] = []
     @State private var editID = UUID()
@@ -109,9 +110,44 @@ struct TimetableEditSheet: View {
     private var maximumStart: Int { max(1, app.unitCount - (operation.block?.span ?? 1) + 1) }
     private var trimmedRoom: String { room.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    private var weekOffsetRange: ClosedRange<Int> {
+        guard let first = selectedWeeks.min(), let last = selectedWeeks.max() else { return 0...0 }
+        let lower = TimetableDates.weeks.lowerBound - first
+        let upper = TimetableDates.weeks.upperBound - last
+        return lower <= upper ? lower...upper : 0...0
+    }
+
+    private var singleSelectedWeek: Int? {
+        selectedWeeks.count == 1 ? selectedWeeks.first : nil
+    }
+
+    private var effectiveWeekOffset: Int {
+        min(max(weekOffset, weekOffsetRange.lowerBound), weekOffsetRange.upperBound)
+    }
+
+    private var targetWeekBinding: Binding<Int> {
+        Binding(
+            get: {
+                guard let base = singleSelectedWeek else { return firstWeek }
+                return min(max(base + effectiveWeekOffset, TimetableDates.weeks.lowerBound), TimetableDates.weeks.upperBound)
+            },
+            set: { newValue in
+                guard let base = singleSelectedWeek else { return }
+                weekOffset = newValue - base
+            }
+        )
+    }
+
+    private var clampedWeekOffsetBinding: Binding<Int> {
+        Binding(
+            get: { effectiveWeekOffset },
+            set: { weekOffset = $0 }
+        )
+    }
+
     private var changesTime: Bool {
         guard let block = operation.block else { return true }
-        return block.day != day || block.startPeriod != start
+        return block.day != day || block.startPeriod != start || effectiveWeekOffset != 0
     }
 
     private var valid: Bool {
@@ -133,6 +169,19 @@ struct TimetableEditSheet: View {
                     }
                     if mode == .move {
                         Section("课程安排") {
+                            if singleSelectedWeek != nil {
+                                weekPicker("目标周次", selection: targetWeekBinding, range: TimetableDates.weeks)
+                            } else if !selectedWeeks.isEmpty {
+                                Picker("周次调整", selection: clampedWeekOffsetBinding) {
+                                    ForEach(Array(weekOffsetRange), id: \.self) { offset in
+                                        Text(weekOffsetLabel(offset)).tag(offset)
+                                    }
+                                }
+                                if effectiveWeekOffset != 0 {
+                                    let targets = selectedWeeks.sorted().map { $0 + effectiveWeekOffset }
+                                    LabeledContent("调至周次", value: "第 \(weekList(targets)) 周")
+                                }
+                            }
                             weekdayButtons(singleSelection: true)
                             periodPicker("起始节次", selection: $start, range: 1...maximumStart)
                             LabeledContent("结束节次", value: "第 \(start + block.span - 1) 节")
@@ -169,6 +218,14 @@ struct TimetableEditSheet: View {
                 }
             }
             .onAppear(perform: initialize)
+            .onChange(of: selectedWeeks) { _, _ in
+                let range = weekOffsetRange
+                if weekOffset < range.lowerBound {
+                    weekOffset = range.lowerBound
+                } else if weekOffset > range.upperBound {
+                    weekOffset = range.upperBound
+                }
+            }
             .onChange(of: draftKey) { _, _ in clearConflicts() }
         }
     }
@@ -176,7 +233,7 @@ struct TimetableEditSheet: View {
     private var draftKey: [String] {
         [name, teacher, room, String(day), days.sorted().description, String(start), String(end),
          rangeMode.rawValue, String(firstWeek), String(lastWeek), firstDate.description,
-         lastDate.description, selectedWeeks.sorted().description]
+         lastDate.description, selectedWeeks.sorted().description, String(effectiveWeekOffset)]
     }
 
     @ViewBuilder private var addFields: some View {
@@ -313,6 +370,11 @@ struct TimetableEditSheet: View {
         }
     }
 
+    private func weekOffsetLabel(_ offset: Int) -> String {
+        if offset == 0 { return "不跨周" }
+        return offset > 0 ? "延后 \(offset) 周" : "提前 \(-offset) 周"
+    }
+
     private func weekSelection(_ block: CourseBlock) -> some View {
         let available = block.weeks.filter(TimetableDates.weeks.contains).sorted()
         let upcoming = available.filter { $0 >= week }
@@ -405,7 +467,10 @@ struct TimetableEditSheet: View {
                     }
                 )
                 let roomOverride = trimmedRoom == block.room ? nil : trimmedRoom
-                change = mode == .move ? .move(source, .init(day: day, startPeriod: start, room: roomOverride)) : .remove(source)
+                let offsetOverride = effectiveWeekOffset == 0 ? nil : effectiveWeekOffset
+                change = mode == .move
+                    ? .move(source, .init(day: day, startPeriod: start, room: roomOverride, weekOffset: offsetOverride))
+                    : .remove(source)
             } else {
                 change = .add(course)
             }

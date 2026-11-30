@@ -72,6 +72,10 @@ private struct TimetableHistoryDetail: View {
                         if let source = edit.source {
                             let weeks = source.weeks.map { $0.resolve(monday: app.semesterStartMonday) }
                             LabeledContent("影响周次", value: weeks.map(String.init).joined(separator: "、"))
+                            if case .move(_, let destination) = edit.change, destination.effectiveWeekOffset != 0 {
+                                let targets = weeks.map { $0 + destination.effectiveWeekOffset }
+                                LabeledContent("调至周次", value: targets.map(String.init).joined(separator: "、"))
+                            }
                         }
                     }
                     if let source = edit.source, let weeks = app.pendingTimetableEdits[edit.id] {
@@ -155,9 +159,15 @@ private struct TimetableHistoryDetail: View {
             error = TimetableEditError.sourceChanged.localizedDescription
             return
         }
-        let blocks = result.occurrences.courseBlocks().filter { $0.weeks.contains(week) }.map { block in
+        let targetWeek: Int
+        if case .move(_, let destination) = edit.change {
+            targetWeek = week + destination.effectiveWeekOffset
+        } else {
+            targetWeek = week
+        }
+        let blocks = result.occurrences.courseBlocks().filter { $0.weeks.contains(targetWeek) }.map { block in
             var copy = block
-            copy.weeks = [week]
+            copy.weeks = [targetWeek]
             return copy
         }
         let added = blocks.filter { $0.id.hasPrefix(edit.prefix) }
