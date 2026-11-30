@@ -480,8 +480,11 @@ struct TimetableEditSheet: View {
             guard result.pending[editID] == nil else { throw TimetableEditError.sourceChanged }
             let blocks = result.occurrences.courseBlocks()
             let added = blocks.filter { $0.id.hasPrefix(edit.prefix) }
+            let others = blocks.filter {
+                !$0.id.hasPrefix(edit.prefix) && TimetableDisplaySettings.shouldDisplay($0)
+            }
             let found = changesTime
-                ? TimetableConflict.find(added: added, among: blocks.filter { !$0.id.hasPrefix(edit.prefix) })
+                ? TimetableConflict.find(added: added, among: others)
                 : []
             if !found.isEmpty, accepted != conflictSignature(found) {
                 conflicts = found

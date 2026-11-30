@@ -189,6 +189,26 @@ struct TimetableSnapshot: Codable {
     var currentSemesterID: String?
     var kind: String?
     var manualWeekAnchor: WeekAnchor? = nil
+    var includesHiddenCourses: Bool? = nil
+}
+
+enum TimetableDisplaySettings {
+    static let hideRemoteCoursesKey = "hideRemoteCourses"
+
+    static var hideRemoteCourses: Bool {
+        if UserDefaults.standard.object(forKey: hideRemoteCoursesKey) == nil {
+            return true
+        }
+        return UserDefaults.standard.bool(forKey: hideRemoteCoursesKey)
+    }
+
+    static func shouldDisplay(_ occurrence: CourseOccurrence, hideRemoteCourses: Bool = Self.hideRemoteCourses) -> Bool {
+        !hideRemoteCourses || (!occurrence.isRemote && !occurrence.isPlaceholder)
+    }
+
+    static func shouldDisplay(_ block: CourseBlock, hideRemoteCourses: Bool = Self.hideRemoteCourses) -> Bool {
+        !hideRemoteCourses || (!block.isRemote && !block.isPlaceholder)
+    }
 }
 
 extension String {

@@ -55,18 +55,18 @@ struct ElectricityRefreshSettingsSection: View {
             Text("电费")
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
-                Text("自动刷新每天成功一次并保存余额记录；关闭后仅手动查询。")
-                if automaticEnabled && backgroundEnabled {
-                    Text("每天 00:01 后申请由系统择机唤醒，不能保证准时或每天执行。若后台查询失败，将暂停后台尝试，等下次主动打开 App 补查成功后恢复。")
-                    Text("请勿在多任务界面上划关闭 App，否则后台自动刷新电费可能不生效。")
+                if !automaticEnabled {
+                    Text("关闭后仅手动查询。")
+                } else if backgroundEnabled {
+                    Text("每天零点后由系统择机后台刷新，失败后待下次打开 App 补查恢复；请勿上划关闭 App。")
                     if exitReminderEnabled {
-                        Text("退出时提醒需要通知权限。App 挂起后被划掉通常没有退出回调，因此不能保证提醒。")
+                        Text("退出提醒需通知权限，App 挂起后被划掉可能无法触发。")
                         if showDiagnostics {
-                            Text("测试通知只验证通知权限与投递，不代表能检测退出。")
+                            Text("测试通知仅用于验证通知权限与投递。")
                         }
                     }
-                } else if automaticEnabled {
-                    Text("每天第一次打开 App 时查询余额。开启后台自动刷新后，也会尝试在后台查询。")
+                } else {
+                    Text("每天首次打开 App 时自动刷新并记录余额。")
                 }
             }
         }

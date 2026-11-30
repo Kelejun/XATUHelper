@@ -110,7 +110,9 @@ struct SettingsContent: View {
                 Button {
                     versionTapCount += 1
                     if versionTapCount >= 5 {
-                        showCheckinLocation = true
+                        withAnimation {
+                            showCheckinLocation.toggle()
+                        }
                         versionTapCount = 0
                     }
                 } label: {
@@ -169,9 +171,9 @@ private struct ReminderSettingsContent: View {
 
     var body: some View {
         Form {
+            CalendarSyncSettingsSection()
             ClassNotificationSection()
             ExamNotificationSection()
-            CalendarSyncSettingsSection()
         }
         .formStyle(.grouped)
         .navigationTitle("提醒")
@@ -227,6 +229,7 @@ struct TimetableSettingsContent: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draftWeek = 1
     @AppStorage("hideWeekend") private var hideWeekend = false
+    @AppStorage(TimetableDisplaySettings.hideRemoteCoursesKey) private var hideRemoteCourses = true
 
     private static let weekRange = TimetableDates.weeks
 
@@ -234,6 +237,7 @@ struct TimetableSettingsContent: View {
         Form {
             Section("显示") {
                 Toggle("隐藏周末", isOn: $hideWeekend)
+                Toggle("隐藏线上等课程", isOn: $hideRemoteCourses)
                 if let fetchedAt = app.fetchedAt {
                     LabeledContent(
                         "上次更新",
@@ -273,6 +277,12 @@ struct TimetableSettingsContent: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             draftWeek = app.currentWeek
+        }
+        .onChange(of: hideRemoteCourses) { _, hidden in
+            app.publishWidgetSnapshot()
+            if !hidden, app.needsRefreshForHiddenCourses {
+                Task { await app.refreshHiddenCoursesIfNeeded() }
+            }
         }
     }
 }

@@ -13,6 +13,7 @@ struct TimetableView: View {
     @State private var showAddCourse = false
     @State private var showTimetableEdits = false
     @AppStorage("hideWeekend") private var hideWeekend = false
+    @AppStorage(TimetableDisplaySettings.hideRemoteCoursesKey) private var hideRemoteCourses = true
     /// 周次由主导航持有，折叠／展开重建布局时继续停留在所选周。
     @Binding var visibleWeek: Int?
 
@@ -24,14 +25,18 @@ struct TimetableView: View {
 
     /// 当前学期数据里最早出现课程的周
     private var firstWeekWithCourses: Int {
-        let weeks = app.occurrences.flatMap { $0.weeks }
+        let weeks = app.occurrences
+            .filter { TimetableDisplaySettings.shouldDisplay($0, hideRemoteCourses: hideRemoteCourses) }
+            .flatMap { $0.weeks }
         return weeks.min() ?? 1
     }
 
     private static let weekRange = TimetableDates.weeks
 
     private func blocks(for target: Int) -> [CourseBlock] {
-        app.occurrences(in: target).courseBlocks()
+        app.occurrences(in: target)
+            .filter { TimetableDisplaySettings.shouldDisplay($0, hideRemoteCourses: hideRemoteCourses) }
+            .courseBlocks()
     }
 
     /// 表头上显示日期用。只有当前学期知道第一周的周一，往届学期不显示日期。

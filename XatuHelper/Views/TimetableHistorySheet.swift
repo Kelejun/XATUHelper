@@ -171,7 +171,10 @@ private struct TimetableHistoryDetail: View {
             return copy
         }
         let added = blocks.filter { $0.id.hasPrefix(edit.prefix) }
-        let conflicts = TimetableConflict.find(added: added, among: blocks.filter { !$0.id.hasPrefix(edit.prefix) })
+        let others = blocks.filter {
+            !$0.id.hasPrefix(edit.prefix) && TimetableDisplaySettings.shouldDisplay($0)
+        }
+        let conflicts = TimetableConflict.find(added: added, among: others)
         if conflicts.isEmpty {
             save(edits, dismissAfter: false)
         } else {

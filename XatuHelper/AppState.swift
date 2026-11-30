@@ -43,7 +43,7 @@ final class AppState: ObservableObject {
     @Published var showsDemoAccount = false
     @Published var occurrences: [CourseOccurrence] = [] {
         didSet {
-            let keys = occurrences.map(\.courseKey)
+            let keys = occurrences.filter { !$0.isRemote && !$0.isPlaceholder }.map(\.courseKey)
             guard !keys.isEmpty else { return }
             CoursePalette.register(keys)
         }
@@ -153,6 +153,7 @@ final class AppState: ObservableObject {
     private let store = TimetableStore()
     private let editStore = TimetableEditStore()
     private var officialOccurrences: [CourseOccurrence] = []
+    private var hasHiddenCoursesInSnapshot = false
     private var manualWeekAnchor: TimetableSnapshot.WeekAnchor?
     @Published private(set) var timetableEdits: [TimetableEdit] = []
     @Published private(set) var pendingTimetableEdits: [UUID: [Int]] = [:]
@@ -211,6 +212,7 @@ final class AppState: ObservableObject {
         if let snapshot = store.load(),
            studentID.isEmpty || snapshot.studentID.isEmpty || snapshot.studentID == studentID {
             officialOccurrences = snapshot.occurrences
+            hasHiddenCoursesInSnapshot = snapshot.includesHiddenCourses == true
             manualWeekAnchor = snapshot.manualWeekAnchor
             unitCount = snapshot.unitCount
             weekOneMonday = snapshot.weekOneMonday
@@ -582,6 +584,7 @@ final class AppState: ObservableObject {
         planCatalog = PlanCatalog(updatedAt: Date(), courses: [])
         PlanCatalogStore.clear()
         officialOccurrences = []
+        hasHiddenCoursesInSnapshot = false
         manualWeekAnchor = nil
         timetableEdits = []
         pendingTimetableEdits = [:]
@@ -1426,11 +1429,21 @@ final class AppState: ObservableObject {
         guard generation == sessionGeneration, account == studentID, requestedKind == kind,
               semester == timetableSemesterID else { throw CancellationError() }
         officialOccurrences = parsed.occurrences
+        hasHiddenCoursesInSnapshot = true
         unitCount = parsed.unitCount
         rebuildTimetable()
         fetchedAt = Date()
         CookieVault.save()
         persist()
+    }
+
+    var needsRefreshForHiddenCourses: Bool {
+        isLoggedIn && !isDemoMode && !hasHiddenCoursesInSnapshot
+    }
+
+    func refreshHiddenCoursesIfNeeded() async {
+        guard needsRefreshForHiddenCourses, !isLoading else { return }
+        await refresh()
     }
 
     private func persist() {
@@ -1446,7 +1459,8 @@ final class AppState: ObservableObject {
             selectedSemesterID: selectedSemesterID,
             currentSemesterID: currentSemesterID,
             kind: kind.rawValue,
-            manualWeekAnchor: manualWeekAnchor
+            manualWeekAnchor: manualWeekAnchor,
+            includesHiddenCourses: hasHiddenCoursesInSnapshot ? true : nil
         )
         store.save(snapshot)
         if isCurrentSemester && kind == .student {
@@ -1485,6 +1499,7 @@ final class AppState: ObservableObject {
         kind = .student
         weekOneMonday = Self.fallStart
         officialOccurrences = []
+        hasHiddenCoursesInSnapshot = false
         manualWeekAnchor = nil
         fetchedAt = nil
         rebuildTimetable()

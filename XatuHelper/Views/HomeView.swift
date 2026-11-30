@@ -13,6 +13,7 @@ struct HomeView: View {
     @State private var destination: HomeDestination?
     @State private var showsGreeting = false
     @State private var showsContent = false
+    @AppStorage(TimetableDisplaySettings.hideRemoteCoursesKey) private var hideRemoteCourses = true
 
     private enum HomeDestination: Hashable {
         case electricity
@@ -60,7 +61,7 @@ struct HomeView: View {
     private var todayBlocks: [CourseBlock] {
         guard app.isCurrentSemester else { return [] }
         return app.occurrences(in: TimetableDates.week(of: baseDate, monday: app.semesterStartMonday))
-            .filter { $0.day == todayWeekday }
+            .filter { $0.day == todayWeekday && TimetableDisplaySettings.shouldDisplay($0, hideRemoteCourses: hideRemoteCourses) }
             .courseBlocks()
             .sorted { $0.startPeriod < $1.startPeriod }
     }
@@ -93,7 +94,7 @@ struct HomeView: View {
         let weekday = isoWeekday(of: nextDay)
         let week = TimetableDates.week(of: nextDay, monday: app.semesterStartMonday)
         return app.occurrences(in: week)
-            .filter { $0.day == weekday }
+            .filter { $0.day == weekday && TimetableDisplaySettings.shouldDisplay($0, hideRemoteCourses: hideRemoteCourses) }
             .courseBlocks()
             .sorted { $0.startPeriod < $1.startPeriod }
     }

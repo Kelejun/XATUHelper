@@ -59,9 +59,19 @@ enum PreviewData {
     static let snapshot: WidgetSnapshot = {
         let courses = [
             WidgetSnapshot.Course(id: "1", name: "计算机网络", room: "教3-109",
-                                  startMinutes: 8 * 60 + 20, endMinutes: 10 * 60),
+                                  startMinutes: 8 * 60 + 20, endMinutes: 10 * 60, colorIndex: 0),
             WidgetSnapshot.Course(id: "2", name: "计算机组成与体系结构", room: "教2-210",
-                                  startMinutes: 14 * 60, endMinutes: 15 * 60 + 40)
+                                  startMinutes: 10 * 60 + 20, endMinutes: 12 * 60, colorIndex: 1),
+            WidgetSnapshot.Course(id: "3", name: "操作系统", room: "教4-305",
+                                  startMinutes: 14 * 60, endMinutes: 15 * 60 + 40, colorIndex: 2),
+            WidgetSnapshot.Course(id: "4", name: "软件工程导论", room: "教1-208",
+                                  startMinutes: 16 * 60, endMinutes: 17 * 60 + 40, colorIndex: 3)
+        ]
+        let tomorrowCourses = [
+            WidgetSnapshot.Course(id: "t1", name: "编译原理", room: "教3-204",
+                                  startMinutes: 8 * 60 + 20, endMinutes: 10 * 60, colorIndex: 4),
+            WidgetSnapshot.Course(id: "t2", name: "数据库系统原理", room: "教2-301",
+                                  startMinutes: 14 * 60, endMinutes: 15 * 60 + 40, colorIndex: 5)
         ]
         let exams = [
             WidgetSnapshot.Exam(title: "数据结构", date: Date().addingTimeInterval(7 * 86400),
@@ -76,6 +86,8 @@ enum PreviewData {
             week: 8,
             weekday: 3,
             courses: courses,
+            tomorrowCourses: tomorrowCourses,
+            tomorrowWeekday: 4,
             balance: 52.77,
             balanceUpdatedAt: Date(),
             roomName: "320宿舍",
@@ -152,7 +164,7 @@ struct CourseWidget: Widget {
         }
         .configurationDisplayName("课程")
         .description("查看下一节课与今日安排，可设置课后显示明天的课程。")
-        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular])
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular])
     }
 }
 
@@ -196,6 +208,7 @@ struct ExamWidget: Widget {
 
 struct CourseWidgetView: View {
     @Environment(\.widgetFamily) private var family
+    @Environment(\.colorScheme) private var colorScheme
     let entry: CourseEntry
 
     var body: some View {
@@ -205,6 +218,8 @@ struct CourseWidgetView: View {
             lockScreenLayout
         } else if family == .systemSmall {
             smallLayout
+        } else if family == .systemLarge {
+            largeLayout
         } else {
             mediumLayout
         }
@@ -327,6 +342,265 @@ struct CourseWidgetView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+
+    private var largeLayout: some View {
+        let tomorrowList = entry.snapshot.tomorrowCourses ?? []
+        return VStack(alignment: .leading, spacing: 12) {
+            largeHeader
+
+            if let course = visibleCourses.first {
+                let remaining = Array(visibleCourses.dropFirst())
+                largeHeroCourse(course)
+
+                if !remaining.isEmpty {
+                    largeCourseListSection(
+                        title: "接下来",
+                        courses: remaining,
+                        tomorrowPreview: (!showingTomorrow && remaining.count == 1) ? tomorrowList : []
+                    )
+                } else if !showingTomorrow && !tomorrowList.isEmpty {
+                    largeCourseListSection(
+                        title: tomorrowSectionTitle,
+                        courses: tomorrowList,
+                        tomorrowPreview: []
+                    )
+                } else {
+                    Spacer(minLength: 0)
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark.circle")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        Text("之后没有课程")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+            } else {
+                largeEmptyBanner
+
+                if !showingTomorrow && !tomorrowList.isEmpty {
+                    Rectangle()
+                        .fill(.primary.opacity(0.08))
+                        .frame(height: 1)
+                    largeCourseListSection(
+                        title: tomorrowSectionTitle,
+                        courses: tomorrowList,
+                        tomorrowPreview: []
+                    )
+                } else {
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var largeHeader: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "calendar")
+                .foregroundStyle(.blue)
+                .accessibilityHidden(true)
+            Text(headerText)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 4)
+            Text(showingTomorrow ? "明日课程" : "今日课程")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.blue)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Color.blue.opacity(colorScheme == .dark ? 0.20 : 0.10), in: Capsule())
+        }
+        .font(.system(size: 12, weight: .medium))
+        .lineLimit(1)
+        .minimumScaleFactor(0.85)
+    }
+
+    private var tomorrowSectionTitle: String {
+        let label = WidgetSnapshot.weekdayLabel(entry.snapshot.tomorrowWeekday ?? 0)
+        return label.isEmpty ? "明日预告" : "明日预告 · \(label)"
+    }
+
+    private func largeHeroCourse(_ course: WidgetSnapshot.Course) -> some View {
+        let accent = Self.color(for: course)
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(WidgetSnapshot.clock(course.startMinutes))
+                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(accent)
+                Text("–\(WidgetSnapshot.clock(course.endMinutes))")
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+                Text(largeCourseStatus(course))
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(accent)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(accent.opacity(colorScheme == .dark ? 0.24 : 0.14), in: Capsule())
+                    .lineLimit(1)
+            }
+
+            Text(course.name)
+                .font(.system(size: 16, weight: .semibold))
+                .lineLimit(2)
+                .minimumScaleFactor(0.88)
+
+            if !course.room.isEmpty {
+                Label(course.room, systemImage: "location.fill")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(accent.opacity(colorScheme == .dark ? 0.16 : 0.08))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(accent.opacity(colorScheme == .dark ? 0.28 : 0.14), lineWidth: 0.75)
+        )
+    }
+
+    private func largeCourseStatus(_ course: WidgetSnapshot.Course) -> String {
+        let minutes = WidgetSnapshot.minutes(of: entry.date)
+        if !showingTomorrow && minutes >= course.startMinutes {
+            return "正在上课"
+        }
+        return showingTomorrow ? "明日首节" : "下一节"
+    }
+
+    private func largeCourseListSection(
+        title: String,
+        courses: [WidgetSnapshot.Course],
+        tomorrowPreview: [WidgetSnapshot.Course]
+    ) -> some View {
+        ViewThatFits(in: .vertical) {
+            if !tomorrowPreview.isEmpty {
+                largeCombinedList(title: title, courses: courses, tomorrowPreview: tomorrowPreview, tomorrowLimit: 2)
+                largeCombinedList(title: title, courses: courses, tomorrowPreview: tomorrowPreview, tomorrowLimit: 1)
+            }
+            largeSingleList(title: title, courses: courses, limit: 4)
+            largeSingleList(title: title, courses: courses, limit: 3)
+            largeSingleList(title: title, courses: courses, limit: 2)
+            largeSingleList(title: title, courses: courses, limit: 1)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func largeCombinedList(
+        title: String,
+        courses: [WidgetSnapshot.Course],
+        tomorrowPreview: [WidgetSnapshot.Course],
+        tomorrowLimit: Int
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            largeSectionHeading(title: title, totalCount: courses.count, shownCount: courses.count)
+            ForEach(courses) { item in
+                largeCourseRow(item)
+            }
+            Rectangle()
+                .fill(.primary.opacity(0.08))
+                .frame(height: 1)
+                .padding(.vertical, 2)
+            largeSectionHeading(
+                title: tomorrowSectionTitle,
+                totalCount: tomorrowPreview.count,
+                shownCount: min(tomorrowPreview.count, tomorrowLimit)
+            )
+            ForEach(tomorrowPreview.prefix(tomorrowLimit)) { item in
+                largeCourseRow(item)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func largeSingleList(title: String, courses: [WidgetSnapshot.Course], limit: Int) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            largeSectionHeading(
+                title: title,
+                totalCount: courses.count,
+                shownCount: min(courses.count, limit)
+            )
+            ForEach(courses.prefix(limit)) { item in
+                largeCourseRow(item)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func largeSectionHeading(title: String, totalCount: Int, shownCount: Int) -> some View {
+        HStack {
+            Text(title)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 4)
+            if totalCount > shownCount {
+                Text("还有 \(totalCount - shownCount) 节")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func largeCourseRow(_ course: WidgetSnapshot.Course) -> some View {
+        let accent = Self.color(for: course)
+        return HStack(alignment: .center, spacing: 9) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(accent)
+                .frame(width: 3, height: course.room.isEmpty ? 18 : 30)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(course.name)
+                        .font(.system(size: 13, weight: .semibold))
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text("\(WidgetSnapshot.clock(course.startMinutes))–\(WidgetSnapshot.clock(course.endMinutes))")
+                        .font(.system(size: 11, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(accent)
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                }
+                if !course.room.isEmpty {
+                    Text(course.room)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+        }
+    }
+
+    private var largeEmptyBanner: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "sun.max.fill")
+                .font(.system(size: 28, weight: .light))
+                .foregroundStyle(.blue)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(emptyText)
+                    .font(.system(size: 18, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Text("留点时间给自己")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 12)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.blue.opacity(colorScheme == .dark ? 0.14 : 0.07))
+        )
     }
 
     private func featuredCourse(_ course: WidgetSnapshot.Course, compact: Bool) -> some View {

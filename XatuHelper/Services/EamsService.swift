@@ -446,7 +446,6 @@ struct EamsService {
         }
         // 历史学期可能真的没课，别把"空"当成"掉登录"
         let parsed = TimetableParser.parse(table)
-        // 线上教室和占位课会被剔掉，所以不能用 occurrences 判断有没有拿到数据
         return parsed
     }
 

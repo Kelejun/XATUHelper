@@ -11,10 +11,13 @@ extension AppState {
         // Calendar 里周日是 1，转成周一=1
         let weekdayIndex = (calendar.component(.weekday, from: today) + 5) % 7 + 1
         let week = TimetableDates.week(of: today, monday: reminderMonday)
+        let hideRemote = TimetableDisplaySettings.hideRemoteCourses
         func blocks(on date: Date) -> [CourseBlock] {
             let week = TimetableDates.week(of: date, monday: reminderMonday)
             let day = (calendar.component(.weekday, from: date) + 5) % 7 + 1
-            return reminderOccurrences.filter { $0.weeks.contains(week) && $0.day == day }.courseBlocks()
+            return reminderOccurrences
+                .filter { $0.weeks.contains(week) && $0.day == day && TimetableDisplaySettings.shouldDisplay($0, hideRemoteCourses: hideRemote) }
+                .courseBlocks()
         }
 
         let todayBlocks = blocks(on: today)
@@ -33,7 +36,6 @@ extension AppState {
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today
         let tomorrowWeekday = (calendar.component(.weekday, from: tomorrow) + 5) % 7 + 1
         let tomorrowCourses = blocks(on: tomorrow)
-            .filter { $0.day == tomorrowWeekday && !$0.isPlaceholder && !$0.isRemote }
             .map { block in
                 WidgetSnapshot.Course(
                     id: block.id,

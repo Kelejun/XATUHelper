@@ -259,6 +259,35 @@ struct RepositoryRegressionTests {
         let catalog = try await EamsService().fetchPlanCatalog()
         check(catalog.count == 1 && catalog[0].name == "编译原理", "fetchPlanCatalog resolves multi-project wrapper")
         FixtureProtocol.handler = nil
+
+        // 线上教室与实践占位课解析保留，由隐藏开关控制课表显示
+        let mixedTimetableHTML = """
+        <script>
+        var unitCount = 12;
+        var actTeachers = [{name:"张老师"}];
+        activity = new TaskActivity("1","张老师","C101","高等数学(C101)","r1","教3-109","0110");
+        index = 0*unitCount+0;
+        var actTeachers = [{name:"李老师"}];
+        activity = new TaskActivity("2","李老师","C102","形势与政策(C102)","r2","线上教室（平台修读）","0110");
+        index = 1*unitCount+2;
+        var actTeachers = [{name:"王老师"}];
+        activity = new TaskActivity("3","王老师","C103","实践环节选课(C103)","r3","供选课参考","0100");
+        index = 2*unitCount+4;
+        </script>
+        """
+        let mixedParsed = TimetableParser.parse(mixedTimetableHTML)
+        check(mixedParsed.rawCount == 3 && mixedParsed.occurrences.count == 3, "parser retains remote and placeholder courses")
+        let normalCourse = mixedParsed.occurrences.first { $0.courseKey == "C101" }
+        let remoteCourse = mixedParsed.occurrences.first { $0.courseKey == "C102" }
+        let placeholderCourse = mixedParsed.occurrences.first { $0.courseKey == "C103" }
+        check(normalCourse?.isRemote == false && normalCourse?.isPlaceholder == false, "normal course flags stay false")
+        check(remoteCourse?.isRemote == true && remoteCourse?.isPlaceholder == false, "remote course marked isRemote")
+        check(placeholderCourse?.isRemote == false && placeholderCourse?.isPlaceholder == true, "placeholder course marked isPlaceholder")
+        let defaultVisible = mixedParsed.occurrences.filter { TimetableDisplaySettings.shouldDisplay($0, hideRemoteCourses: true) }
+        let allVisible = mixedParsed.occurrences.filter { TimetableDisplaySettings.shouldDisplay($0, hideRemoteCourses: false) }
+        check(defaultVisible.map(\.courseKey) == ["C101"], "hidden switch hides remote and placeholder courses")
+        check(Set(allVisible.map(\.courseKey)) == Set(["C101", "C102", "C103"]), "disabling hidden switch reveals remote and placeholder courses")
+
         print("Passed \(count) repository regression checks")
     }
 }

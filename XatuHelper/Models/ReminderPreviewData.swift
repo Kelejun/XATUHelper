@@ -82,7 +82,7 @@ struct ReminderPreviewData {
                                               time: "", room: lesson.displayRoom, seat: "", note: "",
                                               hasStartTime: true)
         } else {
-            let courses = fallbackCourses.filter { !$0.isPlaceholder && !$0.name.isEmpty }
+            let courses = fallbackCourses.filter { !$0.isPlaceholder && !$0.isRemote && !$0.name.isEmpty }
             if courses.isEmpty {
                 exam = nil
                 examActivity = nil

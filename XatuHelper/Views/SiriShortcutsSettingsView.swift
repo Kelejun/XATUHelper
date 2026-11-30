@@ -40,6 +40,44 @@ struct SiriShortcutsSettingsView: View {
                 Text("在系统「快捷指令」App 中可查看所有 XATune 指令，或通过「自动化」按时间、专注模式与操作按钮自动触发。")
             }
 
+            Section("内置指令与 Siri 短语") {
+                shortcutRow(
+                    icon: "calendar",
+                    tint: .blue,
+                    title: "获取课表概览",
+                    subtitle: "支持今天、明天或指定日期，返回是否有课、最早开始时间、第一节课节次与教室。",
+                    phrase: "“用 XATune 查明天课表”"
+                )
+                shortcutRow(
+                    icon: "clock",
+                    tint: .teal,
+                    title: "获取当前或下一节课",
+                    subtitle: "返回正在上或接下来的一节课，含时间、教室、教师与倒计时分钟数。",
+                    phrase: "“用 XATune 查下一节课”"
+                )
+                shortcutRow(
+                    icon: "bolt.fill",
+                    tint: .orange,
+                    title: "查询宿舍电费",
+                    subtitle: "返回余额数值与单位，支持勾选「先联网刷新」在后台静默拉取最新电费。",
+                    phrase: "“用 XATune 查宿舍电费”"
+                )
+                shortcutRow(
+                    icon: "calendar.badge.clock",
+                    tint: CampusFeatureColors.exam,
+                    title: "获取下一场考试",
+                    subtitle: "返回最近一场未结束考试的时间、考场、座位号与倒计时天数。",
+                    phrase: "“用 XATune 查下一场考试”"
+                )
+                shortcutRow(
+                    icon: "building.columns",
+                    tint: .green,
+                    title: "打开校园功能",
+                    subtitle: "一键直达课程表、电费、考试、成绩、每日签到、请销假等页面。",
+                    phrase: "“用 XATune 打开每日签到”"
+                )
+            }
+
             Section {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 10) {
@@ -121,44 +159,6 @@ struct SiriShortcutsSettingsView: View {
                     )
                 }
                 .padding(.vertical, 6)
-            }
-
-            Section("内置指令与 Siri 短语") {
-                shortcutRow(
-                    icon: "calendar",
-                    tint: .blue,
-                    title: "获取课表概览",
-                    subtitle: "支持今天、明天或指定日期，返回是否有课、最早开始时间、第一节课节次与教室。",
-                    phrase: "“用 XATune 查明天课表”"
-                )
-                shortcutRow(
-                    icon: "clock",
-                    tint: .teal,
-                    title: "获取当前或下一节课",
-                    subtitle: "返回正在上或接下来的一节课，含时间、教室、教师与倒计时分钟数。",
-                    phrase: "“用 XATune 查下一节课”"
-                )
-                shortcutRow(
-                    icon: "bolt.fill",
-                    tint: .orange,
-                    title: "查询宿舍电费",
-                    subtitle: "返回余额数值与单位，支持勾选「先联网刷新」在后台静默拉取最新电费。",
-                    phrase: "“用 XATune 查宿舍电费”"
-                )
-                shortcutRow(
-                    icon: "calendar.badge.clock",
-                    tint: CampusFeatureColors.exam,
-                    title: "获取下一场考试",
-                    subtitle: "返回最近一场未结束考试的时间、考场、座位号与倒计时天数。",
-                    phrase: "“用 XATune 查下一场考试”"
-                )
-                shortcutRow(
-                    icon: "building.columns",
-                    tint: .green,
-                    title: "打开校园功能",
-                    subtitle: "一键直达课程表、电费、考试、成绩、每日签到、请销假等页面。",
-                    phrase: "“用 XATune 打开每日签到”"
-                )
             }
 
             if app.isLoggedIn {

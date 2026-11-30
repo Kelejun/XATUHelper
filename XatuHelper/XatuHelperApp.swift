@@ -202,7 +202,9 @@ struct ContentView: View {
         }
         .fullScreenCover(isPresented: $app.showsDemoAccount) {
             DemoAccountView()
-                .onDisappear { CoursePalette.register(app.occurrences.map(\.courseKey)) }
+                .onDisappear {
+                    CoursePalette.register(app.occurrences.filter { !$0.isRemote && !$0.isPlaceholder }.map(\.courseKey))
+                }
         }
         .sheet(isPresented: $app.showsWebLogin, onDismiss: app.cancelWebLogin) {
             CASWebLoginSheet()

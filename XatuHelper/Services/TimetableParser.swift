@@ -42,12 +42,11 @@ enum TimetableParser {
             guard !weeks.isEmpty else { continue }
             rawCount += 1
 
-            // 线上教室（平台修读）和"实践环节选课（供选课参考）"都不是要去的课，直接不进课表
+            // 线上教室（平台修读）和"实践环节选课（供选课参考）"标记后保留，由课表设置决定是否隐藏
             let isRemote = room.contains("线上") || room.contains("平台修读") || room.contains("虚拟教室")
             let isPlaceholder = room.contains("实践环节")
                 || room.contains("供选课参考")
                 || displayName.contains("实践环节")
-            guard !isRemote, !isPlaceholder else { continue }
 
             for position in positions {
                 guard position.count >= 2,
@@ -57,6 +56,8 @@ enum TimetableParser {
                 let key = "\(code)|\(dayIndex)|\(periodIndex)|\(room)|\(teacher)"
                 if var existing = merged[key] {
                     existing.weeks = Array(Set(existing.weeks).union(weeks)).sorted()
+                    existing.isRemote = existing.isRemote || isRemote
+                    existing.isPlaceholder = existing.isPlaceholder || isPlaceholder
                     merged[key] = existing
                 } else {
                     let occurrence = CourseOccurrence(
@@ -68,8 +69,8 @@ enum TimetableParser {
                         day: dayIndex + 1,
                         period: periodIndex + 1,
                         weeks: weeks.sorted(),
-                        isRemote: false,
-                        isPlaceholder: false
+                        isRemote: isRemote,
+                        isPlaceholder: isPlaceholder
                     )
                     merged[key] = occurrence
                     order.append(key)
