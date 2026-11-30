@@ -156,7 +156,11 @@ final class AppState: ObservableObject {
     private var manualWeekAnchor: TimetableSnapshot.WeekAnchor?
     @Published private(set) var timetableEdits: [TimetableEdit] = []
     @Published private(set) var pendingTimetableEdits: [UUID: [Int]] = [:]
+    @Published private(set) var calendarSyncing = false
+    @Published private(set) var calendarLastSyncedAt: Date?
+    @Published private(set) var calendarSyncError: String?
     private var notificationRefresh: Task<Void, Never>?
+    private var calendarSyncTask: Task<Void, Never>?
     private let cas = CASService()
     private let eams = EamsService()
     private let pay = PayService()
@@ -182,6 +186,8 @@ final class AppState: ObservableObject {
         electricityBalance = Preferences.electricityBalance
         electricityCheckedAt = Preferences.electricityCheckedAt
         electricityHistory = ElectricityHistoryStore.load()
+        calendarLastSyncedAt = CalendarSyncSettings.lastSyncedAt
+        calendarSyncError = CalendarSyncSettings.lastError
         if let payload = currentExamStore.load(), payload.account == studentID {
             currentExams = payload.exams
             currentExamsFetchedAt = payload.fetchedAt
@@ -453,6 +459,7 @@ final class AppState: ObservableObject {
             dismissNotice()
             isLoggedIn = true
             await rescheduleNotifications()
+            await syncCalendarIfNeeded()
         } catch {
             guard !Task.isCancelled, session == webLoginSessionID else { return }
             if case AppError.parseFailed = error {
@@ -502,7 +509,10 @@ final class AppState: ObservableObject {
             }
             isLoggedIn = true
             publishWidgetSnapshot()
-            if isCurrentSemester && kind == .student { await rescheduleNotifications() }
+            if isCurrentSemester && kind == .student {
+                await rescheduleNotifications()
+                await syncCalendarIfNeeded()
+            }
         } catch {
             handle(error)
         }
@@ -601,7 +611,10 @@ final class AppState: ObservableObject {
         rebuildTimetable()
         persist()
         publishWidgetSnapshot()
-        Task { await rescheduleNotifications() }
+        Task {
+            await rescheduleNotifications()
+            await syncCalendarIfNeeded()
+        }
     }
 
     // MARK: - 内部
@@ -612,7 +625,10 @@ final class AppState: ObservableObject {
         do {
             try await withRelogin { try await self.loadTable() }
             publishWidgetSnapshot()
-            if isCurrentSemester && kind == .student { await rescheduleNotifications() }
+            if isCurrentSemester && kind == .student {
+                await rescheduleNotifications()
+                await syncCalendarIfNeeded()
+            }
         } catch {
             handle(error)
         }
@@ -774,6 +790,9 @@ final class AppState: ObservableObject {
             }
             notifyIfNewExams(previous: previous, current: exams, semesterID: target)
             await rescheduleNotifications()
+            if target == currentSemesterID {
+                await syncCalendarIfNeeded()
+            }
         } catch {
             examsError = contentErrorDescription(error)
         }
@@ -943,10 +962,68 @@ final class AppState: ObservableObject {
         )
     }
 
+    func syncCalendarIfNeeded() async {
+        guard !isDemoMode, isLoggedIn, CalendarSyncSettings.enabled else { return }
+        let generation = sessionGeneration
+        let previous = calendarSyncTask
+        let next = Task {
+            await previous?.value
+            await applyCalendarSync(expectedGeneration: generation)
+        }
+        calendarSyncTask = next
+        await next.value
+    }
+
+    func removeManagedCalendars() async -> String? {
+        let previous = calendarSyncTask
+        var failure: String?
+        let next = Task {
+            await previous?.value
+            calendarSyncing = true
+            defer { calendarSyncing = false }
+            failure = await CalendarSyncService.removeManagedCalendars()
+            if failure == nil {
+                calendarSyncError = nil
+            } else {
+                calendarSyncError = failure
+            }
+        }
+        calendarSyncTask = next
+        await next.value
+        return failure
+    }
+
+    private func applyCalendarSync(expectedGeneration: UUID) async {
+        guard !isDemoMode, isLoggedIn, expectedGeneration == sessionGeneration,
+              CalendarSyncSettings.enabled else { return }
+        calendarSyncing = true
+        defer { calendarSyncing = false }
+
+        let outcome = await CalendarSyncService.sync(
+            occurrences: reminderOccurrences,
+            weekOneMonday: reminderMonday,
+            exams: currentExams,
+            layout: CalendarSyncSettings.layout,
+            includeCourses: CalendarSyncSettings.includeCourses,
+            includeExams: CalendarSyncSettings.includeExams
+        )
+        guard expectedGeneration == sessionGeneration else { return }
+        switch outcome {
+        case .synced(_, _, _, _, let syncedAt):
+            calendarLastSyncedAt = syncedAt
+            calendarSyncError = nil
+        case .permissionDenied:
+            calendarSyncError = "未获得系统日历的完全访问权限。"
+        case .failed(let message):
+            calendarSyncError = message
+        }
+    }
+
     func startupRefreshIfNeeded() async {
         guard !isDemoMode else { return }
         guard isLoggedIn else { return }
         await rescheduleNotifications()
+        await syncCalendarIfNeeded()
 
         await refreshElectricityIfNeeded()
 
@@ -1298,6 +1375,7 @@ final class AppState: ObservableObject {
             }
             await calibrateFromServer()
             persist()
+            await syncCalendarIfNeeded()
         } catch {
             // 真正的错误留给 refresh 去提示
         }
@@ -1441,7 +1519,12 @@ final class AppState: ObservableObject {
         applyTimetable(editedTimetable(edits))
         persist()
         publishWidgetSnapshot()
-        if isCurrentSemester { Task { await rescheduleNotifications() } }
+        if isCurrentSemester {
+            Task {
+                await rescheduleNotifications()
+                await syncCalendarIfNeeded()
+            }
+        }
     }
 
     private func handle(_ error: Error) {

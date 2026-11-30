@@ -1,0 +1,243 @@
+import SwiftUI
+import UIKit
+
+struct CalendarSyncSettingsSection: View {
+    @EnvironmentObject private var app: AppState
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+
+    @AppStorage(CalendarSyncSettings.enabledKey) private var enabled = false
+    @AppStorage(CalendarSyncSettings.layoutKey) private var layoutRaw = CalendarSyncLayout.combined.rawValue
+    @AppStorage(CalendarSyncSettings.includeCoursesKey) private var includeCourses = true
+    @AppStorage(CalendarSyncSettings.includeExamsKey) private var includeExams = true
+
+    @State private var authStatus = CalendarSyncService.authorizationStatus()
+    @State private var busy = false
+    @State private var showsPermissionAlert = false
+    @State private var showsDisableConfirm = false
+    @State private var removalError: String?
+
+    private var layout: CalendarSyncLayout {
+        CalendarSyncLayout(rawValue: layoutRaw) ?? .combined
+    }
+
+    private var enabledBinding: Binding<Bool> {
+        Binding(
+            get: { enabled },
+            set: { target in
+                guard target != enabled, !busy else { return }
+                if target {
+                    enableSync()
+                } else {
+                    requestDisable()
+                }
+            }
+        )
+    }
+
+    private var layoutBinding: Binding<CalendarSyncLayout> {
+        Binding(
+            get: { layout },
+            set: { newValue in
+                guard newValue.rawValue != layoutRaw else { return }
+                layoutRaw = newValue.rawValue
+                Task { await app.syncCalendarIfNeeded() }
+            }
+        )
+    }
+
+    private var coursesBinding: Binding<Bool> {
+        Binding(
+            get: { includeCourses },
+            set: { newValue in
+                guard newValue != includeCourses, !busy else { return }
+                if !newValue && !includeExams {
+                    requestDisable()
+                    return
+                }
+                includeCourses = newValue
+                Task { await app.syncCalendarIfNeeded() }
+            }
+        )
+    }
+
+    private var examsBinding: Binding<Bool> {
+        Binding(
+            get: { includeExams },
+            set: { newValue in
+                guard newValue != includeExams, !busy else { return }
+                if !newValue && !includeCourses {
+                    requestDisable()
+                    return
+                }
+                includeExams = newValue
+                Task { await app.syncCalendarIfNeeded() }
+            }
+        )
+    }
+
+    var body: some View {
+        Section {
+            Toggle("写入日历日程", isOn: enabledBinding)
+                .disabled(busy)
+            if enabled {
+                LabeledContent("日历方式") {
+                    Picker("日历方式", selection: layoutBinding) {
+                        ForEach(CalendarSyncLayout.allCases, id: \.self) { option in
+                            Text(option.label).tag(option)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                }
+                .disabled(busy || app.calendarSyncing)
+
+                Toggle("写入课程", isOn: coursesBinding)
+                    .disabled(busy || app.calendarSyncing)
+                Toggle("写入考试", isOn: examsBinding)
+                    .disabled(busy || app.calendarSyncing)
+
+                if authStatus != .fullAccess {
+                    Button("前往系统设置开启日历权限") {
+                        openSystemSettings()
+                    }
+                } else {
+                    Button {
+                        Task { await app.syncCalendarIfNeeded() }
+                    } label: {
+                        HStack {
+                            Text("立即更新日历")
+                            Spacer()
+                            if app.calendarSyncing {
+                                ProgressView()
+                            }
+                        }
+                    }
+                    .disabled(busy || app.calendarSyncing)
+                }
+            }
+        } header: {
+            Text("写入日历日程")
+        } footer: {
+            if let footerText {
+                Text(footerText)
+            }
+        }
+        .onAppear {
+            refreshAuthorization(syncIfRecovered: false)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                refreshAuthorization(syncIfRecovered: true)
+            }
+        }
+        .alert("需要系统日历权限", isPresented: $showsPermissionAlert) {
+            Button("前往设置") { openSystemSettings() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("请在系统设置中允许 XATune 完全访问日历，以便写入和自动更新课程与考试日程。")
+        }
+        .alert("关闭写入日历日程", isPresented: $showsDisableConfirm) {
+            Button("移除日历并关闭", role: .destructive) {
+                disableSync(removeCalendars: true)
+            }
+            Button("保留日历并关闭") {
+                disableSync(removeCalendars: false)
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("是否同时移除 XATune 创建的日历和日程？")
+        }
+        .alert("移除日历失败", isPresented: Binding(
+            get: { removalError != nil },
+            set: { if !$0 { removalError = nil } }
+        )) {
+            Button("好", role: .cancel) { removalError = nil }
+        } message: {
+            Text(removalError ?? "")
+        }
+    }
+
+    private var footerText: String? {
+        guard enabled else { return nil }
+        if authStatus != .fullAccess {
+            return "未获得系统日历的完全访问权限，开启后才会同步。"
+        }
+        if let error = app.calendarSyncError, !error.isEmpty {
+            return error
+        }
+        if let syncedAt = app.calendarLastSyncedAt {
+            return "上次更新：\(syncedAt.formatted(date: .abbreviated, time: .shortened))"
+        }
+        return nil
+    }
+
+    private func enableSync() {
+        busy = true
+        Task {
+            let status = CalendarSyncService.authorizationStatus()
+            let allowed: Bool
+            switch status {
+            case .fullAccess:
+                allowed = true
+            case .notDetermined:
+                allowed = await CalendarSyncService.requestFullAccess()
+            case .denied:
+                allowed = false
+            }
+            authStatus = CalendarSyncService.authorizationStatus()
+            if allowed {
+                if !includeCourses && !includeExams {
+                    includeCourses = true
+                    includeExams = true
+                }
+                enabled = true
+                busy = false
+                await app.syncCalendarIfNeeded()
+            } else {
+                busy = false
+                showsPermissionAlert = true
+            }
+        }
+    }
+
+    private func requestDisable() {
+        busy = true
+        Task {
+            let hasCalendars = await CalendarSyncService.hasManagedCalendars()
+            busy = false
+            if hasCalendars {
+                showsDisableConfirm = true
+            } else {
+                enabled = false
+            }
+        }
+    }
+
+    private func disableSync(removeCalendars: Bool) {
+        enabled = false
+        guard removeCalendars else { return }
+        busy = true
+        Task {
+            let error = await app.removeManagedCalendars()
+            busy = false
+            if let error {
+                removalError = error
+            }
+        }
+    }
+
+    private func refreshAuthorization(syncIfRecovered: Bool) {
+        let previous = authStatus
+        let current = CalendarSyncService.authorizationStatus()
+        authStatus = current
+        if syncIfRecovered, enabled, previous != .fullAccess, current == .fullAccess {
+            Task { await app.syncCalendarIfNeeded() }
+        }
+    }
+
+    private func openSystemSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        openURL(url)
+    }
+}

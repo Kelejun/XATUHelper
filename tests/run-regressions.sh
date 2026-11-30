@@ -40,3 +40,10 @@ swiftc -module-cache-path "$build_dir/modules" \
   XatuHelper/Intents/ShortcutDataReader.swift tests/ShortcutScheduleTests.swift \
   -o "$build_dir/shortcut-schedule"
 "$build_dir/shortcut-schedule"
+swiftc -module-cache-path "$build_dir/modules" \
+  XatuHelper/Models/Course.swift XatuHelper/Models/Exam.swift \
+  XatuHelper/Models/PeriodSchedule.swift \
+  XatuHelper/Services/CalendarSchedulePlanner.swift \
+  tests/CalendarSyncTests.swift \
+  -o "$build_dir/calendar-sync"
+"$build_dir/calendar-sync"

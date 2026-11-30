@@ -171,6 +171,7 @@ private struct ReminderSettingsContent: View {
         Form {
             ClassNotificationSection()
             ExamNotificationSection()
+            CalendarSyncSettingsSection()
         }
         .formStyle(.grouped)
         .navigationTitle("提醒")
