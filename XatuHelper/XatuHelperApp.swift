@@ -25,6 +25,7 @@ struct XatuHelperApp: App {
         _app = StateObject(wrappedValue: state)
         // Activate even for a background launch triggered by the paired watch.
         PhoneWatchBridge.shared.start(app: state)
+        TipJarService.shared.startObservingTransactions()
     }
 
     var body: some Scene {
@@ -160,6 +161,7 @@ struct ContentView: View {
     @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject private var announcements: AnnouncementCenter
     @EnvironmentObject private var permissionReview: NotificationPermissionReview
+    @State private var handledTipID: UUID?
 
     var body: some View {
         Group {
@@ -192,7 +194,7 @@ struct ContentView: View {
                     switch notice.kind {
                     case .exam: app.deepLink = .exam
                     case .grade: app.deepLink = .grade
-                    case .loginFailure, .sessionExpired: break
+                    case .loginFailure, .sessionExpired, .tipThankYou: break
                     }
                     app.dismissNotice()
                 },
@@ -225,6 +227,12 @@ struct ContentView: View {
                     }
                 }
             }
+        }
+        .onReceive(TipJarService.shared.$latestCompletedTip.compactMap { $0 }) { completed in
+            guard handledTipID != completed.id else { return }
+            handledTipID = completed.id
+            HeartCelebrationController.shared.trigger()
+            app.showTipThankYouNotice(for: completed.tier)
         }
         .environmentObject(announcements)
         .environment(\.notificationReviewPending, permissionReview.pending)

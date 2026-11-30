@@ -1,0 +1,93 @@
+{
+  "appPolicies" : {
+    "eula" : "",
+    "policies" : [
+      {
+        "locale" : "en_US",
+        "policyText" : "",
+        "policyURL" : ""
+      }
+    ]
+  },
+  "identifier" : "E4A9D6B1",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "6.00",
+      "familyShareable" : false,
+      "internalID" : "A1000001",
+      "localizations" : [
+        {
+          "description" : "纯自愿赞助支持开发者，不影响任何功能体验",
+          "displayName" : "一包零食🍟",
+          "locale" : "zh_CN"
+        }
+      ],
+      "productID" : "com.cell.xatuapp.tip.snack",
+      "referenceName" : "赞助 - 一包零食",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "18.00",
+      "familyShareable" : false,
+      "internalID" : "A1000002",
+      "localizations" : [
+        {
+          "description" : "纯自愿赞助支持开发者，不影响任何功能体验",
+          "displayName" : "一杯奶茶🥤",
+          "locale" : "zh_CN"
+        }
+      ],
+      "productID" : "com.cell.xatuapp.tip.milktea",
+      "referenceName" : "赞助 - 一杯奶茶",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "30.00",
+      "familyShareable" : false,
+      "internalID" : "A1000003",
+      "localizations" : [
+        {
+          "description" : "纯自愿赞助支持开发者，不影响任何功能体验",
+          "displayName" : "一杯咖啡☕️",
+          "locale" : "zh_CN"
+        }
+      ],
+      "productID" : "com.cell.xatuapp.tip.coffee",
+      "referenceName" : "赞助 - 一杯咖啡",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "50.00",
+      "familyShareable" : false,
+      "internalID" : "A1000004",
+      "localizations" : [
+        {
+          "description" : "纯自愿赞助支持开发者，不影响任何功能体验",
+          "displayName" : "一顿炸鸡🍗",
+          "locale" : "zh_CN"
+        }
+      ],
+      "productID" : "com.cell.xatuapp.tip.feast",
+      "referenceName" : "赞助 - 一顿炸鸡",
+      "type" : "Consumable"
+    }
+  ],
+  "settings" : {
+    "_failTransactionsEnabled" : false,
+    "_locale" : "zh_CN",
+    "_storefront" : "CHN",
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+
+  ],
+  "version" : {
+    "major" : 4,
+    "minor" : 0
+  }
+}

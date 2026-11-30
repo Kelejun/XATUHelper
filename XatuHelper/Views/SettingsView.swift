@@ -121,6 +121,16 @@ struct SettingsContent: View {
                 }
                 .buttonStyle(.plain)
                 PrivacyPolicyLink()
+                NavigationLink {
+                    SupportView()
+                } label: {
+                    LabeledContent("赞助支持") {
+                        Image(systemName: "heart.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(.pink)
+                            .accessibilityHidden(true)
+                    }
+                }
                 Link(destination: URL(string: "https://qm.qq.com/q/k1mGynJlrW")!) {
                     LabeledContent {
                         Text("934935585")

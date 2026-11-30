@@ -10,6 +10,7 @@ enum InAppNoticeKind: String, Identifiable {
     case grade
     case loginFailure
     case sessionExpired
+    case tipThankYou
 
     var id: String { rawValue }
 
@@ -19,6 +20,7 @@ enum InAppNoticeKind: String, Identifiable {
         case .grade: return "有新的成绩公布"
         case .loginFailure: return "登录失败"
         case .sessionExpired: return "登录已过期"
+        case .tipThankYou: return "感谢你的赞助支持"
         }
     }
 }
@@ -869,6 +871,13 @@ final class AppState: ObservableObject {
         let names = fresh.prefix(2).map { "\($0.course) \($0.score)" }.joined(separator: "、")
         let tail = fresh.count > 2 ? " 等 \(fresh.count) 门" : ""
         showNotice(InAppNotice(kind: .grade, message: names + tail))
+    }
+
+    func showTipThankYouNotice(for tier: TipTier) {
+        showNotice(InAppNotice(
+            kind: .tipThankYou,
+            message: "收到你请的\(tier.displayLabel)啦，谢谢你的鼓励与支持！"
+        ))
     }
 
     private func showNotice(_ notice: InAppNotice) {

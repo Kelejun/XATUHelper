@@ -8,6 +8,7 @@ private extension InAppNoticeKind {
         case .grade: return "chart.bar.doc.horizontal.fill"
         case .loginFailure: return "exclamationmark.shield.fill"
         case .sessionExpired: return "clock.badge.exclamationmark.fill"
+        case .tipThankYou: return "heart.fill"
         }
     }
 
@@ -17,13 +18,14 @@ private extension InAppNoticeKind {
         case .grade: return .teal
         case .loginFailure: return .orange
         case .sessionExpired: return .orange
+        case .tipThankYou: return .pink
         }
     }
 
     var opensDetail: Bool {
         switch self {
         case .exam, .grade: return true
-        case .loginFailure, .sessionExpired: return false
+        case .loginFailure, .sessionExpired, .tipThankYou: return false
         }
     }
 }
@@ -177,6 +179,10 @@ private var notificationPreview: some View {
             )
             InAppNotificationBanner(
                 notice: .init(kind: .sessionExpired, message: "自动重新登录未成功，请手动重新登录"),
+                onTap: {}, onClose: {}
+            )
+            InAppNotificationBanner(
+                notice: .init(kind: .tipThankYou, message: "收到你请的一杯奶茶🥤啦，谢谢你的鼓励与支持！"),
                 onTap: {}, onClose: {}
             )
         }
