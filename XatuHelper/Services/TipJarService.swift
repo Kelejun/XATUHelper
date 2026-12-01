@@ -4,6 +4,7 @@ import StoreKit
 import SwiftUI
 
 enum TipTier: String, CaseIterable, Identifiable, Equatable, Codable {
+    case water
     case snack
     case milktea
     case coffee
@@ -13,6 +14,7 @@ enum TipTier: String, CaseIterable, Identifiable, Equatable, Codable {
 
     var productID: String {
         switch self {
+        case .water: return "com.cell.xatuapp.tip.water"
         case .snack: return "com.cell.xatuapp.tip.snack"
         case .milktea: return "com.cell.xatuapp.tip.milktea"
         case .coffee: return "com.cell.xatuapp.tip.coffee"
@@ -22,6 +24,7 @@ enum TipTier: String, CaseIterable, Identifiable, Equatable, Codable {
 
     var title: String {
         switch self {
+        case .water: return "一瓶水"
         case .snack: return "一包零食"
         case .milktea: return "一杯奶茶"
         case .coffee: return "一杯咖啡"
@@ -31,6 +34,7 @@ enum TipTier: String, CaseIterable, Identifiable, Equatable, Codable {
 
     var emoji: String {
         switch self {
+        case .water: return "💧"
         case .snack: return "🍟"
         case .milktea: return "🥤"
         case .coffee: return "☕️"
@@ -44,6 +48,7 @@ enum TipTier: String, CaseIterable, Identifiable, Equatable, Codable {
 
     var subtitle: String {
         switch self {
+        case .water: return "补点水分保持清醒"
         case .snack: return "写代码时解解馋"
         case .milktea: return "续一口甜甜的精力"
         case .coffee: return "熬夜修 Bug 必备"
@@ -53,6 +58,7 @@ enum TipTier: String, CaseIterable, Identifiable, Equatable, Codable {
 
     var accentColor: Color {
         switch self {
+        case .water: return .cyan
         case .snack: return .orange
         case .milktea: return .pink
         case .coffee: return .brown

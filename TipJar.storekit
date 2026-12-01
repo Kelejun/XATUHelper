@@ -15,6 +15,21 @@
   ],
   "products" : [
     {
+      "displayPrice" : "3.00",
+      "familyShareable" : false,
+      "internalID" : "A1000005",
+      "localizations" : [
+        {
+          "description" : "纯自愿赞助支持开发者，不影响任何功能体验",
+          "displayName" : "一瓶水💧",
+          "locale" : "zh_CN"
+        }
+      ],
+      "productID" : "com.cell.xatuapp.tip.water",
+      "referenceName" : "赞助 - 一瓶水",
+      "type" : "Consumable"
+    },
+    {
       "displayPrice" : "6.00",
       "familyShareable" : false,
       "internalID" : "A1000001",

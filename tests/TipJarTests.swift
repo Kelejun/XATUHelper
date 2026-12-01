@@ -15,6 +15,15 @@ struct TipJarTests {
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
+        // 0. TipTier product catalog includes water first and maps product IDs accurately
+        do {
+            check(TipTier.allCases.first == .water, "water tier appears first")
+            check(TipTier.water.productID == "com.cell.xatuapp.tip.water", "water productID matches convention")
+            check(TipTier.water.displayLabel == "一瓶水💧", "water displayLabel matches expected")
+            check(TipTier(productID: "com.cell.xatuapp.tip.water") == .water, "water productID resolves to .water")
+            check(TipTier.allProductIDs.contains("com.cell.xatuapp.tip.water"), "allProductIDs includes water")
+        }
+
         // 1. Ledger persistence, dedup, queue ordering & acknowledgement across restarts
         do {
             var ledger = TipJarLedger(defaults: defaults, storageKey: "ledger.basic", maxProcessedIDs: 3)
