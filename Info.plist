@@ -108,6 +108,8 @@
 	<string>签到时需要读取当前位置，定位签到时使用。</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>用于将当前学期的课程与考试写入系统日历，并在数据变动时自动更新。</string>
+	<key>NSCameraUsageDescription</key>
+	<string>用于扫描课表二维码以导入好友课表。</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -1,0 +1,212 @@
+import Foundation
+
+private func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
+    if !condition() {
+        fputs("FAIL: \(message)\n", stderr)
+        exit(1)
+    }
+}
+
+private func makeCourse(
+    id: String,
+    key: String,
+    name: String,
+    teacher: String = "张老师",
+    room: String = "教1-201(120人)",
+    day: Int,
+    periods: [Int],
+    weeks: [Int],
+    isRemote: Bool = false,
+    isPlaceholder: Bool = false
+) -> [CourseOccurrence] {
+    periods.map { period in
+        CourseOccurrence(
+            id: "\(id)-\(period)",
+            courseKey: key,
+            name: name,
+            teacher: teacher,
+            room: room,
+            day: day,
+            period: period,
+            weeks: weeks,
+            isRemote: isRemote,
+            isPlaceholder: isPlaceholder
+        )
+    }
+}
+
+@main
+enum PeerTimetableTests {
+    static func main() throws {
+        // 1. RFC 9285 Base45 标准向量测试
+        do {
+    expect(Base45.encode(Data("AB".utf8)) == "BB8", "Base45 RFC vector AB -> BB8")
+    expect(Base45.encode(Data("Hello!!".utf8)) == "%69 VD92EX0", "Base45 RFC vector Hello!!")
+    expect(Base45.encode(Data("base-45".utf8)) == "UJCLQE7W581", "Base45 RFC vector base-45")
+    expect(Base45.decode("QED8WEX0") == Data("ietf!".utf8), "Base45 RFC vector decode ietf!")
+    expect(Base45.decode("A") == nil, "Base45 rejects length % 3 == 1")
+    expect(Base45.decode("ZZZ") == nil, "Base45 rejects > 65535 overflow")
+    expect(Base45.decode("abc") == nil, "Base45 rejects lowercase non-alphabet")
+}
+
+// 2. 完整课表与仅忙闲课表往返编解码（含线上课过滤、教室去括号、教师精简与 QR 字符集校验）
+do {
+    let occurrences =
+        makeCourse(id: "c1", key: "k1", name: "高等数学", teacher: "张老师", room: "教1-201(120人)", day: 1, periods: [1, 2], weeks: Array(1...16)) +
+        makeCourse(id: "c2", key: "k1", name: "高等数学", teacher: "张老师", room: "教1-201(120人)", day: 3, periods: [3, 4], weeks: Array(1...16)) +
+        makeCourse(id: "c3", key: "k2", name: "数据结构", teacher: "李老师", room: "教3-109", day: 2, periods: [5, 6], weeks: [1, 3, 5, 7, 9]) +
+        makeCourse(id: "c4", key: "k3", name: "线上选修", teacher: "网课", room: "线上教室", day: 5, periods: [9, 10], weeks: [1, 2], isRemote: true) +
+        makeCourse(id: "c5", key: "k4", name: "实践占位", teacher: "", room: "供选课参考", day: 6, periods: [1, 2], weeks: [1], isPlaceholder: true)
+
+    let encodedFull = try TimetableShareCodec.encode(
+        memberID: "ab12cd34",
+        nickname: "小明",
+        semesterID: "2026-2027-1",
+        semesterName: "2026-2027学年1学期",
+        occurrences: occurrences,
+        mode: .full,
+        includeTeachers: true
+    )
+
+    let qrAlphanumeric = Set("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:")
+    expect(encodedFull.text.hasPrefix(TimetableShareCodec.prefix), "encoded string has XATUNE1: prefix")
+    expect(encodedFull.text.allSatisfy { qrAlphanumeric.contains($0) }, "all chars fall in QR Alphanumeric set")
+    expect(!encodedFull.isDenseForQR, "regular schedule is well under dense QR threshold")
+
+    let decodedFull = try TimetableShareCodec.decode(encodedFull.text)
+    expect(decodedFull.memberID == "ab12cd34", "memberID round-trips")
+    expect(decodedFull.nickname == "小明", "nickname round-trips")
+    expect(decodedFull.semesterID == "2026-2027-1", "semesterID round-trips")
+    expect(decodedFull.mode == .full, "full mode round-trips")
+    let decodedBlocks = decodedFull.occurrences.courseBlocks()
+    expect(decodedBlocks.count == 3, "remote/placeholder excluded, 3 real blocks preserved")
+    let mathBlock = decodedBlocks.first { $0.day == 1 && $0.startPeriod == 1 }
+    expect(mathBlock?.room == "教1-201", "room normalized to shortRoom")
+    expect(mathBlock?.teacher == "张老师", "teacher preserved in full mode")
+    expect(mathBlock?.weeks == Array(1...16), "weeks bitmask round-trips accurately")
+
+    // 精简教师名
+    let encodedNoTeacher = try TimetableShareCodec.encode(
+        memberID: "ab12cd34",
+        nickname: "小明",
+        semesterID: "2026-2027-1",
+        semesterName: "2026-2027学年1学期",
+        occurrences: occurrences,
+        mode: .full,
+        includeTeachers: false
+    )
+    let decodedNoTeacher = try TimetableShareCodec.decode(encodedNoTeacher.text)
+    expect(decodedNoTeacher.occurrences.allSatisfy { $0.teacher.isEmpty }, "includeTeachers=false omits teachers")
+
+    // 仅忙闲模式
+    let encodedBusy = try TimetableShareCodec.encode(
+        memberID: "ab12cd34",
+        nickname: "小明",
+        semesterID: "2026-2027-1",
+        semesterName: "2026-2027学年1学期",
+        occurrences: occurrences,
+        mode: .busyOnly
+    )
+    expect(encodedBusy.characterCount < encodedFull.characterCount, "busyOnly payload is smaller than full payload")
+    let decodedBusy = try TimetableShareCodec.decode(encodedBusy.text)
+    expect(decodedBusy.mode == .busyOnly, "busyOnly mode round-trips")
+    expect(decodedBusy.occurrences.allSatisfy { $0.name == "有课" && $0.room.isEmpty && $0.teacher.isEmpty },
+           "busyOnly hides course name, room, and teacher")
+}
+
+// 3. 非法二维码错误处理
+do {
+    var threwNotXATune = false
+    do {
+        _ = try TimetableShareCodec.decode("https://example.com/qr")
+    } catch let error as TimetableShareCodec.ShareError {
+        threwNotXATune = (error == .notXATuneCode)
+    }
+    expect(threwNotXATune, "non-XATune QR throws notXATuneCode")
+
+    var threwInvalid = false
+    do {
+        _ = try TimetableShareCodec.decode("XATUNE1:!!!")
+    } catch let error as TimetableShareCodec.ShareError {
+        threwInvalid = (error == .invalidEncoding)
+    }
+    expect(threwInvalid, "bad Base45 throws invalidEncoding")
+}
+
+// 4. 双人同屏布局：交错重叠自动左右 50% 分栏，不重叠独占整列
+do {
+    let p1 = TimetableParticipant(
+        id: TimetableMemberID.selfID,
+        name: "我",
+        badge: "我",
+        colorIndex: 0,
+        isSelf: true,
+        mode: .full,
+        blocks: (
+            makeCourse(id: "a1", key: "k1", name: "高数", day: 1, periods: [1, 2], weeks: [1]) +
+            makeCourse(id: "a2", key: "k2", name: "英语", day: 2, periods: [3, 4], weeks: [1])
+        ).courseBlocks()
+    )
+    let p2 = TimetableParticipant(
+        id: "peer-1",
+        name: "小明",
+        badge: "明",
+        colorIndex: 1,
+        isSelf: false,
+        mode: .full,
+        blocks: (
+            makeCourse(id: "b1", key: "k3", name: "物理", day: 1, periods: [2, 3], weeks: [1]) +
+            makeCourse(id: "b2", key: "k4", name: "体育", day: 2, periods: [5, 6], weeks: [1])
+        ).courseBlocks()
+    )
+
+    let items = MultiTimetablePlanner.dualLayoutItems(first: p1, second: p2, dayCount: 5)
+    let mon1 = items.first { $0.day == 1 && $0.participant.id == TimetableMemberID.selfID }
+    let mon2 = items.first { $0.day == 1 && $0.participant.id == "peer-1" }
+    expect(mon1?.columnCount == 2 && mon1?.columnIndex == 0, "staggered overlap puts first participant on left column")
+    expect(mon2?.columnCount == 2 && mon2?.columnIndex == 1, "staggered overlap puts second participant on right column")
+
+    let tue1 = items.first { $0.day == 2 && $0.participant.id == TimetableMemberID.selfID }
+    let tue2 = items.first { $0.day == 2 && $0.participant.id == "peer-1" }
+    expect(tue1?.columnCount == 1 && tue2?.columnCount == 1, "non-overlapping blocks span full day column")
+}
+
+// 5. 多人（≥3 人）连续忙闲合并与共同空课计算
+do {
+    let p1 = TimetableParticipant(
+        id: TimetableMemberID.selfID, name: "我", badge: "我", colorIndex: 0, isSelf: true, mode: .full,
+        blocks: makeCourse(id: "g1", key: "k1", name: "高数", day: 1, periods: [1, 2], weeks: [1]).courseBlocks()
+    )
+    let p2 = TimetableParticipant(
+        id: "p2", name: "小明", badge: "明", colorIndex: 1, isSelf: false, mode: .full,
+        blocks: makeCourse(id: "g2", key: "k2", name: "大物", day: 1, periods: [1, 2], weeks: [1]).courseBlocks()
+    )
+    let p3 = TimetableParticipant(
+        id: "p3", name: "小红", badge: "红", colorIndex: 2, isSelf: false, mode: .busyOnly,
+        blocks: makeCourse(id: "g3", key: "k3", name: "有课", day: 1, periods: [5, 6], weeks: [1]).courseBlocks()
+    )
+
+    let runs = MultiTimetablePlanner.groupGridRuns(participants: [p1, p2, p3], dayCount: 1, periodCount: 8)
+    // 周一：1-2节(我+明忙)，3-4节(全员空)，5-6节(红忙)，7-8节(全员空)
+    expect(runs.count == 4, "monday merges into 4 contiguous state runs")
+    expect(runs[0].startPeriod == 1 && runs[0].endPeriod == 2 && runs[0].busyEntries.count == 2, "periods 1-2 have 2 busy")
+    expect(runs[1].startPeriod == 3 && runs[1].endPeriod == 4 && runs[1].isAllFree, "periods 3-4 are all free")
+    expect(runs[2].startPeriod == 5 && runs[2].endPeriod == 6 && runs[2].busyEntries.count == 1, "periods 5-6 have 1 busy")
+    expect(runs[3].startPeriod == 7 && runs[3].endPeriod == 8 && runs[3].isAllFree, "periods 7-8 are all free")
+
+    let freeSlots = MultiTimetablePlanner.commonFreeSlots(participants: [p1, p2, p3], dayCount: 1, periodCount: 8)
+    expect(freeSlots.count == 2, "2 merged common free slots on monday")
+    expect(freeSlots[0].periodText == "第 3-4 节" && freeSlots[1].periodText == "第 7-8 节", "free slot labels match")
+
+    let summary = MultiTimetablePlanner.formatCommonFreeSummary(
+        week: 5,
+        semesterName: "2026-2027学年1学期",
+        participantNames: ["我", "小明", "小红"],
+        slots: freeSlots
+    )
+    expect(summary.contains("周一：第 3-4 节、第 7-8 节"), "summary text formats merged day slots")
+}
+
+        print("PASS: PeerTimetableTests")
+    }
+}

@@ -10,12 +10,79 @@ struct TimetableView: View {
     @Environment(\.courseReminderSuppressed) private var courseReminderSuppressed
     @State private var showNotificationSetup = false
     @State private var selection: TimetableSelection?
+    @State private var dualSelection: DualSlotSelection?
+    @State private var groupSelection: GroupGridRun?
     @State private var showAddCourse = false
     @State private var showTimetableEdits = false
+    @State private var showPeerSelector = false
+    @State private var showShareQR = false
+    @State private var showScanner = false
+    @State private var showCommonFree = false
+    @State private var pendingImport: DecodedPeerPayload?
+    @State private var crossSemesterSavedPeer: PeerTimetable?
     @AppStorage("hideWeekend") private var hideWeekend = false
     @AppStorage(TimetableDisplaySettings.hideRemoteCoursesKey) private var hideRemoteCourses = true
     /// 周次由主导航持有，折叠／展开重建布局时继续停留在所选周。
     @Binding var visibleWeek: Int?
+
+    private var isViewingOnlySelf: Bool {
+        app.selectedParticipantIDs.count == 1 && app.selectedParticipantIDs.first == TimetableMemberID.selfID
+    }
+
+    private func participants(for target: Int) -> [TimetableParticipant] {
+        var result: [TimetableParticipant] = []
+        for id in app.selectedParticipantIDs {
+            if id == TimetableMemberID.selfID {
+                result.append(TimetableParticipant(
+                    id: TimetableMemberID.selfID,
+                    name: "我",
+                    badge: "我",
+                    colorIndex: PeerPalette.selfColorIndex,
+                    isSelf: true,
+                    mode: .full,
+                    blocks: blocks(for: target)
+                ))
+            } else if let peer = app.peerTimetables.first(where: { $0.id == id }) {
+                result.append(TimetableParticipant(
+                    id: peer.id,
+                    name: peer.nickname,
+                    badge: peer.badgeText,
+                    colorIndex: peer.colorIndex,
+                    isSelf: false,
+                    mode: peer.mode,
+                    blocks: peer.blocks(in: target)
+                ))
+            }
+        }
+        if result.isEmpty {
+            return [TimetableParticipant(
+                id: TimetableMemberID.selfID,
+                name: "我",
+                badge: "我",
+                colorIndex: PeerPalette.selfColorIndex,
+                isSelf: true,
+                mode: .full,
+                blocks: blocks(for: target)
+            )]
+        }
+        return result
+    }
+
+    private var peerButtonTitle: String {
+        let active = participants(for: week)
+        switch active.count {
+        case 0, 1:
+            return active.first?.name ?? "我"
+        case 2:
+            return "\(active[0].badge)·\(active[1].badge)"
+        default:
+            return "\(active.count)人"
+        }
+    }
+
+    private var peerButtonColorIndices: [Int] {
+        Array(participants(for: week).prefix(3).map(\.colorIndex))
+    }
 
     /// 0 表示"跟着今天走"。非当前学期没有"本周"，落到这学期第一门有课的周。
     private var week: Int {
@@ -151,31 +218,74 @@ struct TimetableView: View {
 
     @ViewBuilder
     private func weekPage(_ target: Int, width: CGFloat, visibleHeight: CGFloat) -> some View {
-        let pageBlocks = blocks(for: target)
         if Self.weekRange.contains(target) {
-            WeekGrid(
-                blocks: pageBlocks,
-                unitCount: app.unitCount,
-                monday: mondayDate(for: target),
-                showWeekend: !hideWeekend,
-                visibleHeight: visibleHeight,
-                onSelect: { selection = TimetableSelection(week: target, blocks: $0) }
-            )
-            .frame(width: width)
-            .overlay(alignment: .top) {
-                if pageBlocks.isEmpty {
-                    Group {
-                        if app.isLoading {
-                            ProgressView()
-                        } else {
-                            ContentUnavailableView(
-                                "这一周没有课",
-                                systemImage: "calendar",
-                                description: Text("翻到别的周看看，或者在设置里校正周次")
-                            )
-                        }
+            let active = participants(for: target)
+            if active.count >= 3 {
+                GroupWeekGrid(
+                    participants: active,
+                    unitCount: app.unitCount,
+                    monday: mondayDate(for: target),
+                    showWeekend: !hideWeekend,
+                    visibleHeight: visibleHeight,
+                    onSelect: { groupSelection = $0 }
+                )
+                .frame(width: width)
+            } else if active.count == 2 {
+                let first = active[0]
+                let second = active[1]
+                DualWeekGrid(
+                    first: first,
+                    second: second,
+                    unitCount: app.unitCount,
+                    monday: mondayDate(for: target),
+                    showWeekend: !hideWeekend,
+                    visibleHeight: visibleHeight,
+                    onSelect: { dualSelection = $0 }
+                )
+                .frame(width: width)
+                .overlay(alignment: .top) {
+                    if first.blocks.isEmpty && second.blocks.isEmpty {
+                        ContentUnavailableView(
+                            "这一周都没有课",
+                            systemImage: "calendar",
+                            description: Text("\(first.name)和\(second.name)在本周暂无课程安排")
+                        )
+                        .frame(height: visibleHeight)
                     }
-                    .frame(height: visibleHeight)
+                }
+            } else {
+                let single = active[0]
+                WeekGrid(
+                    blocks: single.blocks,
+                    unitCount: app.unitCount,
+                    monday: mondayDate(for: target),
+                    showWeekend: !hideWeekend,
+                    visibleHeight: visibleHeight,
+                    onSelect: {
+                        selection = TimetableSelection(
+                            week: target,
+                            blocks: $0,
+                            readOnly: !single.isSelf,
+                            ownerName: single.isSelf ? nil : single.name
+                        )
+                    }
+                )
+                .frame(width: width)
+                .overlay(alignment: .top) {
+                    if single.blocks.isEmpty {
+                        Group {
+                            if single.isSelf && app.isLoading {
+                                ProgressView()
+                            } else {
+                                ContentUnavailableView(
+                                    single.isSelf ? "这一周没有课" : "\(single.name)这一周没有课",
+                                    systemImage: "calendar",
+                                    description: Text(single.isSelf ? "翻到别的周看看，或者在设置里校正周次" : "翻到别的周看看")
+                                )
+                            }
+                        }
+                        .frame(height: visibleHeight)
+                    }
                 }
             }
         } else {
@@ -241,6 +351,11 @@ struct TimetableView: View {
                     }
 
                     Section {
+                        Button {
+                            showPeerSelector = true
+                        } label: {
+                            Label("多人课表", systemImage: "person.2")
+                        }
                         if app.canEditTimetable {
                             Button {
                                 showTimetableEdits = true
@@ -261,30 +376,40 @@ struct TimetableView: View {
             }
 
             ToolbarItemGroup(placement: .topBarTrailing) {
-                if app.canEditTimetable {
+                if isViewingOnlySelf && app.canEditTimetable {
                     Button {
                         showAddCourse = true
                     } label: {
                         Label("添加课程", systemImage: "plus")
                     }
                 }
-                Button {
-                    Task {
-                        await app.refresh()
-                        jump(to: week, animated: false)
+                if app.isParticipantSelected(TimetableMemberID.selfID) {
+                    Button {
+                        Task {
+                            await app.refresh()
+                            jump(to: week, animated: false)
+                        }
+                    } label: {
+                        if app.isLoading {
+                            ProgressView()
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                        }
                     }
-                } label: {
-                    if app.isLoading {
-                        ProgressView()
-                    } else {
-                        Image(systemName: "arrow.clockwise")
-                    }
+                    .disabled(app.isLoading)
                 }
-                .disabled(app.isLoading)
             }
         }
         .sheet(item: $selection) { selection in
             CourseDetailSheet(selection: selection)
+                .presentationDetents([.medium, .large])
+        }
+        .sheet(item: $dualSelection) { selection in
+            DualSlotDetailSheet(selection: selection)
+                .presentationDetents([.medium, .large])
+        }
+        .sheet(item: $groupSelection) { run in
+            GroupSlotDetailSheet(run: run)
                 .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showAddCourse) {
@@ -298,6 +423,80 @@ struct TimetableView: View {
         }
         .sheet(isPresented: $showNotificationSetup) {
             NotificationSetupSheet()
+        }
+        .sheet(isPresented: $showPeerSelector) {
+            PeerSelectorSheet(
+                week: week,
+                showWeekend: !hideWeekend,
+                participants: participants(for: week),
+                onOpenShare: { showShareQR = true },
+                onOpenScanner: { showScanner = true },
+                onOpenCommonFree: { showCommonFree = true }
+            )
+            .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showShareQR) {
+            TimetableShareSheet()
+        }
+        .fullScreenCover(isPresented: $showScanner) {
+            TimetableQRScannerView { payload in
+                showScanner = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    pendingImport = DecodedPeerPayload(payload: payload)
+                }
+            }
+        }
+        .sheet(item: $pendingImport) { decoded in
+            PeerImportConfirmSheet(
+                payload: decoded.payload,
+                existingPeer: app.existingPeer(id: decoded.payload.memberID, semesterID: decoded.payload.semesterID),
+                suggestedColorIndex: app.suggestedPeerColorIndex(for: decoded.payload.semesterID),
+                onSaved: { peer, isDifferentSemester in
+                    if isDifferentSemester, app.semesters.contains(where: { $0.id == peer.semesterID }) {
+                        crossSemesterSavedPeer = peer
+                    }
+                }
+            )
+            .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showCommonFree) {
+            let active = participants(for: week)
+            let periodCount = max(active.flatMap(\.blocks).map(\.endPeriod).max() ?? 0, min(max(app.unitCount, 8), 12))
+            let slots = MultiTimetablePlanner.commonFreeSlots(
+                participants: active,
+                dayCount: hideWeekend ? 5 : 7,
+                periodCount: periodCount
+            )
+            CommonFreeSlotsSheet(
+                week: week,
+                semesterName: app.semesterName,
+                participants: active,
+                slots: slots
+            )
+            .presentationDetents([.medium, .large])
+        }
+        .alert(
+            "已归档到对应学期",
+            isPresented: Binding(
+                get: { crossSemesterSavedPeer != nil },
+                set: { if !$0 { crossSemesterSavedPeer = nil } }
+            ),
+            presenting: crossSemesterSavedPeer
+        ) { peer in
+            Button("切换查看") {
+                let targetPeer = peer
+                crossSemesterSavedPeer = nil
+                Task {
+                    await app.selectSemester(targetPeer.semesterID)
+                    app.selectPeerInCurrentSemester(targetPeer.id, includeSelf: true)
+                    jump(to: week, animated: false)
+                }
+            }
+            Button("稍后", role: .cancel) {
+                crossSemesterSavedPeer = nil
+            }
+        } message: { peer in
+            Text("「\(peer.nickname)」的课表属于 \(peer.semesterName)，已自动归档到该学期。")
         }
         .task {
             // 平时靠启动流程按有效期补；这里只在数据过期时兜一次
@@ -354,13 +553,13 @@ struct TimetableView: View {
             .disabled(week >= Self.weekRange.upperBound)
             .accessibilityLabel("下一周")
 
-            Spacer()
+            Spacer(minLength: 4)
 
             if app.isCurrentSemester, week != app.currentWeek {
-                Button("回到本周") { jump(to: app.currentWeek) }
+                Button(app.peerTimetables.isEmpty ? "回到本周" : "本周") { jump(to: app.currentWeek) }
                     .font(.footnote)
             } else if !app.isCurrentSemester {
-                Button("回到现在") {
+                Button(app.peerTimetables.isEmpty ? "回到现在" : "现在") {
                     Task {
                         await app.selectSemester(app.currentSemesterID)
                         jump(to: app.currentWeek, animated: false)
@@ -368,16 +567,75 @@ struct TimetableView: View {
                 }
                 .font(.footnote)
             }
+
+            if app.selectedParticipantIDs.count >= 3 {
+                Button {
+                    showCommonFree = true
+                } label: {
+                    Image(systemName: "calendar.badge.checkmark")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Color(red: 0.12, green: 0.56, blue: 0.34))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .background(Color.green.opacity(0.14), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("查看本周共同空课")
+            }
+
+            Button {
+                showPeerSelector = true
+            } label: {
+                if app.peerTimetables.isEmpty {
+                    Image(systemName: "person.2")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 34, height: 32)
+                        .background(Color(.tertiarySystemFill), in: Capsule())
+                } else {
+                    HStack(spacing: 5) {
+                        HStack(spacing: -3) {
+                            ForEach(Array(peerButtonColorIndices.enumerated()), id: \.offset) { _, colorIndex in
+                                Circle()
+                                    .fill(PeerPalette.color(for: colorIndex))
+                                    .frame(width: 8, height: 8)
+                                    .overlay(
+                                        Circle().stroke(Color(.systemBackground), lineWidth: 1)
+                                    )
+                            }
+                        }
+                        Text(peerButtonTitle)
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color(.tertiarySystemFill), in: Capsule())
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("多人课表")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
     }
 }
 
+struct DecodedPeerPayload: Identifiable {
+    let id = UUID()
+    let payload: TimetableShareCodec.Payload
+}
+
 struct TimetableSelection: Identifiable {
     let id = UUID()
     let week: Int
     let blocks: [CourseBlock]
+    var readOnly: Bool = false
+    var ownerName: String? = nil
 }
 
 struct CourseDetailSheet: View {
@@ -390,18 +648,24 @@ struct CourseDetailSheet: View {
         NavigationStack {
             List {
                 ForEach(selection.blocks) { selected in
-                    let block = app.occurrences.courseBlocks().first {
-                        $0.occurrenceIDs == selected.occurrenceIDs && $0.weeks.contains(selection.week)
-                    } ?? selected
+                    let block: CourseBlock = {
+                        if selection.readOnly { return selected }
+                        return app.occurrences.courseBlocks().first {
+                            $0.occurrenceIDs == selected.occurrenceIDs && $0.weeks.contains(selection.week)
+                        } ?? selected
+                    }()
                     Section(block.name) {
+                        if let owner = selection.ownerName {
+                            LabeledContent("成员", value: owner)
+                        }
                         LabeledContent("时间", value: "周\(block.weekdayLabel) \(block.periodText)")
                         LabeledContent("周次", value: block.weeksText)
                         LabeledContent("教室", value: block.room.isEmpty ? "—" : block.room)
                         LabeledContent("教师", value: block.teacher.isEmpty ? "—" : block.teacher)
-                        if !block.courseKey.hasPrefix("local-"), !block.courseKey.isEmpty {
+                        if !selection.readOnly, !block.courseKey.hasPrefix("local-"), !block.courseKey.isEmpty {
                             LabeledContent("课程号", value: block.courseKey)
                         }
-                        if app.canEditTimetable {
+                        if !selection.readOnly, app.canEditTimetable {
                             Button("修改课程") { editMode = .move(block) }
                             Button(block.courseKey.hasPrefix("local-") ? "删除课程" : "从我的课表移除",
                                    role: .destructive) { editMode = .remove(block) }

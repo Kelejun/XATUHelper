@@ -52,3 +52,10 @@ swiftc -module-cache-path "$build_dir/modules" \
   tests/TipJarTests.swift \
   -o "$build_dir/tip-jar"
 "$build_dir/tip-jar"
+swiftc -module-cache-path "$build_dir/modules" \
+  XatuHelper/Models/Course.swift \
+  XatuHelper/Models/PeerTimetable.swift \
+  XatuHelper/Services/TimetableShareCodec.swift \
+  tests/PeerTimetableTests.swift \
+  -o "$build_dir/peer-timetable"
+"$build_dir/peer-timetable"

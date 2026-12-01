@@ -154,11 +154,14 @@ final class AppState: ObservableObject {
 
     private let store = TimetableStore()
     private let editStore = TimetableEditStore()
+    private let peerStore = PeerTimetableStore()
     private var officialOccurrences: [CourseOccurrence] = []
     private var hasHiddenCoursesInSnapshot = false
     private var manualWeekAnchor: TimetableSnapshot.WeekAnchor?
     @Published private(set) var timetableEdits: [TimetableEdit] = []
     @Published private(set) var pendingTimetableEdits: [UUID: [Int]] = [:]
+    @Published private(set) var peerTimetables: [PeerTimetable] = []
+    @Published var selectedParticipantIDs: [String] = [TimetableMemberID.selfID]
     @Published private(set) var calendarSyncing = false
     @Published private(set) var calendarLastSyncedAt: Date?
     @Published private(set) var calendarSyncError: String?
@@ -590,6 +593,8 @@ final class AppState: ObservableObject {
         manualWeekAnchor = nil
         timetableEdits = []
         pendingTimetableEdits = [:]
+        peerTimetables = []
+        selectedParticipantIDs = [TimetableMemberID.selfID]
         occurrences = []
         studentID = ""
         semesters = []
@@ -1523,6 +1528,143 @@ final class AppState: ObservableObject {
         }
         timetableEdits = edits
         applyTimetable(editedTimetable(edits))
+        reloadPeerTimetables()
+    }
+
+    // MARK: - 多人课表（按账号与学期独立归档）
+
+    var activeTimetableSemesterID: String { timetableSemesterID }
+
+    var selfShareMemberID: String {
+        PeerShareIdentity.memberID(for: studentID)
+    }
+
+    var selfShareNickname: String {
+        PeerShareIdentity.nickname(for: studentID)
+    }
+
+    func saveSelfShareNickname(_ nickname: String) {
+        PeerShareIdentity.saveNickname(nickname, for: studentID)
+    }
+
+    /// 导出二维码时优先使用个人课表（已应用本地调课/加课/删课）
+    var shareableSelfOccurrences: [CourseOccurrence] {
+        if kind == .student { return occurrences }
+        if isCurrentSemester && currentTable != nil { return reminderOccurrences }
+        return occurrences
+    }
+
+    func reloadPeerTimetables() {
+        guard !isDemoMode else {
+            normalizeSelectedParticipants()
+            return
+        }
+        peerTimetables = peerStore.peers(account: studentID, semesterID: timetableSemesterID)
+        normalizeSelectedParticipants()
+    }
+
+    func isParticipantSelected(_ id: String) -> Bool {
+        selectedParticipantIDs.contains(id)
+    }
+
+    func toggleParticipant(_ id: String) {
+        if let index = selectedParticipantIDs.firstIndex(of: id) {
+            guard selectedParticipantIDs.count > 1 else { return }
+            selectedParticipantIDs.remove(at: index)
+        } else {
+            selectedParticipantIDs.append(id)
+            normalizeSelectedParticipants()
+        }
+    }
+
+    func selectPeerInCurrentSemester(_ peerID: String, includeSelf: Bool = true) {
+        guard peerTimetables.contains(where: { $0.id == peerID }) else { return }
+        var next: [String] = []
+        if includeSelf {
+            next.append(TimetableMemberID.selfID)
+        }
+        next.append(peerID)
+        selectedParticipantIDs = next
+        normalizeSelectedParticipants()
+    }
+
+    func existingPeer(id: String, semesterID: String) -> PeerTimetable? {
+        if isDemoMode {
+            return peerTimetables.first { $0.id == id && $0.semesterID == semesterID }
+        }
+        return peerStore.peers(account: studentID, semesterID: semesterID).first { $0.id == id }
+    }
+
+    func suggestedPeerColorIndex(for semesterID: String) -> Int {
+        let existing = isDemoMode
+            ? peerTimetables.filter { $0.semesterID == semesterID }
+            : peerStore.peers(account: studentID, semesterID: semesterID)
+        let used = Set(existing.map(\.colorIndex))
+        return PeerPalette.suggestedColorIndex(excluding: used)
+    }
+
+    func savePeerTimetable(_ peer: PeerTimetable) {
+        if isDemoMode {
+            if let index = peerTimetables.firstIndex(where: { $0.id == peer.id && $0.semesterID == peer.semesterID }) {
+                peerTimetables[index] = peer
+            } else {
+                peerTimetables.append(peer)
+            }
+        } else {
+            let updated = peerStore.upsert(peer, account: studentID)
+            if peer.semesterID == timetableSemesterID {
+                peerTimetables = updated
+            }
+        }
+        if peer.semesterID == timetableSemesterID {
+            if !selectedParticipantIDs.contains(peer.id) {
+                selectedParticipantIDs.append(peer.id)
+            }
+            normalizeSelectedParticipants()
+        }
+    }
+
+    func updatePeerMetadata(id: String, nickname: String, colorIndex: Int) {
+        guard var target = peerTimetables.first(where: { $0.id == id }) else { return }
+        target.nickname = nickname
+        target.colorIndex = colorIndex
+        if isDemoMode {
+            if let index = peerTimetables.firstIndex(where: { $0.id == id }) {
+                peerTimetables[index] = target
+            }
+        } else {
+            peerTimetables = peerStore.upsert(target, account: studentID)
+        }
+    }
+
+    func deletePeerTimetable(id: String) {
+        if isDemoMode {
+            peerTimetables.removeAll { $0.id == id }
+        } else {
+            peerTimetables = peerStore.delete(peerID: id, account: studentID, semesterID: timetableSemesterID)
+        }
+        selectedParticipantIDs.removeAll { $0 == id }
+        normalizeSelectedParticipants()
+    }
+
+    private func normalizeSelectedParticipants() {
+        let validPeerIDs = Set(peerTimetables.map(\.id))
+        let filtered = selectedParticipantIDs.filter { id in
+            id == TimetableMemberID.selfID || validPeerIDs.contains(id)
+        }
+        if filtered.isEmpty {
+            selectedParticipantIDs = [TimetableMemberID.selfID]
+            return
+        }
+        let selectedSet = Set(filtered)
+        var ordered: [String] = []
+        if selectedSet.contains(TimetableMemberID.selfID) {
+            ordered.append(TimetableMemberID.selfID)
+        }
+        for peer in peerTimetables where selectedSet.contains(peer.id) {
+            ordered.append(peer.id)
+        }
+        selectedParticipantIDs = ordered.isEmpty ? [TimetableMemberID.selfID] : ordered
     }
 
     func editedTimetable(_ edits: [TimetableEdit]) -> EditedTimetable {
