@@ -35,62 +35,65 @@ struct TimetableQRScannerView: View {
     }
 
     var body: some View {
-        GeometryReader { proxy in
-            let defaultRect = defaultReticleRect(in: proxy.size)
-            let activeRect = lockedRect ?? defaultRect
+        ZStack {
+            Color.black.ignoresSafeArea()
 
-            ZStack {
-                Color.black.ignoresSafeArea()
+            GeometryReader { fullProxy in
+                let fullSize = fullProxy.size
+                let defaultRect = defaultReticleRect(in: fullSize)
+                let breathingInset: CGFloat = isLocked ? 0 : (breathing ? -3.5 : 2.5)
+                let activeRect = lockedRect ?? defaultRect.insetBy(dx: breathingInset, dy: breathingInset)
 
-                if controller.authorizationState == .authorized && controller.isCameraAvailable {
-                    QRCameraPreviewRepresentable(
-                        controller: controller,
-                        onTapFocus: { viewPoint, devicePoint in
-                            controller.focus(at: devicePoint)
-                            triggerFocusIndicator(at: viewPoint)
-                        }
-                    )
-                    .ignoresSafeArea()
+                ZStack {
+                    if controller.authorizationState == .authorized && controller.isCameraAvailable {
+                        QRCameraPreviewRepresentable(
+                            controller: controller,
+                            onTapFocus: { viewPoint, devicePoint in
+                                controller.focus(at: devicePoint)
+                                triggerFocusIndicator(at: viewPoint)
+                            }
+                        )
 
-                    scannerMask(cutout: activeRect, in: proxy.size)
-                        .ignoresSafeArea()
-                        .allowsHitTesting(false)
-
-                    reticleOverlay(rect: activeRect)
-                        .allowsHitTesting(false)
-
-                    if let point = focusIndicatorPoint {
-                        RoundedRectangle(cornerRadius: 6)
-                            .stroke(Color(red: 1.0, green: 0.84, blue: 0.12), lineWidth: 1.5)
-                            .frame(width: 68, height: 68)
-                            .position(point)
-                            .opacity(focusIndicatorOpacity)
+                        scannerMask(cutout: activeRect)
                             .allowsHitTesting(false)
-                    }
-                } else {
-                    cameraUnavailableView
-                }
 
-                overlayControls(safeArea: proxy.safeAreaInsets)
-            }
-            .onAppear {
-                controller.onDetect = { rawCode, bounds in
-                    handleCameraDetection(rawCode: rawCode, rawBounds: bounds, in: proxy.size)
+                        reticleOverlay(rect: activeRect)
+                            .allowsHitTesting(false)
+
+                        if let point = focusIndicatorPoint {
+                            RoundedRectangle(cornerRadius: 6)
+                                .stroke(Color(red: 1.0, green: 0.84, blue: 0.12), lineWidth: 1.5)
+                                .frame(width: 68, height: 68)
+                                .position(point)
+                                .opacity(focusIndicatorOpacity)
+                                .allowsHitTesting(false)
+                        }
+                    } else {
+                        cameraUnavailableView
+                    }
                 }
-                controller.prepareAndStart()
-                withAnimation(.easeInOut(duration: 1.55).repeatForever(autoreverses: true)) {
-                    breathing = true
+                .onAppear {
+                    controller.onDetect = { rawCode, bounds in
+                        handleCameraDetection(rawCode: rawCode, rawBounds: bounds, in: fullSize)
+                    }
+                    controller.prepareAndStart()
+                    withAnimation(.easeInOut(duration: 1.55).repeatForever(autoreverses: true)) {
+                        breathing = true
+                    }
+                }
+                .onDisappear {
+                    resetFeedbackTask?.cancel()
+                    controller.stop()
                 }
             }
-            .onDisappear {
-                resetFeedbackTask?.cancel()
-                controller.stop()
-            }
-            .onChange(of: selectedPhoto) { _, item in
-                guard let item else { return }
-                selectedPhoto = nil
-                Task { await handlePickedPhoto(item) }
-            }
+            .ignoresSafeArea()
+
+            overlayControls
+        }
+        .onChange(of: selectedPhoto) { _, item in
+            guard let item else { return }
+            selectedPhoto = nil
+            Task { await handlePickedPhoto(item) }
         }
         .statusBarHidden(false)
         .preferredColorScheme(.dark)
@@ -99,9 +102,9 @@ struct TimetableQRScannerView: View {
     // MARK: - 取景框与遮罩
 
     private func defaultReticleRect(in size: CGSize) -> CGRect {
-        let side = min(size.width * 0.66, size.height * 0.36, 268)
+        let side = min(size.width * 0.66, size.height * 0.34, 264)
         let x = (size.width - side) / 2
-        let y = (size.height - side) / 2 - 22
+        let y = (size.height - side) / 2 - 20
         return CGRect(x: x, y: y, width: side, height: side)
     }
 
@@ -109,18 +112,21 @@ struct TimetableQRScannerView: View {
         let padded = raw.insetBy(dx: -12, dy: -12)
         let minSide: CGFloat = 92
         let maxW = size.width - 36
-        let maxH = size.height - 180
+        let maxH = size.height - 200
         let width = min(max(padded.width, minSide), maxW)
         let height = min(max(padded.height, minSide), maxH)
         let midX = min(max(padded.midX, width / 2 + 18), size.width - width / 2 - 18)
-        let midY = min(max(padded.midY, height / 2 + 88), size.height - height / 2 - 110)
+        let midY = min(max(padded.midY, height / 2 + 110), size.height - height / 2 - 130)
         return CGRect(x: midX - width / 2, y: midY - height / 2, width: width, height: height)
     }
 
-    private func scannerMask(cutout: CGRect, in size: CGSize) -> some View {
+    private func scannerMask(cutout: CGRect) -> some View {
         ScannerDimMaskShape(cutout: cutout, cornerRadius: isLocked ? 14 : 24)
             .fill(Color.black.opacity(isLocked ? 0.22 : 0.44), style: FillStyle(eoFill: true))
-            .animation(.spring(response: 0.34, dampingFraction: 0.76), value: cutout)
+            .animation(
+                isLocked ? .spring(response: 0.34, dampingFraction: 0.74) : .easeInOut(duration: 1.55),
+                value: cutout
+            )
             .animation(.easeOut(duration: 0.22), value: isLocked)
     }
 
@@ -133,7 +139,7 @@ struct TimetableQRScannerView: View {
             }
         }()
 
-        let scale: CGFloat = isLocked ? (lockPulse ? 1.04 : 1.0) : (breathing ? 1.028 : 0.988)
+        let lockScale: CGFloat = (isLocked && lockPulse) ? 1.04 : 1.0
 
         return ZStack {
             if isLocked {
@@ -153,16 +159,19 @@ struct TimetableQRScannerView: View {
             .frame(width: rect.width, height: rect.height)
             .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
         }
-        .scaleEffect(scale)
+        .scaleEffect(lockScale)
         .modifier(HorizontalShakeEffect(animatableData: shakePhase))
         .position(x: rect.midX, y: rect.midY)
-        .animation(.spring(response: 0.34, dampingFraction: 0.74), value: rect)
+        .animation(
+            isLocked ? .spring(response: 0.34, dampingFraction: 0.74) : .easeInOut(duration: 1.55),
+            value: rect
+        )
         .animation(.easeInOut(duration: 0.20), value: statusKind)
     }
 
     // MARK: - 顶部与底部悬浮控件
 
-    private func overlayControls(safeArea: EdgeInsets) -> some View {
+    private var overlayControls: some View {
         VStack {
             HStack(spacing: 12) {
                 Button {
@@ -205,11 +214,11 @@ struct TimetableQRScannerView: View {
                 Color.clear.frame(width: 40, height: 40)
             }
             .padding(.horizontal, 16)
-            .padding(.top, max(safeArea.top, 12) + 8)
+            .padding(.top, 12)
 
             Spacer()
 
-            HStack(spacing: 36) {
+            HStack(spacing: 28) {
                 if controller.hasTorch && controller.authorizationState == .authorized {
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -229,7 +238,9 @@ struct TimetableQRScannerView: View {
                             Text(controller.isTorchOn ? "已开启" : "手电筒")
                                 .font(.caption2.weight(.medium))
                                 .foregroundStyle(.white.opacity(0.9))
+                                .lineLimit(1)
                         }
+                        .frame(width: 80)
                     }
                     .buttonStyle(.plain)
                     .animation(.easeInOut(duration: 0.18), value: controller.isTorchOn)
@@ -245,12 +256,14 @@ struct TimetableQRScannerView: View {
                         Text("从相册识别")
                             .font(.caption2.weight(.medium))
                             .foregroundStyle(.white.opacity(0.9))
+                            .lineLimit(1)
                     }
+                    .frame(width: 80)
                 }
                 .buttonStyle(.plain)
                 .disabled(isReadingPhoto || isLocked)
             }
-            .padding(.bottom, max(safeArea.bottom, 16) + 22)
+            .padding(.bottom, 24)
         }
     }
 
