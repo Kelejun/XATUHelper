@@ -1,3 +1,4 @@
+import LinkPresentation
 import SwiftUI
 import UIKit
 
@@ -12,6 +13,7 @@ struct TimetableShareSheet: View {
     @State private var includeRoom = true
     @State private var includeTeacher = true
     @State private var previousBrightness: CGFloat?
+    @State private var activeShareCard: ShareCardPayload?
 
     private var contentOptions: TimetableShareCodec.ShareContentOptions {
         TimetableShareCodec.ShareContentOptions(
@@ -90,6 +92,10 @@ struct TimetableShareSheet: View {
                     screen.brightness = previousBrightness
                 }
             }
+            .sheet(item: $activeShareCard) { payload in
+                ShareCardActivitySheet(payload: payload)
+                    .ignoresSafeArea()
+            }
         }
     }
 
@@ -136,13 +142,10 @@ struct TimetableShareSheet: View {
 
                 if let card = shareCardImage {
                     let previewName = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
-                    ShareLink(
-                        item: Image(uiImage: card),
-                        preview: SharePreview(
-                            "\(previewName.isEmpty ? "我的" : previewName)的课表二维码",
-                            image: Image(uiImage: card)
-                        )
-                    ) {
+                    let title = "\(previewName.isEmpty ? "我的" : previewName)的课表二维码"
+                    Button {
+                        activeShareCard = ShareCardPayload(image: card, title: title)
+                    } label: {
                         Label("分享或保存二维码图片", systemImage: "square.and.arrow.up")
                             .font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity)
@@ -222,4 +225,46 @@ struct TimetableShareSheet: View {
                 .padding(.horizontal, 6)
         }
     }
+}
+
+private struct ShareCardPayload: Identifiable {
+    let id = UUID()
+    let image: UIImage
+    let title: String
+}
+
+private final class ShareCardItemSource: NSObject, UIActivityItemSource {
+    private let image: UIImage
+    private let title: String
+
+    init(image: UIImage, title: String) {
+        self.image = image
+        self.title = title
+    }
+
+    func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any {
+        image
+    }
+
+    func activityViewController(_ activityViewController: UIActivityViewController, itemForActivityType activityType: UIActivity.ActivityType?) -> Any? {
+        image
+    }
+
+    func activityViewControllerLinkMetadata(_ activityViewController: UIActivityViewController) -> LPLinkMetadata? {
+        let metadata = LPLinkMetadata()
+        metadata.title = title
+        metadata.imageProvider = NSItemProvider(object: image)
+        return metadata
+    }
+}
+
+private struct ShareCardActivitySheet: UIViewControllerRepresentable {
+    let payload: ShareCardPayload
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let source = ShareCardItemSource(image: payload.image, title: payload.title)
+        return UIActivityViewController(activityItems: [source], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
