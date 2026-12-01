@@ -1603,20 +1603,30 @@ final class AppState: ObservableObject {
         return PeerPalette.suggestedColorIndex(excluding: used)
     }
 
-    func savePeerTimetable(_ peer: PeerTimetable) {
+    func savePeerTimetable(_ peer: PeerTimetable, replacingPeerID: String? = nil) {
+        let shouldReplaceOldID = replacingPeerID != nil && replacingPeerID != peer.id
         if isDemoMode {
+            if let oldID = replacingPeerID, shouldReplaceOldID {
+                peerTimetables.removeAll { $0.id == oldID && $0.semesterID == peer.semesterID }
+            }
             if let index = peerTimetables.firstIndex(where: { $0.id == peer.id && $0.semesterID == peer.semesterID }) {
                 peerTimetables[index] = peer
             } else {
                 peerTimetables.append(peer)
             }
         } else {
+            if let oldID = replacingPeerID, shouldReplaceOldID {
+                _ = peerStore.delete(peerID: oldID, account: studentID, semesterID: peer.semesterID)
+            }
             let updated = peerStore.upsert(peer, account: studentID)
             if peer.semesterID == timetableSemesterID {
                 peerTimetables = updated
             }
         }
         if peer.semesterID == timetableSemesterID {
+            if let oldID = replacingPeerID, shouldReplaceOldID {
+                selectedParticipantIDs.removeAll { $0 == oldID }
+            }
             if !selectedParticipantIDs.contains(peer.id) {
                 selectedParticipantIDs.append(peer.id)
             }

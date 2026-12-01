@@ -83,6 +83,7 @@ struct ManualPeerCourseManagerSheet: View {
 
     let peerID: String
     let defaultWeek: Int
+    var onRequestQRUpdate: ((PeerTimetable) -> Void)? = nil
 
     @State private var showAddCourse = false
     @State private var editingBlock: CourseBlock?
@@ -124,8 +125,17 @@ struct ManualPeerCourseManagerSheet: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                Button("资料") { showEditMeta = true }
-                                    .font(.subheadline)
+                                HStack(spacing: 12) {
+                                    if let onRequestQRUpdate {
+                                        Button("扫码更新") {
+                                            onRequestQRUpdate(peer)
+                                            dismiss()
+                                        }
+                                        .font(.subheadline)
+                                    }
+                                    Button("资料") { showEditMeta = true }
+                                        .font(.subheadline)
+                                }
                             }
                         }
 
@@ -144,7 +154,13 @@ struct ManualPeerCourseManagerSheet: View {
                                     Button {
                                         showAddCourse = true
                                     } label: {
-                                        Label("添加课程", systemImage: "plus")
+                                        HStack(spacing: 6) {
+                                            Image(systemName: "plus")
+                                            Text("添加课程")
+                                        }
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 6)
                                     }
                                     .buttonStyle(.borderedProminent)
                                     .padding(.top, 4)
@@ -241,7 +257,6 @@ struct ManualPeerCourseEditorSheet: View {
     @State private var startPeriod: Int
     @State private var endPeriod: Int
     @State private var selectedWeeks: Set<Int>
-    @State private var showExtendedWeeks: Bool
 
     private let dayLabels = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 
@@ -264,7 +279,6 @@ struct ManualPeerCourseEditorSheet: View {
             _startPeriod = State(initialValue: block.startPeriod)
             _endPeriod = State(initialValue: block.endPeriod)
             _selectedWeeks = State(initialValue: Set(block.weeks))
-            _showExtendedWeeks = State(initialValue: (block.weeks.max() ?? 16) > 20)
         } else {
             _name = State(initialValue: "")
             _room = State(initialValue: "")
@@ -273,16 +287,11 @@ struct ManualPeerCourseEditorSheet: View {
             _startPeriod = State(initialValue: 1)
             _endPeriod = State(initialValue: 2)
             _selectedWeeks = State(initialValue: Set(1...16))
-            _showExtendedWeeks = State(initialValue: false)
         }
     }
 
     private var peer: PeerTimetable? {
         app.peerTimetables.first { $0.id == peerID }
-    }
-
-    private var maxDisplayWeek: Int {
-        showExtendedWeeks ? 30 : 20
     }
 
     private var canSave: Bool {
@@ -346,51 +355,7 @@ struct ManualPeerCourseEditorSheet: View {
                 }
 
                 Section {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            presetChip("1-16周") { selectedWeeks = Set(1...16) }
-                            presetChip("1-18周") { selectedWeeks = Set(1...18) }
-                            presetChip("单周") { selectedWeeks = Set(stride(from: 1, through: 16, by: 2)) }
-                            presetChip("双周") { selectedWeeks = Set(stride(from: 2, through: 16, by: 2)) }
-                            presetChip("仅第\(clampedDefaultWeek)周") { selectedWeeks = [clampedDefaultWeek] }
-                            presetChip("清空") { selectedWeeks = [] }
-                        }
-                        .padding(.vertical, 2)
-                    }
-
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
-                        ForEach(1...maxDisplayWeek, id: \.self) { week in
-                            let on = selectedWeeks.contains(week)
-                            Button {
-                                if on {
-                                    selectedWeeks.remove(week)
-                                } else {
-                                    selectedWeeks.insert(week)
-                                }
-                            } label: {
-                                Text("\(week)")
-                                    .font(.subheadline.monospacedDigit().weight(on ? .semibold : .regular))
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 7)
-                                    .background(
-                                        on ? Color.accentColor : Color(.tertiarySystemFill),
-                                        in: RoundedRectangle(cornerRadius: 8)
-                                    )
-                                    .foregroundStyle(on ? Color.white : Color.primary)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.vertical, 4)
-
-                    if !showExtendedWeeks {
-                        Button("展开至第 30 周") {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                showExtendedWeeks = true
-                            }
-                        }
-                        .font(.footnote)
-                    }
+                    WeekGridSelector(selectedWeeks: $selectedWeeks, referenceWeek: clampedDefaultWeek)
                 } header: {
                     HStack {
                         Text("上课周次")
@@ -468,15 +433,6 @@ struct ManualPeerCourseEditorSheet: View {
 
     private var clampedDefaultWeek: Int {
         min(max(defaultWeek + (peer?.effectiveWeekOffset ?? 0), 1), 30)
-    }
-
-    private func presetChip(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
-            .font(.caption.weight(.medium))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(Color(.tertiarySystemFill), in: Capsule())
-            .buttonStyle(.plain)
     }
 }
 

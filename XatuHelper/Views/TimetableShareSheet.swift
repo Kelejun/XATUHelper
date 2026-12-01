@@ -64,6 +64,7 @@ struct TimetableShareSheet: View {
                     qrCardSection
                     nicknameSection
                     shareContentSection
+                    privacyNoticeSection
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
@@ -113,7 +114,7 @@ struct TimetableShareSheet: View {
         VStack(spacing: 14) {
             VStack(spacing: 4) {
                 let displayName = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
-                Text("\(displayName.isEmpty ? "我的" : displayName)的课表")
+                Text(displayName.isEmpty ? "我的课表" : "\(displayName)的课表")
                     .font(.headline)
                 Text("\(app.semesterName) · \(contentOptions.summaryLabel)")
                     .font(.caption)
@@ -142,14 +143,18 @@ struct TimetableShareSheet: View {
 
                 if let card = shareCardImage {
                     let previewName = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let title = "\(previewName.isEmpty ? "我的" : previewName)的课表二维码"
+                    let title = previewName.isEmpty ? "我的课表二维码" : "\(previewName)的课表二维码"
                     Button {
                         activeShareCard = ShareCardPayload(image: card, title: title)
                     } label: {
-                        Label("分享或保存二维码图片", systemImage: "square.and.arrow.up")
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
+                        HStack(spacing: 6) {
+                            Image(systemName: "square.and.arrow.up")
+                            Text("分享或保存二维码图片")
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
                     }
                     .buttonStyle(.borderedProminent)
                     .padding(.top, 4)
@@ -224,6 +229,26 @@ struct TimetableShareSheet: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 6)
         }
+    }
+
+    private var privacyNoticeSection: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "lock.shield")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.top, 1)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("隐私保护提示")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text("二维码在本机离线生成，不经过服务器，不包含学号、密码或教务凭据。请仅将课表二维码分享给信任的朋友，避免在公开场合发布含教室信息的完整课表。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
     }
 }
 

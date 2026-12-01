@@ -89,8 +89,17 @@ struct TimetableEditSheet: View {
     private var course: ManualCourse {
         let range: ManualCourse.Range
         switch rangeMode {
-        case .once, .weeks: range = .weeks(firstWeek, rangeMode == .once ? firstWeek : lastWeek)
-        case .dates: range = .dates(firstDate, lastDate)
+        case .once:
+            range = .weeks(firstWeek, firstWeek)
+        case .weeks:
+            let sorted = selectedWeeks.filter(TimetableDates.weeks.contains).sorted()
+            if let first = sorted.first, let last = sorted.last, sorted.count == (last - first + 1) {
+                range = .weeks(first, last)
+            } else {
+                range = .weekList(sorted)
+            }
+        case .dates:
+            range = .dates(firstDate, lastDate)
         }
         return ManualCourse(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
                             teacher: teacher.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -256,12 +265,10 @@ struct TimetableEditSheet: View {
             weekdayButtons(singleSelection: rangeMode == .once)
 
             switch rangeMode {
-            case .once, .weeks:
-                weekPicker(rangeMode == .once ? "上课周次" : "开始周", selection: $firstWeek, range: TimetableDates.weeks)
-                if rangeMode == .weeks {
-                    weekPicker("结束周", selection: $lastWeek, range: firstWeek...TimetableDates.weeks.upperBound)
-                        .onChange(of: firstWeek) { _, value in lastWeek = max(value, lastWeek) }
-                }
+            case .once:
+                weekPicker("上课周次", selection: $firstWeek, range: TimetableDates.weeks)
+            case .weeks:
+                WeekGridSelector(selectedWeeks: $selectedWeeks, referenceWeek: firstWeek)
             case .dates:
                 DatePicker("开始日期", selection: $firstDate, in: calendarRange, displayedComponents: .date)
                 DatePicker("结束日期", selection: $lastDate, in: calendarRange, displayedComponents: .date)
@@ -377,32 +384,21 @@ struct TimetableEditSheet: View {
 
     private func weekSelection(_ block: CourseBlock) -> some View {
         let available = block.weeks.filter(TimetableDates.weeks.contains).sorted()
-        let upcoming = available.filter { $0 >= week }
-        return Section("影响周次") {
-            Button("仅第 \(week) 周") { selectedWeeks = [week] }
-            if available.count > 1 {
-                Button("本周及后续上课周") { selectedWeeks = Set(upcoming) }
-                    .disabled(upcoming.count <= 1)
-                Button("选择全部上课周") { selectedWeeks = Set(available) }
-            }
-            ForEach(available, id: \.self) { value in
-                let isSelected = selectedWeeks.contains(value)
-                Button {
-                    if isSelected { selectedWeeks.remove(value) } else { selectedWeeks.insert(value) }
-                } label: {
-                    HStack {
-                        Text("第 \(value) 周")
-                        Spacer()
-                        if isSelected {
-                            Image(systemName: "checkmark")
-                                .foregroundStyle(Color.accentColor)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .contentShape(Rectangle())
+        return Section {
+            WeekGridSelector(
+                selectedWeeks: $selectedWeeks,
+                availableWeeks: available,
+                referenceWeek: week
+            )
+        } header: {
+            HStack {
+                Text("影响周次")
+                Spacer()
+                if !selectedWeeks.isEmpty {
+                    Text("已选 \(selectedWeeks.count) 周")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
     }

@@ -32,6 +32,7 @@ struct ManualCourse: Codable {
     enum Range: Codable {
         case weeks(Int, Int)
         case dates(Date, Date)
+        case weekList([Int])
     }
 
     var name: String
@@ -51,6 +52,7 @@ struct ManualCourse: Codable {
         TimetableDates.weeks.filter { week in
             switch range {
             case .weeks(let first, let last): return first <= week && week <= last
+            case .weekList(let list): return list.contains(week)
             case .dates(let first, let last):
                 let date = TimetableDates.date(week: week, day: day, monday: monday)
                 let calendar = TimetableDates.calendar

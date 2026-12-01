@@ -53,6 +53,7 @@ struct TimetableEditTests {
         try testOutOfRangeTargetWeekMarkedPending()
         try testChainedCrossWeekMovesAndRemoval()
         try testFixedDateCrossWeekMoveFollowsCalibration()
+        try testManualCourseDiscreteWeekList()
         print("TimetableEditTests: all tests passed")
     }
 
@@ -248,5 +249,25 @@ struct TimetableEditTests {
         let recalibrated = EditedTimetable(base: [], edits: [add, move], monday: shiftedMonday, unitCount: 12)
         assertTrue(recalibrated.pending.isEmpty, "recalibrated fixed-date move should remain valid")
         assertEqual(recalibrated.occurrences.courseBlocks().first?.weeks, [2], "target shifts alongside calibration")
+    }
+
+    static func testManualCourseDiscreteWeekList() throws {
+        let monday = makeMonday()
+        let course = ManualCourse(
+            name: "单周实验",
+            teacher: "王老师",
+            room: "实验楼201",
+            days: [2],
+            startPeriod: 5,
+            endPeriod: 6,
+            range: .weekList([1, 3, 5, 7, 11])
+        )
+        let edit = TimetableEdit(change: .add(course))
+        let encoded = try JSONEncoder().encode(edit)
+        let decoded = try JSONDecoder().decode(TimetableEdit.self, from: encoded)
+        let edited = EditedTimetable(base: [], edits: [decoded], monday: monday, unitCount: 12)
+        let blocks = edited.occurrences.courseBlocks()
+        assertEqual(blocks.count, 1, "discrete weekList creates single merged block")
+        assertEqual(blocks[0].weeks, [1, 3, 5, 7, 11], "discrete weeks preserved after JSON round-trip")
     }
 }

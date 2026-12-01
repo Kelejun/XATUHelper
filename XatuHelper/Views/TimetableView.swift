@@ -17,12 +17,25 @@ struct TimetableView: View {
     @State private var showPeerSelector = false
     @State private var showShareQR = false
     @State private var showScanner = false
+    @State private var scannerUpdatingPeer: PeerTimetable?
     @State private var showManualPeerCreate = false
     @State private var managingManualPeer: ManualPeerTarget?
     @State private var addingManualCoursePeer: ManualPeerTarget?
     @State private var showCommonFree = false
     @State private var pendingImport: DecodedPeerPayload?
+    @State private var queuedImportAfterScanner: DecodedPeerPayload?
+    @State private var queuedManagePeerIDAfterCreate: String?
+    @State private var queuedActionAfterSelector: PeerSelectorNextAction?
+    @State private var queuedScannerPeerAfterManage: PeerTimetable?
     @State private var crossSemesterSavedPeer: PeerTimetable?
+
+    private enum PeerSelectorNextAction {
+        case openShare
+        case openScanner(PeerTimetable?)
+        case openManualCreate
+        case openManualManage(String)
+        case openCommonFree
+    }
     @AppStorage("hideWeekend") private var hideWeekend = false
     @AppStorage(TimetableDisplaySettings.hideRemoteCoursesKey) private var hideRemoteCourses = true
     /// 周次由主导航持有，折叠／展开重建布局时继续停留在所选周。
@@ -448,35 +461,62 @@ struct TimetableView: View {
         .sheet(isPresented: $showNotificationSetup) {
             NotificationSetupSheet()
         }
-        .sheet(isPresented: $showPeerSelector) {
+        .sheet(isPresented: $showPeerSelector, onDismiss: {
+            guard let action = queuedActionAfterSelector else { return }
+            queuedActionAfterSelector = nil
+            switch action {
+            case .openShare:
+                showShareQR = true
+            case .openScanner(let peer):
+                scannerUpdatingPeer = peer
+                showScanner = true
+            case .openManualCreate:
+                showManualPeerCreate = true
+            case .openManualManage(let peerID):
+                managingManualPeer = ManualPeerTarget(id: peerID)
+            case .openCommonFree:
+                showCommonFree = true
+            }
+        }) {
             PeerSelectorSheet(
                 week: week,
                 showWeekend: !hideWeekend,
                 participants: participants(for: week),
-                onOpenShare: { showShareQR = true },
-                onOpenScanner: { showScanner = true },
-                onOpenManualCreate: { showManualPeerCreate = true },
-                onOpenManualManage: { peer in
-                    managingManualPeer = ManualPeerTarget(id: peer.id)
-                },
-                onOpenCommonFree: { showCommonFree = true }
+                onOpenShare: { queuedActionAfterSelector = .openShare },
+                onOpenScanner: { peer in queuedActionAfterSelector = .openScanner(peer) },
+                onOpenManualCreate: { queuedActionAfterSelector = .openManualCreate },
+                onOpenManualManage: { peer in queuedActionAfterSelector = .openManualManage(peer.id) },
+                onOpenCommonFree: { queuedActionAfterSelector = .openCommonFree }
             )
             .presentationDetents([.medium, .large])
         }
-        .sheet(isPresented: $showManualPeerCreate) {
+        .sheet(isPresented: $showManualPeerCreate, onDismiss: {
+            guard let peerID = queuedManagePeerIDAfterCreate else { return }
+            queuedManagePeerIDAfterCreate = nil
+            managingManualPeer = ManualPeerTarget(id: peerID)
+        }) {
             ManualPeerCreateSheet(
                 suggestedColorIndex: app.suggestedPeerColorIndex(for: app.activeTimetableSemesterID),
                 onCreated: { created in
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
-                        managingManualPeer = ManualPeerTarget(id: created.id)
-                    }
+                    queuedManagePeerIDAfterCreate = created.id
                 }
             )
             .presentationDetents([.medium, .large])
         }
-        .sheet(item: $managingManualPeer) { target in
-            ManualPeerCourseManagerSheet(peerID: target.id, defaultWeek: week)
-                .presentationDetents([.medium, .large])
+        .sheet(item: $managingManualPeer, onDismiss: {
+            guard let peer = queuedScannerPeerAfterManage else { return }
+            queuedScannerPeerAfterManage = nil
+            scannerUpdatingPeer = peer
+            showScanner = true
+        }) { target in
+            ManualPeerCourseManagerSheet(
+                peerID: target.id,
+                defaultWeek: week,
+                onRequestQRUpdate: { peer in
+                    queuedScannerPeerAfterManage = peer
+                }
+            )
+            .presentationDetents([.medium, .large])
         }
         .sheet(item: $addingManualCoursePeer) { target in
             ManualPeerCourseEditorSheet(peerID: target.id, editingBlock: nil, defaultWeek: week)
@@ -484,18 +524,23 @@ struct TimetableView: View {
         .sheet(isPresented: $showShareQR) {
             TimetableShareSheet()
         }
-        .fullScreenCover(isPresented: $showScanner) {
-            TimetableQRScannerView { payload in
+        .fullScreenCover(isPresented: $showScanner, onDismiss: {
+            scannerUpdatingPeer = nil
+            guard let queued = queuedImportAfterScanner else { return }
+            queuedImportAfterScanner = nil
+            pendingImport = queued
+        }) {
+            TimetableQRScannerView(updatingPeerName: scannerUpdatingPeer?.nickname) { payload in
+                queuedImportAfterScanner = DecodedPeerPayload(payload: payload, replacingPeer: scannerUpdatingPeer)
+                scannerUpdatingPeer = nil
                 showScanner = false
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                    pendingImport = DecodedPeerPayload(payload: payload)
-                }
             }
         }
         .sheet(item: $pendingImport) { decoded in
             PeerImportConfirmSheet(
                 payload: decoded.payload,
                 existingPeer: app.existingPeer(id: decoded.payload.memberID, semesterID: decoded.payload.semesterID),
+                replacingPeer: decoded.replacingPeer,
                 suggestedColorIndex: app.suggestedPeerColorIndex(for: decoded.payload.semesterID),
                 onSaved: { peer, isDifferentSemester in
                     if isDifferentSemester, app.semesters.contains(where: { $0.id == peer.semesterID }) {
@@ -559,12 +604,13 @@ struct TimetableView: View {
     }
 
     private var weekBar: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 2) {
             Button {
                 jump(to: week - 1)
             } label: {
                 Image(systemName: "chevron.left")
-                    .frame(width: 44, height: 44)
+                    .frame(width: 34, height: 36)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
             .disabled(week <= Self.weekRange.lowerBound)
@@ -583,28 +629,31 @@ struct TimetableView: View {
                 HStack(spacing: 3) {
                     Text("第 \(week) 周")
                         .font(.subheadline.weight(.semibold))
+                        .fixedSize(horizontal: true, vertical: false)
                     Image(systemName: "chevron.down")
                         .font(.system(size: 8, weight: .bold))
                 }
-                .frame(minWidth: 84)
+                .frame(minWidth: 70)
             }
 
             Button {
                 jump(to: week + 1)
             } label: {
                 Image(systemName: "chevron.right")
-                    .frame(width: 44, height: 44)
+                    .frame(width: 34, height: 36)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
             .disabled(week >= Self.weekRange.upperBound)
             .accessibilityLabel("下一周")
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 6)
 
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 if app.isCurrentSemester, week != app.currentWeek {
                     Button(app.peerTimetables.isEmpty ? "回到本周" : "本周") { jump(to: app.currentWeek) }
                         .font(.footnote)
+                        .fixedSize(horizontal: true, vertical: false)
                 } else if !app.isCurrentSemester {
                     Button(app.peerTimetables.isEmpty ? "回到现在" : "现在") {
                         Task {
@@ -613,9 +662,10 @@ struct TimetableView: View {
                         }
                     }
                     .font(.footnote)
+                    .fixedSize(horizontal: true, vertical: false)
                 }
 
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     if app.selectedParticipantIDs.count >= 3 {
                         Button {
                             showCommonFree = true
@@ -628,6 +678,7 @@ struct TimetableView: View {
                                 .background(Color.green.opacity(0.14), in: Capsule())
                         }
                         .buttonStyle(.plain)
+                        .fixedSize()
                         .accessibilityLabel("查看本周共同空课")
                     }
 
@@ -655,20 +706,23 @@ struct TimetableView: View {
                                 Text(peerButtonTitle)
                                     .font(.caption.weight(.semibold))
                                     .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
                                 Image(systemName: "chevron.down")
                                     .font(.system(size: 8, weight: .bold))
                                     .foregroundStyle(.secondary)
                             }
                             .foregroundStyle(.primary)
-                            .padding(.horizontal, 10)
+                            .padding(.horizontal, 9)
                             .padding(.vertical, 6)
                             .background(Color(.tertiarySystemFill), in: Capsule())
                         }
                     }
                     .buttonStyle(.plain)
+                    .fixedSize()
                     .accessibilityLabel("多人课表")
                 }
             }
+            .layoutPriority(1)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
@@ -682,6 +736,7 @@ struct ManualPeerTarget: Identifiable {
 struct DecodedPeerPayload: Identifiable {
     let id = UUID()
     let payload: TimetableShareCodec.Payload
+    var replacingPeer: PeerTimetable? = nil
 }
 
 struct TimetableSelection: Identifiable {

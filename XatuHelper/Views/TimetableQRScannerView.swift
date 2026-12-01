@@ -9,6 +9,7 @@ import UIKit
 /// - 识别瞬间四角框弹性吸附贴合到二维码真实坐标并变暖黄高亮，伴随触感反馈
 /// - 毛玻璃手电筒与系统隐私图片选择器（PhotosPicker，不申请相册读取权限）
 struct TimetableQRScannerView: View {
+    var updatingPeerName: String? = nil
     let onDecoded: (TimetableShareCodec.Payload) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -20,13 +21,30 @@ struct TimetableQRScannerView: View {
     @State private var isLocked = false
     @State private var lockPulse = false
     @State private var shakePhase: CGFloat = 0
-    @State private var statusText = "将课表二维码放入框内"
+    @State private var statusText: String
     @State private var statusKind: StatusKind = .normal
     @State private var focusIndicatorPoint: CGPoint?
     @State private var focusIndicatorOpacity: Double = 0
     @State private var resetFeedbackTask: Task<Void, Never>?
     @State private var lastRejectedCode = ""
     @State private var lastRejectedAt = Date.distantPast
+
+    private var defaultStatusText: String {
+        if let updatingPeerName, !updatingPeerName.isEmpty {
+            return "扫描「\(updatingPeerName)」的新课表"
+        }
+        return "将课表二维码放入框内"
+    }
+
+    init(updatingPeerName: String? = nil, onDecoded: @escaping (TimetableShareCodec.Payload) -> Void) {
+        self.updatingPeerName = updatingPeerName
+        self.onDecoded = onDecoded
+        if let updatingPeerName, !updatingPeerName.isEmpty {
+            _statusText = State(initialValue: "扫描「\(updatingPeerName)」的新课表")
+        } else {
+            _statusText = State(initialValue: "将课表二维码放入框内")
+        }
+    }
 
     private enum StatusKind {
         case normal
@@ -398,7 +416,7 @@ struct TimetableQRScannerView: View {
             await MainActor.run {
                 guard !isLocked else { return }
                 statusKind = .normal
-                statusText = "将课表二维码放入框内"
+                statusText = defaultStatusText
             }
         }
     }

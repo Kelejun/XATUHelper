@@ -314,26 +314,11 @@ struct GroupWeekGrid: View {
                 onSelect(run)
             } label: {
                 if run.isAllFree {
-                    VStack(spacing: 2) {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 9.5, weight: .bold))
-                        if run.span >= 2 || width >= 54 {
-                            Text(width >= 60 ? "全员空闲" : "空课")
-                                .font(.system(size: 10, weight: .semibold))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                        }
-                    }
-                    .foregroundStyle(Color(red: 0.12, green: 0.56, blue: 0.34))
-                    .frame(width: width, height: height)
-                    .background(
-                        Color.green.opacity(0.13),
-                        in: RoundedRectangle(cornerRadius: navigate == nil ? 6 : 10)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: navigate == nil ? 6 : 10)
-                            .strokeBorder(Color.green.opacity(0.28), lineWidth: 0.7)
-                    )
+                    RoundedRectangle(cornerRadius: navigate == nil ? 6 : 10)
+                        .fill(Color.green.opacity(0.065))
+                        .frame(width: width, height: height)
+                        .contentShape(Rectangle())
+                        .accessibilityLabel("周\(run.weekdayLabel) \(run.periodText) 全员空闲")
                 } else {
                     let allBusy = run.freeParticipants.isEmpty
                     VStack(spacing: 4) {

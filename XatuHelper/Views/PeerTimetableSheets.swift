@@ -10,12 +10,13 @@ struct PeerSelectorSheet: View {
     let showWeekend: Bool
     let participants: [TimetableParticipant]
     let onOpenShare: () -> Void
-    let onOpenScanner: () -> Void
+    let onOpenScanner: (PeerTimetable?) -> Void
     let onOpenManualCreate: () -> Void
     let onOpenManualManage: (PeerTimetable) -> Void
     let onOpenCommonFree: () -> Void
 
     @State private var editingPeer: PeerTimetable?
+    @State private var pendingDeletePeer: PeerTimetable?
 
     private var modeSummary: String {
         switch participants.count {
@@ -66,13 +67,17 @@ struct PeerSelectorSheet: View {
                             Menu {
                                 if peer.isManualPeer {
                                     Button {
+                                        onOpenManualManage(peer)
                                         dismiss()
-                                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                            onOpenManualManage(peer)
-                                        }
                                     } label: {
                                         Label("管理课程", systemImage: "calendar.badge.plus")
                                     }
+                                }
+                                Button {
+                                    onOpenScanner(peer)
+                                    dismiss()
+                                } label: {
+                                    Label("扫码更新课表", systemImage: "qrcode.viewfinder")
                                 }
                                 Button {
                                     editingPeer = peer
@@ -80,7 +85,7 @@ struct PeerSelectorSheet: View {
                                     Label("备注与配色", systemImage: "paintpalette")
                                 }
                                 Button(role: .destructive) {
-                                    app.deletePeerTimetable(id: peer.id)
+                                    pendingDeletePeer = peer
                                 } label: {
                                     Label("移除课表", systemImage: "trash")
                                 }
@@ -94,16 +99,14 @@ struct PeerSelectorSheet: View {
                         }
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button(role: .destructive) {
-                                app.deletePeerTimetable(id: peer.id)
+                                pendingDeletePeer = peer
                             } label: {
                                 Label("移除", systemImage: "trash")
                             }
                             if peer.isManualPeer {
                                 Button {
+                                    onOpenManualManage(peer)
                                     dismiss()
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                        onOpenManualManage(peer)
-                                    }
                                 } label: {
                                     Label("课程", systemImage: "calendar")
                                 }
@@ -130,10 +133,8 @@ struct PeerSelectorSheet: View {
                 if participants.count >= 3 {
                     Section {
                         Button {
+                            onOpenCommonFree()
                             dismiss()
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                onOpenCommonFree()
-                            }
                         } label: {
                             HStack {
                                 Label("查看第 \(week) 周共同空课", systemImage: "calendar.badge.checkmark")
@@ -149,28 +150,22 @@ struct PeerSelectorSheet: View {
 
                 Section("添加与共享") {
                     Button {
+                        onOpenScanner(nil)
                         dismiss()
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                            onOpenScanner()
-                        }
                     } label: {
                         Label("扫一扫 / 相册导入好友课表", systemImage: "qrcode.viewfinder")
                     }
 
                     Button {
+                        onOpenManualCreate()
                         dismiss()
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                            onOpenManualCreate()
-                        }
                     } label: {
                         Label("手动添加外校课表", systemImage: "person.badge.plus")
                     }
 
                     Button {
+                        onOpenShare()
                         dismiss()
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                            onOpenShare()
-                        }
                     } label: {
                         Label("展示我的课表二维码", systemImage: "qrcode")
                     }
@@ -185,6 +180,27 @@ struct PeerSelectorSheet: View {
             }
             .sheet(item: $editingPeer) { peer in
                 PeerEditSheet(peer: peer)
+            }
+            .confirmationDialog(
+                "移除「\(pendingDeletePeer?.nickname ?? "")」的课表？",
+                isPresented: Binding(
+                    get: { pendingDeletePeer != nil },
+                    set: { if !$0 { pendingDeletePeer = nil } }
+                ),
+                titleVisibility: .visible,
+                presenting: pendingDeletePeer
+            ) { peer in
+                Button("确认移除", role: .destructive) {
+                    app.deletePeerTimetable(id: peer.id)
+                    pendingDeletePeer = nil
+                }
+                Button("取消", role: .cancel) {
+                    pendingDeletePeer = nil
+                }
+            } message: { peer in
+                Text(peer.isManualPeer
+                     ? "移除后该成员手动录入的所有课程将被删除，且无法恢复。"
+                     : "移除后可随时重新扫码导入。")
             }
         }
     }
@@ -249,6 +265,7 @@ struct PeerImportConfirmSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let payload: TimetableShareCodec.Payload
+    let replacingPeer: PeerTimetable?
     let onSaved: (PeerTimetable, Bool) -> Void
 
     @State private var nickname: String
@@ -257,17 +274,23 @@ struct PeerImportConfirmSheet: View {
     init(
         payload: TimetableShareCodec.Payload,
         existingPeer: PeerTimetable?,
+        replacingPeer: PeerTimetable? = nil,
         suggestedColorIndex: Int,
         onSaved: @escaping (PeerTimetable, Bool) -> Void
     ) {
         self.payload = payload
+        self.replacingPeer = replacingPeer
         self.onSaved = onSaved
-        _nickname = State(initialValue: existingPeer?.nickname ?? payload.nickname)
-        _colorIndex = State(initialValue: existingPeer?.colorIndex ?? suggestedColorIndex)
+        let preferred = replacingPeer ?? existingPeer
+        _nickname = State(initialValue: preferred?.nickname ?? payload.nickname)
+        _colorIndex = State(initialValue: preferred?.colorIndex ?? suggestedColorIndex)
     }
 
-    private var existingPeer: PeerTimetable? {
-        app.existingPeer(id: payload.memberID, semesterID: payload.semesterID)
+    private var targetExistingPeer: PeerTimetable? {
+        if let replacingPeer, replacingPeer.semesterID == payload.semesterID {
+            return replacingPeer
+        }
+        return app.existingPeer(id: payload.memberID, semesterID: payload.semesterID)
     }
 
     private var isDifferentSemester: Bool {
@@ -281,9 +304,9 @@ struct PeerImportConfirmSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                if let existingPeer {
+                if let existing = targetExistingPeer {
                     Section {
-                        Label("已存在「\(existingPeer.nickname)」，保存后将更新对方本学期的课表。", systemImage: "arrow.triangle.2.circlepath")
+                        Label("将更新「\(existing.nickname)」本学期的课表。", systemImage: "arrow.triangle.2.circlepath")
                             .font(.subheadline)
                             .foregroundStyle(.blue)
                     }
@@ -311,17 +334,17 @@ struct PeerImportConfirmSheet: View {
                             }
                         }
 
-                    colorPickerRow
+                    PeerColorPickerRow(colorIndex: $colorIndex)
                 }
             }
-            .navigationTitle(existingPeer == nil ? "导入好友课表" : "更新好友课表")
+            .navigationTitle(targetExistingPeer == nil ? "导入好友课表" : "更新好友课表")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(existingPeer == nil ? "保存" : "更新") {
+                    Button(targetExistingPeer == nil ? "保存" : "更新") {
                         let cleanName = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
                         let peer = PeerTimetable(
                             id: payload.memberID,
@@ -333,38 +356,13 @@ struct PeerImportConfirmSheet: View {
                             importedAt: Date(),
                             occurrences: payload.occurrences
                         )
-                        app.savePeerTimetable(peer)
+                        app.savePeerTimetable(peer, replacingPeerID: targetExistingPeer?.id)
                         onSaved(peer, isDifferentSemester)
                         dismiss()
                     }
                 }
             }
         }
-    }
-
-    private var colorPickerRow: some View {
-        HStack(spacing: 10) {
-            Text("颜色")
-            Spacer()
-            ForEach(0..<PeerPalette.colors.count, id: \.self) { index in
-                Button {
-                    colorIndex = index
-                } label: {
-                    ZStack {
-                        Circle()
-                            .fill(PeerPalette.color(for: index))
-                            .frame(width: 24, height: 24)
-                        if colorIndex == index {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(.white)
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.vertical, 4)
     }
 }
 
@@ -484,12 +482,18 @@ struct DualSlotDetailSheet: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         if !block.room.isEmpty || !block.teacher.isEmpty {
-                            HStack(spacing: 12) {
+                            HStack(spacing: 14) {
                                 if !block.room.isEmpty {
-                                    Label(block.room, systemImage: "mappin.and.ellipse")
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "mappin.and.ellipse")
+                                        Text(block.room)
+                                    }
                                 }
                                 if !block.teacher.isEmpty {
-                                    Label(block.teacher, systemImage: "person")
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "person")
+                                        Text(block.teacher)
+                                    }
                                 }
                             }
                             .font(.caption)

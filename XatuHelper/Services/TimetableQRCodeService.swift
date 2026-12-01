@@ -70,7 +70,7 @@ enum TimetableQRCodeService {
             titleStyle.lineBreakMode = .byTruncatingTail
 
             let displayName = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
-            let titleText = "\(displayName.isEmpty ? "同学" : displayName)的课表" as NSString
+            let titleText = (displayName.isEmpty ? "我的课表" : "\(displayName)的课表") as NSString
             titleText.draw(
                 in: CGRect(x: 112, y: 122, width: cardWidth - 224, height: 64),
                 withAttributes: [
