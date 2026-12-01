@@ -56,7 +56,7 @@ struct PeerSelectorSheet: View {
                             memberRow(
                                 id: peer.id,
                                 name: peer.nickname,
-                                subtitle: "\(peer.mode.title) · \(Self.dateFormatter.string(from: peer.importedAt))导入",
+                                subtitle: "\(peer.contentSummaryLabel) · \(Self.dateFormatter.string(from: peer.importedAt))导入",
                                 colorIndex: peer.colorIndex,
                                 isSelected: app.isParticipantSelected(peer.id)
                             )
@@ -254,7 +254,7 @@ struct PeerImportConfirmSheet: View {
 
                 Section("课表信息") {
                     LabeledContent("学期", value: payload.semesterName)
-                    LabeledContent("模式", value: payload.mode.title)
+                    LabeledContent("内容", value: PeerTimetable.describeContent(mode: payload.mode, occurrences: payload.occurrences))
                     LabeledContent("课时块", value: "\(blockCount) 项")
                 }
 

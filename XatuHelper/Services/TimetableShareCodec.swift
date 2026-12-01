@@ -58,7 +58,7 @@ enum TimetableShareCodec {
             case .emptySchedule:
                 return "当前学期暂无可分享的课程"
             case .payloadTooLarge:
-                return "课表内容较多，请开启「精简信息」或「仅共享忙闲」后再生成二维码"
+                return "课表内容较多，请关闭部分共享项后再生成二维码"
             }
         }
     }
@@ -83,6 +83,33 @@ enum TimetableShareCodec {
         var room: String
     }
 
+    struct ShareContentOptions: Equatable {
+        var includeCourseName: Bool = true
+        var includeRoom: Bool = true
+        var includeTeacher: Bool = true
+
+        var isBusyOnly: Bool {
+            !includeCourseName && !includeRoom && !includeTeacher
+        }
+
+        var isFull: Bool {
+            includeCourseName && includeRoom && includeTeacher
+        }
+
+        var summaryLabel: String {
+            if isBusyOnly { return "仅忙闲" }
+            if isFull { return "完整课表" }
+            var parts: [String] = []
+            if includeCourseName { parts.append("课程名") }
+            if includeRoom { parts.append("教室") }
+            if includeTeacher { parts.append("教师") }
+            return "含" + parts.joined(separator: "·")
+        }
+
+        static let full = ShareContentOptions(includeCourseName: true, includeRoom: true, includeTeacher: true)
+        static let busyOnly = ShareContentOptions(includeCourseName: false, includeRoom: false, includeTeacher: false)
+    }
+
     // MARK: - 编码
 
     static func encode(
@@ -91,8 +118,7 @@ enum TimetableShareCodec {
         semesterID: String,
         semesterName: String,
         occurrences: [CourseOccurrence],
-        mode: PeerShareMode,
-        includeTeachers: Bool = true,
+        options: ShareContentOptions = .full,
         excludeHiddenCourses: Bool = true
     ) throws -> EncodedResult {
         let filtered = occurrences.filter { item in
@@ -110,45 +136,7 @@ enum TimetableShareCodec {
         let cleanSemesterName = sanitizeText(semesterName, maxLength: 40)
 
         let envelope: WireEnvelope
-        switch mode {
-        case .full:
-            let blocks = filtered.courseBlocks()
-            var dictIndex: [CourseMetaKey: Int] = [:]
-            var dict: [[String]] = []
-            var wireBlocks: [[Int]] = []
-            wireBlocks.reserveCapacity(blocks.count)
-
-            for block in blocks {
-                let mask = weeksBitmask(from: block.weeks)
-                guard mask != 0 else { continue }
-                let meta = CourseMetaKey(
-                    name: sanitizeText(block.name, maxLength: 40),
-                    teacher: includeTeachers ? sanitizeText(block.teacher, maxLength: 20) : "",
-                    room: sanitizeText(block.shortRoom, maxLength: 24)
-                )
-                let index: Int
-                if let existing = dictIndex[meta] {
-                    index = existing
-                } else {
-                    index = dict.count
-                    dictIndex[meta] = index
-                    dict.append([meta.name, meta.teacher, meta.room])
-                }
-                wireBlocks.append([index, block.day, block.startPeriod, block.endPeriod, Int(mask)])
-            }
-            guard !wireBlocks.isEmpty else { throw ShareError.emptySchedule }
-            envelope = WireEnvelope(
-                v: currentVersion,
-                id: cleanMemberID,
-                n: finalNickname,
-                sid: cleanSemesterID,
-                sn: cleanSemesterName,
-                m: PeerShareMode.full.rawValue,
-                c: dict,
-                b: wireBlocks
-            )
-
-        case .busyOnly:
+        if options.isBusyOnly {
             var wireBlocks: [[Int]] = []
             for day in 1...7 {
                 var periodMasks = [UInt32](repeating: 0, count: 13)
@@ -181,6 +169,42 @@ enum TimetableShareCodec {
                 c: nil,
                 b: wireBlocks
             )
+        } else {
+            let blocks = filtered.courseBlocks()
+            var dictIndex: [CourseMetaKey: Int] = [:]
+            var dict: [[String]] = []
+            var wireBlocks: [[Int]] = []
+            wireBlocks.reserveCapacity(blocks.count)
+
+            for block in blocks {
+                let mask = weeksBitmask(from: block.weeks)
+                guard mask != 0 else { continue }
+                let meta = CourseMetaKey(
+                    name: options.includeCourseName ? sanitizeText(block.name, maxLength: 40) : "",
+                    teacher: options.includeTeacher ? sanitizeText(block.teacher, maxLength: 20) : "",
+                    room: options.includeRoom ? sanitizeText(block.shortRoom, maxLength: 24) : ""
+                )
+                let index: Int
+                if let existing = dictIndex[meta] {
+                    index = existing
+                } else {
+                    index = dict.count
+                    dictIndex[meta] = index
+                    dict.append([meta.name, meta.teacher, meta.room])
+                }
+                wireBlocks.append([index, block.day, block.startPeriod, block.endPeriod, Int(mask)])
+            }
+            guard !wireBlocks.isEmpty else { throw ShareError.emptySchedule }
+            envelope = WireEnvelope(
+                v: currentVersion,
+                id: cleanMemberID,
+                n: finalNickname,
+                sid: cleanSemesterID,
+                sn: cleanSemesterName,
+                m: PeerShareMode.full.rawValue,
+                c: dict,
+                b: wireBlocks
+            )
         }
 
         let encoder = JSONEncoder()
@@ -196,6 +220,30 @@ enum TimetableShareCodec {
             text: text,
             compressedByteCount: compressed.count,
             blockCount: envelope.b.count
+        )
+    }
+
+    static func encode(
+        memberID: String,
+        nickname: String,
+        semesterID: String,
+        semesterName: String,
+        occurrences: [CourseOccurrence],
+        mode: PeerShareMode,
+        includeTeachers: Bool = true,
+        excludeHiddenCourses: Bool = true
+    ) throws -> EncodedResult {
+        let options: ShareContentOptions = mode == .busyOnly
+            ? .busyOnly
+            : ShareContentOptions(includeCourseName: true, includeRoom: true, includeTeacher: includeTeachers)
+        return try encode(
+            memberID: memberID,
+            nickname: nickname,
+            semesterID: semesterID,
+            semesterName: semesterName,
+            occurrences: occurrences,
+            options: options,
+            excludeHiddenCourses: excludeHiddenCourses
         )
     }
 
@@ -263,7 +311,7 @@ enum TimetableShareCodec {
                     occurrences.append(CourseOccurrence(
                         id: "peer-\(cleanMemberID)-\(blockIndex)-\(period)",
                         courseKey: courseKey,
-                        name: name.isEmpty ? "课程" : name,
+                        name: name.isEmpty ? "有课" : name,
                         teacher: teacher,
                         room: room,
                         day: day,

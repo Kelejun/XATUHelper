@@ -35,6 +35,24 @@ struct PeerTimetable: Identifiable, Codable, Hashable {
         return String(first)
     }
 
+    var contentSummaryLabel: String {
+        Self.describeContent(mode: mode, occurrences: occurrences)
+    }
+
+    static func describeContent(mode: PeerShareMode, occurrences: [CourseOccurrence]) -> String {
+        if mode == .busyOnly { return "仅忙闲" }
+        let hasName = occurrences.contains { !$0.name.isEmpty && $0.name != "有课" }
+        let hasRoom = occurrences.contains { !$0.room.isEmpty }
+        let hasTeacher = occurrences.contains { !$0.teacher.isEmpty }
+        if !hasName && !hasRoom && !hasTeacher { return "仅忙闲" }
+        if hasName && hasRoom && hasTeacher { return "完整课表" }
+        var parts: [String] = []
+        if hasName { parts.append("课程名") }
+        if hasRoom { parts.append("教室") }
+        if hasTeacher { parts.append("教师") }
+        return "含" + parts.joined(separator: "·")
+    }
+
     func occurrences(in week: Int) -> [CourseOccurrence] {
         occurrences.filter { $0.weeks.contains(week) }
     }

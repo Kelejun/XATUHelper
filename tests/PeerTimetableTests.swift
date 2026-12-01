@@ -85,28 +85,44 @@ do {
     expect(mathBlock?.teacher == "张老师", "teacher preserved in full mode")
     expect(mathBlock?.weeks == Array(1...16), "weeks bitmask round-trips accurately")
 
-    // 精简教师名
-    let encodedNoTeacher = try TimetableShareCodec.encode(
-        memberID: "ab12cd34",
-        nickname: "小明",
-        semesterID: "2026-2027-1",
-        semesterName: "2026-2027学年1学期",
-        occurrences: occurrences,
-        mode: .full,
-        includeTeachers: false
-    )
-    let decodedNoTeacher = try TimetableShareCodec.decode(encodedNoTeacher.text)
-    expect(decodedNoTeacher.occurrences.allSatisfy { $0.teacher.isEmpty }, "includeTeachers=false omits teachers")
+        // 按项开关：仅共享教室（关闭课程名与教师）
+        let encodedRoomOnly = try TimetableShareCodec.encode(
+            memberID: "ab12cd34",
+            nickname: "小明",
+            semesterID: "2026-2027-1",
+            semesterName: "2026-2027学年1学期",
+            occurrences: occurrences,
+            options: .init(includeCourseName: false, includeRoom: true, includeTeacher: false)
+        )
+        let decodedRoomOnly = try TimetableShareCodec.decode(encodedRoomOnly.text)
+        expect(decodedRoomOnly.mode == .full, "partial field selection uses dictionary payload")
+        expect(decodedRoomOnly.occurrences.allSatisfy { $0.name == "有课" && $0.teacher.isEmpty && !$0.room.isEmpty },
+               "room-only option hides course name and teacher while keeping room")
+        expect(PeerTimetable.describeContent(mode: decodedRoomOnly.mode, occurrences: decodedRoomOnly.occurrences) == "含教室",
+               "content summary reflects room-only payload")
 
-    // 仅忙闲模式
-    let encodedBusy = try TimetableShareCodec.encode(
-        memberID: "ab12cd34",
-        nickname: "小明",
-        semesterID: "2026-2027-1",
-        semesterName: "2026-2027学年1学期",
-        occurrences: occurrences,
-        mode: .busyOnly
-    )
+        // 按项开关：仅共享课程名与教室（关闭教师）
+        let encodedNoTeacher = try TimetableShareCodec.encode(
+            memberID: "ab12cd34",
+            nickname: "小明",
+            semesterID: "2026-2027-1",
+            semesterName: "2026-2027学年1学期",
+            occurrences: occurrences,
+            options: .init(includeCourseName: true, includeRoom: true, includeTeacher: false)
+        )
+        let decodedNoTeacher = try TimetableShareCodec.decode(encodedNoTeacher.text)
+        expect(decodedNoTeacher.occurrences.allSatisfy { $0.teacher.isEmpty && !$0.room.isEmpty && $0.name != "有课" },
+               "includeTeacher=false omits teachers while keeping name and room")
+
+        // 按项开关：三项全关自动走紧凑仅忙闲模式
+        let encodedBusy = try TimetableShareCodec.encode(
+            memberID: "ab12cd34",
+            nickname: "小明",
+            semesterID: "2026-2027-1",
+            semesterName: "2026-2027学年1学期",
+            occurrences: occurrences,
+            options: .busyOnly
+        )
     expect(encodedBusy.characterCount < encodedFull.characterCount, "busyOnly payload is smaller than full payload")
     let decodedBusy = try TimetableShareCodec.decode(encodedBusy.text)
     expect(decodedBusy.mode == .busyOnly, "busyOnly mode round-trips")

@@ -2,22 +2,30 @@ import SwiftUI
 import UIKit
 
 /// 展示并分享「我的课表二维码」页面：
-/// 支持切换「仅共享忙闲状态」、高密度时可选精简教师名，支持系统分享二维码卡片图（免权限直接发微信/存图）。
+/// 支持独立开关课程名称、教室地点、任课教师（全部关闭即为仅忙闲），支持系统分享二维码卡片图。
 struct TimetableShareSheet: View {
     @EnvironmentObject private var app: AppState
     @Environment(\.dismiss) private var dismiss
 
     @State private var nickname = ""
-    @State private var busyOnly = false
-    @State private var omitTeachers = false
+    @State private var includeCourseName = true
+    @State private var includeRoom = true
+    @State private var includeTeacher = true
     @State private var previousBrightness: CGFloat?
+
+    private var contentOptions: TimetableShareCodec.ShareContentOptions {
+        TimetableShareCodec.ShareContentOptions(
+            includeCourseName: includeCourseName,
+            includeRoom: includeRoom,
+            includeTeacher: includeTeacher
+        )
+    }
 
     private var shareableOccurrences: [CourseOccurrence] {
         app.shareableSelfOccurrences
     }
 
     private var encodedOutcome: Result<TimetableShareCodec.EncodedResult, Error> {
-        let mode: PeerShareMode = busyOnly ? .busyOnly : .full
         let effectiveName = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
         return Result {
             try TimetableShareCodec.encode(
@@ -26,8 +34,7 @@ struct TimetableShareSheet: View {
                 semesterID: app.activeTimetableSemesterID,
                 semesterName: app.semesterName,
                 occurrences: shareableOccurrences,
-                mode: mode,
-                includeTeachers: !omitTeachers,
+                options: contentOptions,
                 excludeHiddenCourses: true
             )
         }
@@ -44,16 +51,17 @@ struct TimetableShareSheet: View {
             qrImage: qrImage,
             nickname: nickname,
             semesterName: app.semesterName,
-            mode: busyOnly ? .busyOnly : .full
+            contentLabel: contentOptions.summaryLabel
         )
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 18) {
+                VStack(spacing: 16) {
                     qrCardSection
-                    optionsSection
+                    nicknameSection
+                    shareContentSection
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
@@ -98,9 +106,10 @@ struct TimetableShareSheet: View {
     private var qrCardSection: some View {
         VStack(spacing: 14) {
             VStack(spacing: 4) {
-                Text("\(nickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "我的" : nickname.trimmingCharacters(in: .whitespacesAndNewlines))的课表")
+                let displayName = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+                Text("\(displayName.isEmpty ? "我的" : displayName)的课表")
                     .font(.headline)
-                Text("\(app.semesterName) · \(busyOnly ? "仅忙闲" : "完整课表")")
+                Text("\(app.semesterName) · \(contentOptions.summaryLabel)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -118,16 +127,11 @@ struct TimetableShareSheet: View {
                         .shadow(color: .black.opacity(0.06), radius: 10, y: 4)
                 }
 
-                if encoded.isDenseForQR && !busyOnly {
-                    Label(
-                        omitTeachers
-                            ? "当前课程较多，可改用「仅共享忙闲」让二维码更易识别"
-                            : "当前课程较多，可在下方开启「精简教师名」或「仅共享忙闲」提高扫码速度",
-                        systemImage: "info.circle"
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .multilineTextAlignment(.center)
+                if encoded.isDenseForQR && !contentOptions.isBusyOnly {
+                    Label("当前二维码较密集，可关闭部分共享项提高扫码速度", systemImage: "info.circle")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .multilineTextAlignment(.center)
                 }
 
                 if let card = shareCardImage {
@@ -167,61 +171,55 @@ struct TimetableShareSheet: View {
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
     }
 
-    private var optionsSection: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("显示昵称")
-                Spacer()
-                TextField("对方看到的称呼", text: $nickname)
-                    .multilineTextAlignment(.trailing)
-                    .submitLabel(.done)
-                    .onChange(of: nickname) { _, newValue in
-                        if newValue.count > 20 {
-                            nickname = String(newValue.prefix(20))
-                        }
-                        app.saveSelfShareNickname(nickname)
+    private var nicknameSection: some View {
+        HStack {
+            Text("显示昵称")
+            Spacer()
+            TextField("对方看到的称呼", text: $nickname)
+                .multilineTextAlignment(.trailing)
+                .submitLabel(.done)
+                .onChange(of: nickname) { _, newValue in
+                    if newValue.count > 20 {
+                        nickname = String(newValue.prefix(20))
                     }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-
-            Divider().padding(.leading, 16)
-
-            Toggle(isOn: $busyOnly.animation(.easeInOut(duration: 0.2))) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("仅共享忙闲状态")
-                    Text("隐藏课程名、教师与教室，只显示是否有课")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    app.saveSelfShareNickname(nickname)
                 }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 11)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
 
-            if !busyOnly {
-                let showCompactOption: Bool = {
-                    if omitTeachers { return true }
-                    switch encodedOutcome {
-                    case .success(let encoded): return encoded.isDenseForQR
-                    case .failure(let err as TimetableShareCodec.ShareError): return err == .payloadTooLarge
-                    default: return false
-                    }
-                }()
-                if showCompactOption {
-                    Divider().padding(.leading, 16)
-                    Toggle(isOn: $omitTeachers.animation(.easeInOut(duration: 0.2))) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("精简教师信息")
-                            Text("减少二维码密度，扫码更快更稳")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
+    private var shareContentSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("共享内容")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+
+            VStack(spacing: 0) {
+                Toggle("课程名称", isOn: $includeCourseName.animation(.easeInOut(duration: 0.18)))
                     .padding(.horizontal, 16)
                     .padding(.vertical, 11)
-                }
+
+                Divider().padding(.leading, 16)
+
+                Toggle("教室地点", isOn: $includeRoom.animation(.easeInOut(duration: 0.18)))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 11)
+
+                Divider().padding(.leading, 16)
+
+                Toggle("任课教师", isOn: $includeTeacher.animation(.easeInOut(duration: 0.18)))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 11)
             }
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+
+            Text(contentOptions.isBusyOnly ? "已关闭全部详情，对方仅可见有课与空闲时段。" : "关闭全部选项时仅共享有课与空闲时段。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
         }
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
     }
 }

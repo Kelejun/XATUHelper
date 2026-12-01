@@ -46,7 +46,7 @@ enum TimetableQRCodeService {
         qrImage: UIImage,
         nickname: String,
         semesterName: String,
-        mode: PeerShareMode
+        contentLabel: String
     ) -> UIImage {
         let cardWidth: CGFloat = 1080
         let cardHeight: CGFloat = 1360
@@ -80,7 +80,7 @@ enum TimetableQRCodeService {
                 ]
             )
 
-            let subtitle = "\(semesterName) · \(mode.title)" as NSString
+            let subtitle = "\(semesterName) · \(contentLabel)" as NSString
             subtitle.draw(
                 in: CGRect(x: 112, y: 194, width: cardWidth - 224, height: 40),
                 withAttributes: [

@@ -553,72 +553,76 @@ struct TimetableView: View {
             .disabled(week >= Self.weekRange.upperBound)
             .accessibilityLabel("下一周")
 
-            Spacer(minLength: 4)
+            Spacer(minLength: 8)
 
-            if app.isCurrentSemester, week != app.currentWeek {
-                Button(app.peerTimetables.isEmpty ? "回到本周" : "本周") { jump(to: app.currentWeek) }
-                    .font(.footnote)
-            } else if !app.isCurrentSemester {
-                Button(app.peerTimetables.isEmpty ? "回到现在" : "现在") {
-                    Task {
-                        await app.selectSemester(app.currentSemesterID)
-                        jump(to: app.currentWeek, animated: false)
-                    }
-                }
-                .font(.footnote)
-            }
-
-            if app.selectedParticipantIDs.count >= 3 {
-                Button {
-                    showCommonFree = true
-                } label: {
-                    Image(systemName: "calendar.badge.checkmark")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Color(red: 0.12, green: 0.56, blue: 0.34))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                        .background(Color.green.opacity(0.14), in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("查看本周共同空课")
-            }
-
-            Button {
-                showPeerSelector = true
-            } label: {
-                if app.peerTimetables.isEmpty {
-                    Image(systemName: "person.2")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 34, height: 32)
-                        .background(Color(.tertiarySystemFill), in: Capsule())
-                } else {
-                    HStack(spacing: 5) {
-                        HStack(spacing: -3) {
-                            ForEach(Array(peerButtonColorIndices.enumerated()), id: \.offset) { _, colorIndex in
-                                Circle()
-                                    .fill(PeerPalette.color(for: colorIndex))
-                                    .frame(width: 8, height: 8)
-                                    .overlay(
-                                        Circle().stroke(Color(.systemBackground), lineWidth: 1)
-                                    )
-                            }
+            HStack(spacing: 12) {
+                if app.isCurrentSemester, week != app.currentWeek {
+                    Button(app.peerTimetables.isEmpty ? "回到本周" : "本周") { jump(to: app.currentWeek) }
+                        .font(.footnote)
+                } else if !app.isCurrentSemester {
+                    Button(app.peerTimetables.isEmpty ? "回到现在" : "现在") {
+                        Task {
+                            await app.selectSemester(app.currentSemesterID)
+                            jump(to: app.currentWeek, animated: false)
                         }
-                        Text(peerButtonTitle)
-                            .font(.caption.weight(.semibold))
-                            .lineLimit(1)
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 8, weight: .bold))
-                            .foregroundStyle(.secondary)
                     }
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(Color(.tertiarySystemFill), in: Capsule())
+                    .font(.footnote)
+                }
+
+                HStack(spacing: 8) {
+                    if app.selectedParticipantIDs.count >= 3 {
+                        Button {
+                            showCommonFree = true
+                        } label: {
+                            Image(systemName: "calendar.badge.checkmark")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(Color(red: 0.12, green: 0.56, blue: 0.34))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 6)
+                                .background(Color.green.opacity(0.14), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("查看本周共同空课")
+                    }
+
+                    Button {
+                        showPeerSelector = true
+                    } label: {
+                        if app.peerTimetables.isEmpty {
+                            Image(systemName: "person.2")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 34, height: 32)
+                                .background(Color(.tertiarySystemFill), in: Capsule())
+                        } else {
+                            HStack(spacing: 5) {
+                                HStack(spacing: -3) {
+                                    ForEach(Array(peerButtonColorIndices.enumerated()), id: \.offset) { _, colorIndex in
+                                        Circle()
+                                            .fill(PeerPalette.color(for: colorIndex))
+                                            .frame(width: 8, height: 8)
+                                            .overlay(
+                                                Circle().stroke(Color(.systemBackground), lineWidth: 1)
+                                            )
+                                    }
+                                }
+                                Text(peerButtonTitle)
+                                    .font(.caption.weight(.semibold))
+                                    .lineLimit(1)
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 8, weight: .bold))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Color(.tertiarySystemFill), in: Capsule())
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("多人课表")
                 }
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("多人课表")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
