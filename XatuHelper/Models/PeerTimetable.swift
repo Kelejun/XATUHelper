@@ -19,7 +19,7 @@ enum PeerShareMode: Int, Codable, Hashable {
 
 /// 已导入的好友课表快照，按账号与学期独立归档，不参与本人提醒、日历和小组件。
 struct PeerTimetable: Identifiable, Codable, Hashable {
-    /// 分享方本地生成的稳定 8 位随机标识，重新扫码同一人时用于覆盖更新
+    /// 分享方本地生成的稳定 8 位随机标识（手动外校成员带 manual- 前缀）
     var id: String
     var nickname: String
     var semesterID: String
@@ -28,6 +28,19 @@ struct PeerTimetable: Identifiable, Codable, Hashable {
     var colorIndex: Int
     var importedAt: Date
     var occurrences: [CourseOccurrence]
+    /// 是否为手动创建的外校课表（兼容旧归档 JSON，缺省为 nil）
+    var isManual: Bool? = nil
+    /// 可选学校名称（主要用于外校课表）
+    var schoolName: String? = nil
+    /// 周次对齐偏移：查看本校第 W 周时读取对方的 W + offset 周（例如外校早开学 1 周则为 +1）
+    var weekOffset: Int? = nil
+
+    var isManualPeer: Bool { isManual == true }
+    var effectiveWeekOffset: Int { weekOffset ?? 0 }
+
+    var trimmedSchoolName: String {
+        (schoolName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     var badgeText: String {
         let trimmed = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -37,6 +50,15 @@ struct PeerTimetable: Identifiable, Codable, Hashable {
 
     var contentSummaryLabel: String {
         Self.describeContent(mode: mode, occurrences: occurrences)
+    }
+
+    var allCourseBlocks: [CourseBlock] {
+        occurrences.courseBlocks()
+    }
+
+    static func weekOffsetLabel(_ offset: Int) -> String {
+        if offset == 0 { return "与本校同步" }
+        return offset > 0 ? "比本校早 \(offset) 周" : "比本校晚 \(-offset) 周"
     }
 
     static func describeContent(mode: PeerShareMode, occurrences: [CourseOccurrence]) -> String {
@@ -54,11 +76,102 @@ struct PeerTimetable: Identifiable, Codable, Hashable {
     }
 
     func occurrences(in week: Int) -> [CourseOccurrence] {
-        occurrences.filter { $0.weeks.contains(week) }
+        let targetWeek = week + effectiveWeekOffset
+        guard (1...30).contains(targetWeek) else { return [] }
+        return occurrences.filter { $0.weeks.contains(targetWeek) }
     }
 
     func blocks(in week: Int) -> [CourseBlock] {
         occurrences(in: week).courseBlocks()
+    }
+
+    /// 查找指定时间段内已有重叠课程（可排除正在编辑的旧 occurrenceIDs）
+    func conflictingBlocks(
+        day: Int,
+        startPeriod: Int,
+        endPeriod: Int,
+        weeks: [Int],
+        excludingOccurrenceIDs excluded: Set<String> = []
+    ) -> [CourseBlock] {
+        let targetWeeks = Set(weeks.filter { (1...30).contains($0) })
+        guard !targetWeeks.isEmpty else { return [] }
+        let remaining = occurrences.filter { !excluded.contains($0.id) }
+        return remaining.courseBlocks().filter { block in
+            block.day == day
+                && block.startPeriod <= endPeriod
+                && block.endPeriod >= startPeriod
+                && !targetWeeks.isDisjoint(with: block.weeks)
+        }
+    }
+
+    mutating func addManualCourse(
+        name: String,
+        teacher: String,
+        room: String,
+        day: Int,
+        startPeriod: Int,
+        endPeriod: Int,
+        weeks: [Int]
+    ) {
+        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanTeacher = teacher.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanRoom = room.trimmingCharacters(in: .whitespacesAndNewlines)
+        let validWeeks = Array(Set(weeks.filter { (1...30).contains($0) })).sorted()
+        guard !cleanName.isEmpty,
+              (1...7).contains(day),
+              (1...12).contains(startPeriod),
+              (startPeriod...12).contains(endPeriod),
+              !validWeeks.isEmpty else { return }
+
+        // 同名课程复用同一 courseKey，保证单人周课表内配色一致
+        let existingKey = occurrences.first(where: { $0.name == cleanName })?.courseKey
+        let courseKey = existingKey ?? "ext-\(id)-\(String(UUID().uuidString.prefix(8)).lowercased())"
+        let seriesID = "local-\(String(UUID().uuidString.prefix(8)).lowercased())"
+
+        for period in startPeriod...endPeriod {
+            occurrences.append(CourseOccurrence(
+                id: "\(seriesID)|\(day)-\(period)",
+                courseKey: courseKey,
+                name: cleanName,
+                teacher: cleanTeacher,
+                room: cleanRoom,
+                day: day,
+                period: period,
+                weeks: validWeeks,
+                isRemote: false,
+                isPlaceholder: false
+            ))
+        }
+        importedAt = Date()
+    }
+
+    mutating func updateManualCourse(
+        replacingOccurrenceIDs oldIDs: [String],
+        name: String,
+        teacher: String,
+        room: String,
+        day: Int,
+        startPeriod: Int,
+        endPeriod: Int,
+        weeks: [Int]
+    ) {
+        let idSet = Set(oldIDs)
+        occurrences.removeAll { idSet.contains($0.id) }
+        addManualCourse(
+            name: name,
+            teacher: teacher,
+            room: room,
+            day: day,
+            startPeriod: startPeriod,
+            endPeriod: endPeriod,
+            weeks: weeks
+        )
+    }
+
+    mutating func removeManualCourse(occurrenceIDs: [String]) {
+        let idSet = Set(occurrenceIDs)
+        occurrences.removeAll { idSet.contains($0.id) }
+        importedAt = Date()
     }
 }
 

@@ -17,6 +17,9 @@ struct TimetableView: View {
     @State private var showPeerSelector = false
     @State private var showShareQR = false
     @State private var showScanner = false
+    @State private var showManualPeerCreate = false
+    @State private var managingManualPeer: ManualPeerTarget?
+    @State private var addingManualCoursePeer: ManualPeerTarget?
     @State private var showCommonFree = false
     @State private var pendingImport: DecodedPeerPayload?
     @State private var crossSemesterSavedPeer: PeerTimetable?
@@ -27,6 +30,15 @@ struct TimetableView: View {
 
     private var isViewingOnlySelf: Bool {
         app.selectedParticipantIDs.count == 1 && app.selectedParticipantIDs.first == TimetableMemberID.selfID
+    }
+
+    private var soleSelectedManualPeer: PeerTimetable? {
+        guard app.selectedParticipantIDs.count == 1,
+              let onlyID = app.selectedParticipantIDs.first,
+              onlyID != TimetableMemberID.selfID,
+              let peer = app.peerTimetables.first(where: { $0.id == onlyID }),
+              peer.isManualPeer else { return nil }
+        return peer
     }
 
     private func participants(for target: Int) -> [TimetableParticipant] {
@@ -255,6 +267,7 @@ struct TimetableView: View {
                 }
             } else {
                 let single = active[0]
+                let manualPeer = single.isSelf ? nil : app.peerTimetables.first(where: { $0.id == single.id && $0.isManualPeer })
                 WeekGrid(
                     blocks: single.blocks,
                     unitCount: app.unitCount,
@@ -266,7 +279,8 @@ struct TimetableView: View {
                             week: target,
                             blocks: $0,
                             readOnly: !single.isSelf,
-                            ownerName: single.isSelf ? nil : single.name
+                            ownerName: single.isSelf ? nil : single.name,
+                            manualPeerID: manualPeer?.id
                         )
                     }
                 )
@@ -280,7 +294,11 @@ struct TimetableView: View {
                                 ContentUnavailableView(
                                     single.isSelf ? "这一周没有课" : "\(single.name)这一周没有课",
                                     systemImage: "calendar",
-                                    description: Text(single.isSelf ? "翻到别的周看看，或者在设置里校正周次" : "翻到别的周看看")
+                                    description: Text(
+                                        single.isSelf
+                                            ? "翻到别的周看看，或者在设置里校正周次"
+                                            : (manualPeer != nil ? "点右上角 + 为\(single.name)添加课程，或翻到别的周看看" : "翻到别的周看看")
+                                    )
                                 )
                             }
                         }
@@ -382,6 +400,12 @@ struct TimetableView: View {
                     } label: {
                         Label("添加课程", systemImage: "plus")
                     }
+                } else if let manualPeer = soleSelectedManualPeer {
+                    Button {
+                        addingManualCoursePeer = ManualPeerTarget(id: manualPeer.id)
+                    } label: {
+                        Label("添加课程", systemImage: "plus")
+                    }
                 }
                 if app.isParticipantSelected(TimetableMemberID.selfID) {
                     Button {
@@ -431,9 +455,31 @@ struct TimetableView: View {
                 participants: participants(for: week),
                 onOpenShare: { showShareQR = true },
                 onOpenScanner: { showScanner = true },
+                onOpenManualCreate: { showManualPeerCreate = true },
+                onOpenManualManage: { peer in
+                    managingManualPeer = ManualPeerTarget(id: peer.id)
+                },
                 onOpenCommonFree: { showCommonFree = true }
             )
             .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showManualPeerCreate) {
+            ManualPeerCreateSheet(
+                suggestedColorIndex: app.suggestedPeerColorIndex(for: app.activeTimetableSemesterID),
+                onCreated: { created in
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+                        managingManualPeer = ManualPeerTarget(id: created.id)
+                    }
+                }
+            )
+            .presentationDetents([.medium, .large])
+        }
+        .sheet(item: $managingManualPeer) { target in
+            ManualPeerCourseManagerSheet(peerID: target.id, defaultWeek: week)
+                .presentationDetents([.medium, .large])
+        }
+        .sheet(item: $addingManualCoursePeer) { target in
+            ManualPeerCourseEditorSheet(peerID: target.id, editingBlock: nil, defaultWeek: week)
         }
         .sheet(isPresented: $showShareQR) {
             TimetableShareSheet()
@@ -629,6 +675,10 @@ struct TimetableView: View {
     }
 }
 
+struct ManualPeerTarget: Identifiable {
+    let id: String
+}
+
 struct DecodedPeerPayload: Identifiable {
     let id = UUID()
     let payload: TimetableShareCodec.Payload
@@ -640,6 +690,7 @@ struct TimetableSelection: Identifiable {
     let blocks: [CourseBlock]
     var readOnly: Bool = false
     var ownerName: String? = nil
+    var manualPeerID: String? = nil
 }
 
 struct CourseDetailSheet: View {
@@ -647,12 +698,18 @@ struct CourseDetailSheet: View {
     @EnvironmentObject private var app: AppState
     @Environment(\.dismiss) private var dismiss
     @State private var editMode: TimetableEditSheet.Operation?
+    @State private var editingManualBlock: CourseBlock?
 
     var body: some View {
         NavigationStack {
             List {
                 ForEach(selection.blocks) { selected in
                     let block: CourseBlock = {
+                        if let peerID = selection.manualPeerID,
+                           let peer = app.peerTimetables.first(where: { $0.id == peerID }),
+                           let latest = peer.allCourseBlocks.first(where: { $0.occurrenceIDs == selected.occurrenceIDs }) {
+                            return latest
+                        }
                         if selection.readOnly { return selected }
                         return app.occurrences.courseBlocks().first {
                             $0.occurrenceIDs == selected.occurrenceIDs && $0.weeks.contains(selection.week)
@@ -673,6 +730,12 @@ struct CourseDetailSheet: View {
                             Button("修改课程") { editMode = .move(block) }
                             Button(block.courseKey.hasPrefix("local-") ? "删除课程" : "从我的课表移除",
                                    role: .destructive) { editMode = .remove(block) }
+                        } else if let peerID = selection.manualPeerID {
+                            Button("编辑课程") { editingManualBlock = block }
+                            Button("删除课程", role: .destructive) {
+                                app.removeManualPeerCourse(peerID: peerID, occurrenceIDs: block.occurrenceIDs)
+                                dismiss()
+                            }
                         }
                     }
                 }
@@ -686,6 +749,16 @@ struct CourseDetailSheet: View {
             }
             .sheet(item: $editMode) { mode in
                 TimetableEditSheet(operation: mode, week: selection.week, onSaved: { dismiss() })
+            }
+            .sheet(item: $editingManualBlock) { block in
+                if let peerID = selection.manualPeerID {
+                    ManualPeerCourseEditorSheet(
+                        peerID: peerID,
+                        editingBlock: block,
+                        defaultWeek: selection.week,
+                        onFinished: { dismiss() }
+                    )
+                }
             }
         }
     }

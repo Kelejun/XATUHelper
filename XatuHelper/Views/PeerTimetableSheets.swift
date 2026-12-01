@@ -11,6 +11,8 @@ struct PeerSelectorSheet: View {
     let participants: [TimetableParticipant]
     let onOpenShare: () -> Void
     let onOpenScanner: () -> Void
+    let onOpenManualCreate: () -> Void
+    let onOpenManualManage: (PeerTimetable) -> Void
     let onOpenCommonFree: () -> Void
 
     @State private var editingPeer: PeerTimetable?
@@ -56,12 +58,22 @@ struct PeerSelectorSheet: View {
                             memberRow(
                                 id: peer.id,
                                 name: peer.nickname,
-                                subtitle: "\(peer.contentSummaryLabel) · \(Self.dateFormatter.string(from: peer.importedAt))导入",
+                                subtitle: peerSubtitle(for: peer),
                                 colorIndex: peer.colorIndex,
                                 isSelected: app.isParticipantSelected(peer.id)
                             )
 
                             Menu {
+                                if peer.isManualPeer {
+                                    Button {
+                                        dismiss()
+                                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                                            onOpenManualManage(peer)
+                                        }
+                                    } label: {
+                                        Label("管理课程", systemImage: "calendar.badge.plus")
+                                    }
+                                }
                                 Button {
                                     editingPeer = peer
                                 } label: {
@@ -85,6 +97,17 @@ struct PeerSelectorSheet: View {
                                 app.deletePeerTimetable(id: peer.id)
                             } label: {
                                 Label("移除", systemImage: "trash")
+                            }
+                            if peer.isManualPeer {
+                                Button {
+                                    dismiss()
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                                        onOpenManualManage(peer)
+                                    }
+                                } label: {
+                                    Label("课程", systemImage: "calendar")
+                                }
+                                .tint(.indigo)
                             }
                             Button {
                                 editingPeer = peer
@@ -124,7 +147,7 @@ struct PeerSelectorSheet: View {
                     }
                 }
 
-                Section("二维码共享") {
+                Section("添加与共享") {
                     Button {
                         dismiss()
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
@@ -132,6 +155,15 @@ struct PeerSelectorSheet: View {
                         }
                     } label: {
                         Label("扫一扫 / 相册导入好友课表", systemImage: "qrcode.viewfinder")
+                    }
+
+                    Button {
+                        dismiss()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                            onOpenManualCreate()
+                        }
+                    } label: {
+                        Label("手动添加外校课表", systemImage: "person.badge.plus")
                     }
 
                     Button {
@@ -189,6 +221,19 @@ struct PeerSelectorSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    private func peerSubtitle(for peer: PeerTimetable) -> String {
+        if peer.isManualPeer {
+            var parts: [String] = []
+            parts.append(peer.trimmedSchoolName.isEmpty ? "外校课表" : peer.trimmedSchoolName)
+            parts.append("\(peer.allCourseBlocks.count) 项课程")
+            if peer.effectiveWeekOffset != 0 {
+                parts.append(PeerTimetable.weekOffsetLabel(peer.effectiveWeekOffset))
+            }
+            return parts.joined(separator: " · ")
+        }
+        return "\(peer.contentSummaryLabel) · \(Self.dateFormatter.string(from: peer.importedAt))导入"
     }
 
     private static let dateFormatter: DateFormatter = {
@@ -323,19 +368,23 @@ struct PeerImportConfirmSheet: View {
     }
 }
 
-/// 编辑已有好友的本地备注名和颜色
+/// 编辑已有好友的本地备注名、颜色（手动外校课表同时支持修改学校与周次对齐）
 struct PeerEditSheet: View {
     @EnvironmentObject private var app: AppState
     @Environment(\.dismiss) private var dismiss
 
     let peer: PeerTimetable
     @State private var nickname: String
+    @State private var schoolName: String
     @State private var colorIndex: Int
+    @State private var weekOffset: Int
 
     init(peer: PeerTimetable) {
         self.peer = peer
         _nickname = State(initialValue: peer.nickname)
+        _schoolName = State(initialValue: peer.trimmedSchoolName)
         _colorIndex = State(initialValue: peer.colorIndex)
+        _weekOffset = State(initialValue: peer.effectiveWeekOffset)
     }
 
     var body: some View {
@@ -349,28 +398,30 @@ struct PeerEditSheet: View {
                             }
                         }
 
-                    HStack(spacing: 10) {
-                        Text("颜色")
-                        Spacer()
-                        ForEach(0..<PeerPalette.colors.count, id: \.self) { index in
-                            Button {
-                                colorIndex = index
-                            } label: {
-                                ZStack {
-                                    Circle()
-                                        .fill(PeerPalette.color(for: index))
-                                        .frame(width: 24, height: 24)
-                                    if colorIndex == index {
-                                        Image(systemName: "checkmark")
-                                            .font(.system(size: 11, weight: .bold))
-                                            .foregroundStyle(.white)
-                                    }
+                    if peer.isManualPeer {
+                        TextField("学校名称（选填）", text: $schoolName)
+                            .onChange(of: schoolName) { _, newValue in
+                                if newValue.count > 24 {
+                                    schoolName = String(newValue.prefix(24))
                                 }
                             }
-                            .buttonStyle(.plain)
-                        }
                     }
-                    .padding(.vertical, 4)
+
+                    PeerColorPickerRow(colorIndex: $colorIndex)
+                }
+
+                if peer.isManualPeer {
+                    Section {
+                        Picker("周次对齐", selection: $weekOffset) {
+                            ForEach(-4...4, id: \.self) { offset in
+                                Text(PeerTimetable.weekOffsetLabel(offset)).tag(offset)
+                            }
+                        }
+                    } header: {
+                        Text("开学周次")
+                    } footer: {
+                        Text("查看本校教学周时，将自动按此偏移展示对方的对应周次课程。")
+                    }
                 }
             }
             .navigationTitle("编辑成员")
@@ -385,7 +436,9 @@ struct PeerEditSheet: View {
                         app.updatePeerMetadata(
                             id: peer.id,
                             nickname: clean.isEmpty ? peer.nickname : clean,
-                            colorIndex: colorIndex
+                            colorIndex: colorIndex,
+                            schoolName: peer.isManualPeer ? schoolName : nil,
+                            weekOffset: peer.isManualPeer ? weekOffset : nil
                         )
                         dismiss()
                     }

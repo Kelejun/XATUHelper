@@ -1624,16 +1624,116 @@ final class AppState: ObservableObject {
         }
     }
 
-    func updatePeerMetadata(id: String, nickname: String, colorIndex: Int) {
+    func updatePeerMetadata(
+        id: String,
+        nickname: String,
+        colorIndex: Int,
+        schoolName: String? = nil,
+        weekOffset: Int? = nil
+    ) {
         guard var target = peerTimetables.first(where: { $0.id == id }) else { return }
         target.nickname = nickname
         target.colorIndex = colorIndex
+        if target.isManualPeer {
+            if let schoolName {
+                let trimmed = schoolName.trimmingCharacters(in: .whitespacesAndNewlines)
+                target.schoolName = trimmed.isEmpty ? nil : trimmed
+            }
+            if let weekOffset {
+                target.weekOffset = weekOffset == 0 ? nil : min(max(weekOffset, -6), 6)
+            }
+        }
+        persistUpdatedPeer(target)
+    }
+
+    @discardableResult
+    func createManualPeer(
+        nickname: String,
+        schoolName: String,
+        colorIndex: Int,
+        weekOffset: Int
+    ) -> PeerTimetable {
+        let cleanName = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanSchool = schoolName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let clampedOffset = min(max(weekOffset, -6), 6)
+        let peer = PeerTimetable(
+            id: "manual-" + String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8)).lowercased(),
+            nickname: cleanName.isEmpty ? "外校好友" : cleanName,
+            semesterID: timetableSemesterID,
+            semesterName: semesterName,
+            mode: .full,
+            colorIndex: colorIndex,
+            importedAt: Date(),
+            occurrences: [],
+            isManual: true,
+            schoolName: cleanSchool.isEmpty ? nil : cleanSchool,
+            weekOffset: clampedOffset == 0 ? nil : clampedOffset
+        )
+        savePeerTimetable(peer)
+        return peer
+    }
+
+    func addManualPeerCourse(
+        peerID: String,
+        name: String,
+        teacher: String,
+        room: String,
+        day: Int,
+        startPeriod: Int,
+        endPeriod: Int,
+        weeks: [Int]
+    ) {
+        guard var target = peerTimetables.first(where: { $0.id == peerID && $0.isManualPeer }) else { return }
+        target.addManualCourse(
+            name: name,
+            teacher: teacher,
+            room: room,
+            day: day,
+            startPeriod: startPeriod,
+            endPeriod: endPeriod,
+            weeks: weeks
+        )
+        persistUpdatedPeer(target)
+    }
+
+    func updateManualPeerCourse(
+        peerID: String,
+        replacingOccurrenceIDs oldIDs: [String],
+        name: String,
+        teacher: String,
+        room: String,
+        day: Int,
+        startPeriod: Int,
+        endPeriod: Int,
+        weeks: [Int]
+    ) {
+        guard var target = peerTimetables.first(where: { $0.id == peerID && $0.isManualPeer }) else { return }
+        target.updateManualCourse(
+            replacingOccurrenceIDs: oldIDs,
+            name: name,
+            teacher: teacher,
+            room: room,
+            day: day,
+            startPeriod: startPeriod,
+            endPeriod: endPeriod,
+            weeks: weeks
+        )
+        persistUpdatedPeer(target)
+    }
+
+    func removeManualPeerCourse(peerID: String, occurrenceIDs: [String]) {
+        guard var target = peerTimetables.first(where: { $0.id == peerID && $0.isManualPeer }) else { return }
+        target.removeManualCourse(occurrenceIDs: occurrenceIDs)
+        persistUpdatedPeer(target)
+    }
+
+    private func persistUpdatedPeer(_ peer: PeerTimetable) {
         if isDemoMode {
-            if let index = peerTimetables.firstIndex(where: { $0.id == id }) {
-                peerTimetables[index] = target
+            if let index = peerTimetables.firstIndex(where: { $0.id == peer.id }) {
+                peerTimetables[index] = peer
             }
         } else {
-            peerTimetables = peerStore.upsert(target, account: studentID)
+            peerTimetables = peerStore.upsert(peer, account: studentID)
         }
     }
 

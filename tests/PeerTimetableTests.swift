@@ -223,6 +223,59 @@ do {
     expect(summary.contains("周一：第 3-4 节、第 7-8 节"), "summary text formats merged day slots")
 }
 
+// 6. 手动外校课表：增删改、同名课程复用 courseKey、周次偏移对齐与冲突检测
+do {
+    var external = PeerTimetable(
+        id: "manual-11223344",
+        nickname: "小李",
+        semesterID: "2026-2027-1",
+        semesterName: "2026-2027学年1学期",
+        mode: .full,
+        colorIndex: 3,
+        importedAt: Date(),
+        occurrences: [],
+        isManual: true,
+        schoolName: "外校大学",
+        weekOffset: 1
+    )
+    expect(external.isManualPeer, "manual flag detected")
+    external.addManualCourse(
+        name: "线性代数", teacher: "赵老师", room: "A楼-301",
+        day: 1, startPeriod: 1, endPeriod: 2, weeks: [2, 3, 4]
+    )
+    external.addManualCourse(
+        name: "线性代数", teacher: "赵老师", room: "A楼-301",
+        day: 3, startPeriod: 3, endPeriod: 4, weeks: [2, 3, 4]
+    )
+    expect(external.allCourseBlocks.count == 2, "two distinct manual course blocks created")
+    let keys = Set(external.occurrences.map(\.courseKey))
+    expect(keys.count == 1, "same-name manual courses reuse identical courseKey")
+
+    // 外校比本校早 1 周（weekOffset = +1）：查看本校第 1 周时应显示对方第 2 周课程
+    expect(external.blocks(in: 1).count == 2, "weekOffset +1 maps local week 1 to peer week 2")
+    expect(external.blocks(in: 4).isEmpty, "weekOffset +1 maps local week 4 to peer week 5 (no class)")
+
+    // 冲突检测
+    let conflicts = external.conflictingBlocks(day: 1, startPeriod: 2, endPeriod: 3, weeks: [3])
+    expect(conflicts.count == 1 && conflicts[0].name == "线性代数", "conflict detection finds overlapping block")
+
+    // 编辑替换
+    let monBlock = external.allCourseBlocks.first { $0.day == 1 }!
+    external.updateManualCourse(
+        replacingOccurrenceIDs: monBlock.occurrenceIDs,
+        name: "概率论", teacher: "孙老师", room: "B楼-102",
+        day: 2, startPeriod: 5, endPeriod: 6, weeks: [5, 6]
+    )
+    expect(external.blocks(in: 4).count == 1 && external.blocks(in: 4)[0].name == "概率论",
+           "updated manual course replaces old block and applies offset")
+
+    // 删除
+    let updatedBlock = external.allCourseBlocks.first { $0.name == "概率论" }!
+    external.removeManualCourse(occurrenceIDs: updatedBlock.occurrenceIDs)
+    expect(external.allCourseBlocks.count == 1 && external.allCourseBlocks[0].day == 3,
+           "removing manual course leaves remaining blocks intact")
+}
+
         print("PASS: PeerTimetableTests")
     }
 }
