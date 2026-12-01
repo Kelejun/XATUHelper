@@ -84,7 +84,7 @@ struct XatuHelperApp: App {
 
         // Publish real demo exam countdown snapshot for Home Screen widgets
         let now = Date()
-        var cal = WatchSnapshot.campusCalendar
+        let cal = WatchSnapshot.campusCalendar
         let d1 = cal.date(byAdding: .day, value: 11, to: cal.startOfDay(for: now))!.addingTimeInterval(9 * 3600)
         let d2 = cal.date(byAdding: .day, value: 15, to: cal.startOfDay(for: now))!.addingTimeInterval(14 * 3600)
         let d3 = cal.date(byAdding: .day, value: 18, to: cal.startOfDay(for: now))!.addingTimeInterval(9 * 3600)
