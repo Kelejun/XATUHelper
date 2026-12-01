@@ -58,6 +58,7 @@ struct XatuHelperApp: App {
             // 这样下次冷启动能接着用，不用重新登录。
             if phase == .active {
                 Task { await announcements.refresh() }
+                Task { await TipJarService.shared.checkUnfinishedTransactions(source: .foregroundUnfinished) }
                 PhoneWatchBridge.shared.start(app: app)
                 PhoneWatchBridge.shared.publish(force: true)
                 BackgroundElectricityRefresh.clearExitReminder(includingTests: false)
@@ -161,7 +162,7 @@ struct ContentView: View {
     @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject private var announcements: AnnouncementCenter
     @EnvironmentObject private var permissionReview: NotificationPermissionReview
-    @State private var handledTipID: UUID?
+    @ObservedObject private var tipJar = TipJarService.shared
 
     var body: some View {
         Group {
@@ -228,14 +229,26 @@ struct ContentView: View {
                 }
             }
         }
-        .onReceive(TipJarService.shared.$latestCompletedTip.compactMap { $0 }) { completed in
-            guard handledTipID != completed.id else { return }
-            handledTipID = completed.id
-            HeartCelebrationController.shared.trigger()
-            app.showTipThankYouNotice(for: completed.tier)
+        .onChange(of: tipJar.latestCompletedTip, initial: true) { _, _ in
+            presentPendingTipIfNeeded()
+        }
+        .onChange(of: scenePhase, initial: true) { _, _ in
+            presentPendingTipIfNeeded()
+        }
+        .onChange(of: app.inAppNotice == nil) { _, _ in
+            presentPendingTipIfNeeded()
         }
         .environmentObject(announcements)
         .environment(\.notificationReviewPending, permissionReview.pending)
         .environment(\.courseReminderSuppressed, permissionReview.dismissedInSession)
+    }
+
+    private func presentPendingTipIfNeeded() {
+        guard scenePhase == .active else { return }
+        guard app.inAppNotice?.kind != .tipThankYou else { return }
+        guard let completed = tipJar.latestCompletedTip else { return }
+        tipJar.acknowledgeCompletedTip(completed.transactionID)
+        HeartCelebrationController.shared.trigger()
+        app.showTipThankYouNotice(for: completed.tier)
     }
 }

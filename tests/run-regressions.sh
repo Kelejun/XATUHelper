@@ -47,3 +47,8 @@ swiftc -module-cache-path "$build_dir/modules" \
   tests/CalendarSyncTests.swift \
   -o "$build_dir/calendar-sync"
 "$build_dir/calendar-sync"
+swiftc -module-cache-path "$build_dir/modules" \
+  XatuHelper/Services/TipJarService.swift \
+  tests/TipJarTests.swift \
+  -o "$build_dir/tip-jar"
+"$build_dir/tip-jar"

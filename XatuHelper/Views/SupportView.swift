@@ -80,9 +80,9 @@ struct SupportView: View {
         }
         .alert("赞助提示", isPresented: Binding(
             get: { tipJar.alertMessage != nil },
-            set: { if !$0 { tipJar.alertMessage = nil } }
+            set: { if !$0 { tipJar.clearAlert() } }
         )) {
-            Button("好", role: .cancel) { tipJar.alertMessage = nil }
+            Button("好", role: .cancel) { tipJar.clearAlert() }
         } message: {
             Text(tipJar.alertMessage ?? "")
         }
