@@ -236,24 +236,49 @@ struct TimetableQRScannerView: View {
 
             Spacer()
 
-            HStack(spacing: 28) {
-                if controller.hasTorch && controller.authorizationState == .authorized {
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        controller.toggleTorch()
-                    } label: {
+            VStack(spacing: 16) {
+                Text("对方需更新至 iOS 1.1.10 / Android 1.1.14 或以上版本才能生成课表二维码")
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.76))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 28)
+
+                HStack(spacing: 28) {
+                    if controller.hasTorch && controller.authorizationState == .authorized {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            controller.toggleTorch()
+                        } label: {
+                            VStack(spacing: 6) {
+                                Image(systemName: controller.isTorchOn ? "flashlight.on.fill" : "flashlight.off.fill")
+                                    .font(.system(size: 20, weight: .semibold))
+                                    .foregroundStyle(controller.isTorchOn ? .black : .white)
+                                    .frame(width: 56, height: 56)
+                                    .background(
+                                        controller.isTorchOn
+                                            ? AnyShapeStyle(Color(red: 1.0, green: 0.84, blue: 0.12))
+                                            : AnyShapeStyle(.ultraThinMaterial),
+                                        in: Circle()
+                                    )
+                                Text(controller.isTorchOn ? "已开启" : "手电筒")
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.white.opacity(0.9))
+                                    .lineLimit(1)
+                            }
+                            .frame(width: 80)
+                        }
+                        .buttonStyle(.plain)
+                        .animation(.easeInOut(duration: 0.18), value: controller.isTorchOn)
+                    }
+
+                    PhotosPicker(selection: $selectedPhoto, matching: .images, photoLibrary: .shared()) {
                         VStack(spacing: 6) {
-                            Image(systemName: controller.isTorchOn ? "flashlight.on.fill" : "flashlight.off.fill")
+                            Image(systemName: "photo.on.rectangle")
                                 .font(.system(size: 20, weight: .semibold))
-                                .foregroundStyle(controller.isTorchOn ? .black : .white)
+                                .foregroundStyle(.white)
                                 .frame(width: 56, height: 56)
-                                .background(
-                                    controller.isTorchOn
-                                        ? AnyShapeStyle(Color(red: 1.0, green: 0.84, blue: 0.12))
-                                        : AnyShapeStyle(.ultraThinMaterial),
-                                    in: Circle()
-                                )
-                            Text(controller.isTorchOn ? "已开启" : "手电筒")
+                                .background(.ultraThinMaterial, in: Circle())
+                            Text("从相册识别")
                                 .font(.caption2.weight(.medium))
                                 .foregroundStyle(.white.opacity(0.9))
                                 .lineLimit(1)
@@ -261,25 +286,8 @@ struct TimetableQRScannerView: View {
                         .frame(width: 80)
                     }
                     .buttonStyle(.plain)
-                    .animation(.easeInOut(duration: 0.18), value: controller.isTorchOn)
+                    .disabled(isReadingPhoto || isLocked)
                 }
-
-                PhotosPicker(selection: $selectedPhoto, matching: .images, photoLibrary: .shared()) {
-                    VStack(spacing: 6) {
-                        Image(systemName: "photo.on.rectangle")
-                            .font(.system(size: 20, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 56, height: 56)
-                            .background(.ultraThinMaterial, in: Circle())
-                        Text("从相册识别")
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(.white.opacity(0.9))
-                            .lineLimit(1)
-                    }
-                    .frame(width: 80)
-                }
-                .buttonStyle(.plain)
-                .disabled(isReadingPhoto || isLocked)
             }
             .padding(.bottom, 24)
         }

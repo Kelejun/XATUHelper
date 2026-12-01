@@ -160,6 +160,11 @@ struct TimetableShareSheet: View {
                     .padding(.top, 4)
                 }
 
+                Text("对方需更新至 iOS 1.1.10 / Android 1.1.14 或以上版本才能扫码导入")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+
             case .failure(let error):
                 VStack(spacing: 10) {
                     Image(systemName: "qrcode")

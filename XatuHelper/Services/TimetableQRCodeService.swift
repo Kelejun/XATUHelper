@@ -95,11 +95,11 @@ enum TimetableQRCodeService {
             cg.interpolationQuality = .none
             qrImage.draw(in: qrRect)
 
-            let footer = "打开 XATune 课表页扫一扫或从相册识别导入" as NSString
+            let footer = "使用 XATune（iOS 1.1.10 / Android 1.1.14 及以上）扫码或从相册导入" as NSString
             footer.draw(
-                in: CGRect(x: 112, y: 1120, width: cardWidth - 224, height: 48),
+                in: CGRect(x: 92, y: 1120, width: cardWidth - 184, height: 48),
                 withAttributes: [
-                    .font: UIFont.systemFont(ofSize: 28, weight: .regular),
+                    .font: UIFont.systemFont(ofSize: 24, weight: .regular),
                     .foregroundColor: UIColor(red: 0.45, green: 0.49, blue: 0.55, alpha: 1),
                     .paragraphStyle: titleStyle,
                 ]
