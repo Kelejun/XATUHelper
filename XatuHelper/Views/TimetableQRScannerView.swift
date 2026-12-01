@@ -59,8 +59,7 @@ struct TimetableQRScannerView: View {
             GeometryReader { fullProxy in
                 let fullSize = fullProxy.size
                 let defaultRect = defaultReticleRect(in: fullSize)
-                let breathingInset: CGFloat = isLocked ? 0 : (breathing ? -3.5 : 2.5)
-                let activeRect = lockedRect ?? defaultRect.insetBy(dx: breathingInset, dy: breathingInset)
+                let activeRect = lockedRect ?? defaultRect
 
                 ZStack {
                     if controller.authorizationState == .authorized && controller.isCameraAvailable {
@@ -72,11 +71,13 @@ struct TimetableQRScannerView: View {
                             }
                         )
 
-                        scannerMask(cutout: activeRect)
-                            .allowsHitTesting(false)
+                        if fullSize.width > 0 && fullSize.height > 0 {
+                            scannerMask(cutout: activeRect)
+                                .allowsHitTesting(false)
 
-                        reticleOverlay(rect: activeRect)
-                            .allowsHitTesting(false)
+                            reticleOverlay(rect: activeRect)
+                                .allowsHitTesting(false)
+                        }
 
                         if let point = focusIndicatorPoint {
                             RoundedRectangle(cornerRadius: 6)
@@ -95,8 +96,10 @@ struct TimetableQRScannerView: View {
                         handleCameraDetection(rawCode: rawCode, rawBounds: bounds, in: fullSize)
                     }
                     controller.prepareAndStart()
-                    withAnimation(.easeInOut(duration: 1.55).repeatForever(autoreverses: true)) {
-                        breathing = true
+                    DispatchQueue.main.async {
+                        withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
+                            breathing = true
+                        }
                     }
                 }
                 .onDisappear {
@@ -141,10 +144,7 @@ struct TimetableQRScannerView: View {
     private func scannerMask(cutout: CGRect) -> some View {
         ScannerDimMaskShape(cutout: cutout, cornerRadius: isLocked ? 14 : 24)
             .fill(Color.black.opacity(isLocked ? 0.22 : 0.44), style: FillStyle(eoFill: true))
-            .animation(
-                isLocked ? .spring(response: 0.34, dampingFraction: 0.74) : .easeInOut(duration: 1.55),
-                value: cutout
-            )
+            .animation(.spring(response: 0.34, dampingFraction: 0.74), value: lockedRect)
             .animation(.easeOut(duration: 0.22), value: isLocked)
     }
 
@@ -157,7 +157,9 @@ struct TimetableQRScannerView: View {
             }
         }()
 
-        let lockScale: CGFloat = (isLocked && lockPulse) ? 1.04 : 1.0
+        let scale: CGFloat = isLocked
+            ? (lockPulse ? 1.04 : 1.0)
+            : (breathing ? 1.018 : 1.0)
 
         return ZStack {
             if isLocked {
@@ -177,13 +179,10 @@ struct TimetableQRScannerView: View {
             .frame(width: rect.width, height: rect.height)
             .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
         }
-        .scaleEffect(lockScale)
+        .scaleEffect(scale)
         .modifier(HorizontalShakeEffect(animatableData: shakePhase))
         .position(x: rect.midX, y: rect.midY)
-        .animation(
-            isLocked ? .spring(response: 0.34, dampingFraction: 0.74) : .easeInOut(duration: 1.55),
-            value: rect
-        )
+        .animation(.spring(response: 0.34, dampingFraction: 0.74), value: lockedRect)
         .animation(.easeInOut(duration: 0.20), value: statusKind)
     }
 
