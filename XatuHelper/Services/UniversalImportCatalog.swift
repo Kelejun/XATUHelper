@@ -56,6 +56,31 @@ enum UniversalImportCatalog {
         return try loadUpstreamLicense(from: url)
     }
 
+    static func normalizePortalURL(_ raw: String) -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let candidate: String
+        if trimmed.contains("://") {
+            candidate = trimmed
+        } else if trimmed.contains(":") && !trimmed.contains("/") {
+            let prefix = trimmed.split(separator: ":").first?.lowercased() ?? ""
+            if ["javascript", "file", "data", "about", "tel", "mailto"].contains(prefix) {
+                return nil
+            }
+            candidate = "https://\(trimmed)"
+        } else {
+            candidate = "https://\(trimmed)"
+        }
+        guard let components = URLComponents(string: candidate),
+              let scheme = components.scheme?.lowercased(),
+              (scheme == "http" || scheme == "https"),
+              let host = components.host,
+              !host.isEmpty else {
+            return nil
+        }
+        return components.url
+    }
+
     static func searchSchools(_ schools: [SchoolEntry], query: String) -> [SchoolEntry] {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !needle.isEmpty else { return schools }

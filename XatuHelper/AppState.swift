@@ -471,6 +471,39 @@ final class AppState: ObservableObject {
         }
     }
 
+    func applyStandaloneImport(
+        schoolName: String?,
+        semesterName: String,
+        mode: StandaloneImportMode,
+        weekOneMonday: Date,
+        occurrences: [CourseOccurrence],
+        periodSchedule: PeriodScheduleConfig?
+    ) {
+        guard isStandaloneMode, var workspace = standaloneWorkspace else { return }
+        let targetSemesterID = workspace.applyImport(
+            schoolName: schoolName,
+            semesterName: semesterName,
+            mode: mode,
+            weekOneMonday: weekOneMonday,
+            occurrences: occurrences,
+            periodSchedule: periodSchedule
+        )
+        workspace.normalize()
+        standaloneStore.save(workspace)
+        if mode == .overwriteCurrent,
+           var accounts = try? editStore.load() {
+            accounts[Self.standaloneAccountID]?[targetSemesterID] = nil
+            try? editStore.save(accounts)
+        }
+        syncFromStandaloneWorkspace(workspace)
+        publishWidgetSnapshot()
+        PhoneWatchBridge.shared.publish(force: true)
+        Task {
+            await rescheduleNotifications()
+            await syncCalendarIfNeeded()
+        }
+    }
+
     // MARK: - 缓存策略
 
     /// 某类数据是否已经过期（没数据也算过期）

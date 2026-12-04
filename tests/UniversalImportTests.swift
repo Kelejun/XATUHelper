@@ -149,6 +149,14 @@ struct UniversalImportTests {
         check(workspace.selectedSemesterID == newSemID, "workspace selects imported semester")
         check(workspace.periodSchedule.periodCount == 14, "periodSchedule auto-expanded to maxImportedPeriod (14)")
 
+        // 7. Portal URL normalization & validation
+        check(UniversalImportCatalog.normalizePortalURL("https://jwgl.bupt.edu.cn/jsxsd/")?.absoluteString == "https://jwgl.bupt.edu.cn/jsxsd/", "valid https URL preserved")
+        check(UniversalImportCatalog.normalizePortalURL("http://jw.example.edu.cn:8080/login")?.absoluteString == "http://jw.example.edu.cn:8080/login", "valid http URL preserved")
+        check(UniversalImportCatalog.normalizePortalURL("  jw.example.edu.cn/eams  ")?.absoluteString == "https://jw.example.edu.cn/eams", "bare host prepends https")
+        check(UniversalImportCatalog.normalizePortalURL("") == nil, "empty URL rejected")
+        check(UniversalImportCatalog.normalizePortalURL("javascript:alert(1)") == nil, "javascript scheme rejected")
+        check(UniversalImportCatalog.normalizePortalURL("file:///etc/passwd") == nil, "file scheme rejected")
+
         print("UniversalImportTests passed")
     }
 }

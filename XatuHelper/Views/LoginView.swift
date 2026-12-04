@@ -319,9 +319,15 @@ struct LoginView: View {
     }
 
     private var footerLinks: some View {
-        HStack {
+        HStack(spacing: 12) {
             Spacer()
             PrivacyPolicyLink()
+                .font(.footnote)
+                .foregroundStyle(.blue)
+            Text("·")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            OpenSourceLicensesLink()
                 .font(.footnote)
                 .foregroundStyle(.blue)
             Spacer()
@@ -376,6 +382,7 @@ struct AboutSheet: View {
                 Section("关于") {
                     LabeledContent("版本", value: version)
                     PrivacyPolicyLink()
+                    OpenSourceLicensesLink()
                     LabeledContent("备案号", value: "粤ICP备2026181989号-1A")
                 }
             }

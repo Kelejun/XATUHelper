@@ -155,7 +155,7 @@ struct ImportedTimeSlotDraft: Codable, Hashable {
     var end: String
 }
 
-struct UniversalImportResult: Codable, Equatable {
+struct UniversalImportResult: Codable, Hashable {
     var status: UniversalImportStatus
     var message: String
     var semesterName: String?

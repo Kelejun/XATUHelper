@@ -15,6 +15,7 @@ struct TimetableView: View {
     @State private var showAddCourse = false
     @State private var showTimetableEdits = false
     @State private var showSemesterManager = false
+    @State private var showUniversalImport = false
     @State private var showPeerSelector = false
     @State private var showShareQR = false
     @State private var showScanner = false
@@ -311,12 +312,17 @@ struct TimetableView: View {
                                 ContentUnavailableView {
                                     Label("还没有课程", systemImage: "calendar.badge.plus")
                                 } description: {
-                                    Text("点击右上角 + 添加课程，或在设置中配置作息与学期")
+                                    Text("从教务系统一键导入，或点击右上角 + 手动添加课程")
                                 } actions: {
-                                    Button("添加课程") {
-                                        showAddCourse = true
+                                    Button("从教务系统导入") {
+                                        showUniversalImport = true
                                     }
                                     .buttonStyle(.borderedProminent)
+
+                                    Button("手动添加课程") {
+                                        showAddCourse = true
+                                    }
+                                    .buttonStyle(.bordered)
                                 }
                             } else {
                                 ContentUnavailableView(
@@ -399,6 +405,11 @@ struct TimetableView: View {
                         } label: {
                             Label("管理学期…", systemImage: "folder.badge.gearshape")
                         }
+                        Button {
+                            showUniversalImport = true
+                        } label: {
+                            Label("从教务系统导入", systemImage: "square.and.arrow.down")
+                        }
                     } else {
                         Menu("学年") {
                             ForEach(years, id: \.self) { year in
@@ -445,6 +456,13 @@ struct TimetableView: View {
             }
 
             ToolbarItemGroup(placement: .topBarTrailing) {
+                if app.isStandaloneMode && isViewingOnlySelf {
+                    Button {
+                        showUniversalImport = true
+                    } label: {
+                        Label("导入课表", systemImage: "square.and.arrow.down")
+                    }
+                }
                 if isViewingOnlySelf && app.canEditTimetable {
                     Button {
                         showAddCourse = true
@@ -498,6 +516,11 @@ struct TimetableView: View {
         }
         .sheet(isPresented: $showSemesterManager) {
             StandaloneSemesterManagerSheet()
+        }
+        .sheet(isPresented: $showUniversalImport) {
+            UniversalImportSheet {
+                jump(to: week, animated: false)
+            }
         }
         .sheet(isPresented: $showNotificationSetup) {
             NotificationSetupSheet()

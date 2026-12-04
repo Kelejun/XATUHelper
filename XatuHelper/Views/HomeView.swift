@@ -15,6 +15,7 @@ struct HomeView: View {
     @State private var showsContent = false
     @State private var showsAddCourse = false
     @State private var showsTimetableSettings = false
+    @State private var showsUniversalImport = false
     @AppStorage(TimetableDisplaySettings.hideRemoteCoursesKey) private var hideRemoteCourses = true
 
     private enum HomeDestination: Hashable {
@@ -235,6 +236,9 @@ struct HomeView: View {
         .sheet(isPresented: $showsTimetableSettings) {
             TimetableSettingsSheet()
         }
+        .sheet(isPresented: $showsUniversalImport) {
+            UniversalImportSheet()
+        }
         .task {
             guard !app.hasPlayedIntro else {
                 showsGreeting = true
@@ -310,10 +314,18 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("还没有课程")
                         .font(.title3.weight(.semibold))
-                    Text("可以手动添加课程，或在课程表设置中调整作息与本地学期。")
+                    Text("可以从学校教务系统导入课表，或手动添加课程、配置作息与本地学期。")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
+                Button {
+                    showsUniversalImport = true
+                } label: {
+                    Label("从教务系统导入", systemImage: "square.and.arrow.down")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+
                 HStack(spacing: 12) {
                     Button {
                         showsAddCourse = true
@@ -321,7 +333,7 @@ struct HomeView: View {
                         Label("手动添加课程", systemImage: "plus")
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bordered)
 
                     Button {
                         showsTimetableSettings = true

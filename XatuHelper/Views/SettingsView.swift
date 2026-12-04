@@ -152,6 +152,7 @@ struct SettingsContent: View {
                 }
                 .buttonStyle(.plain)
                 PrivacyPolicyLink()
+                OpenSourceLicensesLink()
                 NavigationLink {
                     SupportView()
                 } label: {
