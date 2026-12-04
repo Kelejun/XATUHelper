@@ -34,7 +34,7 @@ struct PeerSelectorSheet: View {
 
     private var commonFreeCount: Int {
         guard participants.count >= 3 else { return 0 }
-        let periodCount = max(participants.flatMap(\.blocks).map(\.endPeriod).max() ?? 0, min(max(app.unitCount, 8), 12))
+        let periodCount = max(participants.flatMap(\.blocks).map(\.endPeriod).max() ?? 0, max(app.unitCount, 8))
         return MultiTimetablePlanner.commonFreeSlots(
             participants: participants,
             dayCount: showWeekend ? 7 : 5,

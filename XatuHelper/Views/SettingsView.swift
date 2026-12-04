@@ -36,52 +36,83 @@ struct SettingsContent: View {
     var body: some View {
         Form {
             Section("账号") {
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack(spacing: 16) {
-                        Image(systemName: "person.crop.circle.fill")
-                            .font(.largeTitle)
-                            .foregroundStyle(.tint)
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(accountName)
-                                .font(.title3.weight(.semibold))
-                            Text("学号：\(app.studentID.isEmpty ? "—" : app.studentID)")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .textSelection(.enabled)
+                if app.isStandaloneMode {
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack(spacing: 16) {
+                            Image(systemName: "calendar.circle.fill")
+                                .font(.largeTitle)
+                                .foregroundStyle(.tint)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("通用课表模式")
+                                    .font(.title3.weight(.semibold))
+                                Text(standaloneAccountSubtitle)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Divider()
+                        Button {
+                            app.leaveStandaloneMode()
+                            dismiss()
+                        } label: {
+                            Text("切换到西工大登录")
+                                .frame(maxWidth: .infinity, minHeight: 32)
+                        }
+                        .buttonStyle(.bordered)
                     }
-                    Divider()
-                    Button(role: .destructive) {
-                        app.logout()
-                        dismiss()
-                    } label: {
-                        Text("退出登录")
-                            .frame(maxWidth: .infinity, minHeight: 32)
+                    .padding(.vertical, 8)
+                } else {
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack(spacing: 16) {
+                            Image(systemName: "person.crop.circle.fill")
+                                .font(.largeTitle)
+                                .foregroundStyle(.tint)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(accountName)
+                                    .font(.title3.weight(.semibold))
+                                Text("学号：\(app.studentID.isEmpty ? "—" : app.studentID)")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .textSelection(.enabled)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        Divider()
+                        Button(role: .destructive) {
+                            app.logout()
+                            dismiss()
+                        } label: {
+                            Text("退出登录")
+                                .frame(maxWidth: .infinity, minHeight: 32)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.red)
                     }
-                    .buttonStyle(.bordered)
-                    .tint(.red)
+                    .padding(.vertical, 8)
                 }
-                .padding(.vertical, 8)
             }
 
             AnnouncementSettingsSection { selectedAnnouncement = $0 }
 
             Section("通用") {
                 if !app.isDemoMode {
-                    NavigationLink {
-                        Form {
-                            ElectricityRefreshSettingsSection()
-                            Section("教务信息") {
-                                Toggle("降低教务信息更新频率", isOn: $reducedAcademicRefresh)
+                    if !app.isStandaloneMode {
+                        NavigationLink {
+                            Form {
+                                ElectricityRefreshSettingsSection()
+                                Section("教务信息") {
+                                    Toggle("降低教务信息更新频率", isOn: $reducedAcademicRefresh)
+                                }
                             }
+                            .formStyle(.grouped)
+                            .navigationTitle("信息更新")
+                            .navigationBarTitleDisplayMode(.inline)
+                        } label: {
+                            Text("信息更新")
                         }
-                        .formStyle(.grouped)
-                        .navigationTitle("信息更新")
-                        .navigationBarTitleDisplayMode(.inline)
-                    } label: {
-                        Text("信息更新")
                     }
                     NavigationLink {
                         ReminderSettingsContent()
@@ -151,7 +182,9 @@ struct SettingsContent: View {
                 }
             }
 
-            DiagnosticsSettingsSections()
+            if !app.isStandaloneMode {
+                DiagnosticsSettingsSections()
+            }
         }
         .sheet(item: $selectedAnnouncement) { record in
             AnnouncementDetailView(announcement: record.announcement, receivedAt: record.receivedAt) {
@@ -160,7 +193,8 @@ struct SettingsContent: View {
             }
         }
         .task {
-            if app.plan.studentName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            if !app.isStandaloneMode,
+               app.plan.studentName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                app.isLoggedIn, !app.isDemoMode, AcademicRefreshSettings.reduced {
                 await app.refreshPlan()
             }
@@ -171,6 +205,13 @@ struct SettingsContent: View {
         .modifier(SettingsAnnouncementBlocker())
     }
 
+    private var standaloneAccountSubtitle: String {
+        if let school = app.standaloneSchoolName, !school.isEmpty {
+            return "\(school) · 纯本地存储"
+        }
+        return "纯本地存储，未登录校园账号"
+    }
+
     private var accountName: String {
         let name = app.plan.studentName.trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty ? "未获取姓名" : name
@@ -178,12 +219,15 @@ struct SettingsContent: View {
 }
 
 private struct ReminderSettingsContent: View {
+    @EnvironmentObject private var app: AppState
 
     var body: some View {
         Form {
             CalendarSyncSettingsSection()
             ClassNotificationSection()
-            ExamNotificationSection()
+            if !app.isStandaloneMode {
+                ExamNotificationSection()
+            }
         }
         .formStyle(.grouped)
         .navigationTitle("提醒")
@@ -247,12 +291,29 @@ struct TimetableSettingsContent: View {
         Form {
             Section("显示") {
                 Toggle("隐藏周末", isOn: $hideWeekend)
-                Toggle("隐藏线上等课程", isOn: $hideRemoteCourses)
+                if !app.isStandaloneMode {
+                    Toggle("隐藏线上等课程", isOn: $hideRemoteCourses)
+                }
                 if let fetchedAt = app.fetchedAt {
                     LabeledContent(
                         "上次更新",
                         value: fetchedAt.formatted(date: .abbreviated, time: .shortened)
                     )
+                }
+            }
+
+            if app.isStandaloneMode {
+                Section("作息与学期") {
+                    NavigationLink {
+                        PeriodScheduleEditorView()
+                    } label: {
+                        LabeledContent("作息时间", value: "\(app.periodSchedule.periodCount) 节")
+                    }
+                    NavigationLink {
+                        StandaloneSemesterManagerView()
+                    } label: {
+                        LabeledContent("学期管理", value: app.semesterName)
+                    }
                 }
             }
 
@@ -279,7 +340,7 @@ struct TimetableSettingsContent: View {
             } header: {
                 Text("周次校正")
             } footer: {
-                Text("学校校历如果和默认的不一样，在这里改一次就行。")
+                Text(app.isStandaloneMode ? "如果当前周次与实际不符，在这里改一次就行。" : "学校校历如果和默认的不一样，在这里改一次就行。")
             }
         }
         .formStyle(.grouped)

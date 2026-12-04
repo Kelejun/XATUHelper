@@ -33,9 +33,12 @@ struct LoginView: View {
                         .opacity(appeared ? 1 : 0)
                         .offset(y: appeared ? 0 : 24)
 
-                        demoCard
-                            .opacity(appeared ? 1 : 0)
-                            .offset(y: appeared ? 0 : 28)
+                        VStack(spacing: 12) {
+                            standaloneCard
+                            demoCard
+                        }
+                        .opacity(appeared ? 1 : 0)
+                        .offset(y: appeared ? 0 : 28)
 
                         Spacer(minLength: 20)
 
@@ -81,7 +84,9 @@ struct LoginView: View {
             }
         }
         .onAppear {
-            if username.isEmpty { username = app.studentID }
+            if username.isEmpty, !app.isStandaloneMode, app.studentID != AppState.standaloneAccountID {
+                username = app.studentID
+            }
             if reduceMotion {
                 appeared = true
             } else {
@@ -230,6 +235,47 @@ struct LoginView: View {
     }
 
     // MARK: - 次要入口
+
+    private var standaloneCard: some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        return Button {
+            focused = nil
+            app.enterStandaloneMode()
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "calendar.badge.plus")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.blue)
+                    .frame(width: 38, height: 38)
+                    .background(Color.blue.opacity(0.14), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("其他高校 · 仅用课表")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Text("免登录，支持自定义作息与本地排课")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .multilineTextAlignment(.leading)
+
+                Spacer(minLength: 4)
+
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.secondarySystemGroupedBackground), in: shape)
+            .contentShape(.interaction, shape)
+        }
+        .buttonStyle(.plain)
+        .disabled(app.isLoading)
+    }
 
     private var demoCard: some View {
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)

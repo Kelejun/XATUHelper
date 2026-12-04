@@ -4,6 +4,7 @@ import SwiftUI
 struct WeekGrid: View {
     let blocks: [CourseBlock]
     let unitCount: Int
+    var periodSchedule: PeriodScheduleConfig = PeriodSchedule.current
     /// 这一周的周一，非当前学期传 nil，表头就只显示星期
     var monday: Date?
     /// 只显示周一到周五
@@ -74,6 +75,7 @@ struct WeekGrid: View {
         VStack(spacing: 0) {
             ForEach(1...count, id: \.self) { period in
                 VStack(spacing: 4) {
+                    let _ = periodSchedule
                     Text("\(period)").font(.caption.weight(.medium))
                     Text(width >= 70 ? PeriodSchedule.axisStartTime(period) : PeriodSchedule.axisStartTime(period).replacingOccurrences(of: "/", with: "/\n"))
                         .font(.system(size: width >= 70 ? 10 : 9)).monospacedDigit()

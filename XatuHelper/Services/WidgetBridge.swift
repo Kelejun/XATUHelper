@@ -49,7 +49,7 @@ extension AppState {
             .sorted { $0.startMinutes < $1.startMinutes }
 
         let now = Date()
-        let upcomingExams = datedExams.filter { $0.end > now }.sorted { $0.start < $1.start }.map { exam in
+        let upcomingExams: [WidgetSnapshot.Exam] = isStandaloneMode ? [] : datedExams.filter { $0.end > now }.sorted { $0.start < $1.start }.map { exam in
             let time = exam.time.range(of: #"\d{1,2}[:：]\d{2}"#, options: .regularExpression)
             return WidgetSnapshot.Exam(title: exam.name, date: exam.start,
                                        days: WatchSnapshot.days(from: now, to: exam.start),
@@ -63,11 +63,11 @@ extension AppState {
             courses: courses,
             tomorrowCourses: tomorrowCourses,
             tomorrowWeekday: tomorrowWeekday,
-            balance: electricityBalance.flatMap(Double.init),
-            balanceUnit: dorm?.balanceUnit,
-            balanceUpdatedAt: electricityCheckedAt,
-            roomName: dorm?.roomName,
-            upcomingBreak: upcomingBreakForWidget(),
+            balance: isStandaloneMode ? nil : electricityBalance.flatMap(Double.init),
+            balanceUnit: isStandaloneMode ? nil : dorm?.balanceUnit,
+            balanceUpdatedAt: isStandaloneMode ? nil : electricityCheckedAt,
+            roomName: isStandaloneMode ? nil : dorm?.roomName,
+            upcomingBreak: isStandaloneMode ? nil : upcomingBreakForWidget(),
             nextExam: upcomingExams.first,
             upcomingExams: upcomingExams,
             loggedIn: isLoggedIn

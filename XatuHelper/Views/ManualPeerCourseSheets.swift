@@ -294,6 +294,10 @@ struct ManualPeerCourseEditorSheet: View {
         app.peerTimetables.first { $0.id == peerID }
     }
 
+    private var maxPeriod: Int {
+        max(1, max(app.unitCount, PeriodSchedule.periodCount))
+    }
+
     private var canSave: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && startPeriod <= endPeriod
@@ -337,7 +341,7 @@ struct ManualPeerCourseEditorSheet: View {
                     }
 
                     Picker("开始节次", selection: $startPeriod) {
-                        ForEach(1...12, id: \.self) { period in
+                        ForEach(1...maxPeriod, id: \.self) { period in
                             Text("第 \(period) 节 (\(PeriodSchedule.startTime(period)))").tag(period)
                         }
                     }
@@ -348,10 +352,14 @@ struct ManualPeerCourseEditorSheet: View {
                     }
 
                     Picker("结束节次", selection: $endPeriod) {
-                        ForEach(startPeriod...12, id: \.self) { period in
+                        ForEach(startPeriod...maxPeriod, id: \.self) { period in
                             Text("第 \(period) 节 (\(PeriodSchedule.endTime(period)))").tag(period)
                         }
                     }
+                }
+                .onAppear {
+                    startPeriod = min(max(startPeriod, 1), maxPeriod)
+                    endPeriod = min(max(endPeriod, startPeriod), maxPeriod)
                 }
 
                 Section {

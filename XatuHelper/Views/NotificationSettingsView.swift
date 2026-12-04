@@ -138,6 +138,7 @@ struct ExamNotificationSection: View {
 }
 
 struct CourseActivitySettingsSection: View {
+    @EnvironmentObject private var app: AppState
     @AppStorage(CourseActivityController.beforeKey) private var before = false
     @AppStorage(CourseActivityController.beforeLeadKey) private var beforeLead = CourseActivityController.defaultBeforeLeadMinutes
     @AppStorage(CourseActivityController.duringKey) private var during = false
@@ -147,28 +148,32 @@ struct CourseActivitySettingsSection: View {
     @State private var activitiesEnabled = ActivityAuthorizationInfo().areActivitiesEnabled
 
     var body: some View {
-        Section {
-            Toggle("课前", isOn: $before)
-            if before {
-                LeadPicker(title: "提前", options: CourseActivityController.beforeLeadOptions, minutes: $beforeLead)
+        Group {
+            Section {
+                Toggle("课前", isOn: $before)
+                if before {
+                    LeadPicker(title: "提前", options: CourseActivityController.beforeLeadOptions, minutes: $beforeLead)
+                }
+                CourseActivityPreview(phase: .before(beforeLead))
+                CourseActivityPreview(phase: .between)
+            } footer: {
+                if (before || during || beforeExam) && !activitiesEnabled {
+                    Text("系统设置中未开启实时活动，开启后才会显示。")
+                }
             }
-            CourseActivityPreview(phase: .before(beforeLead))
-            CourseActivityPreview(phase: .between)
-        } footer: {
-            if (before || during || beforeExam) && !activitiesEnabled {
-                Text("系统设置中未开启实时活动，开启后才会显示。")
+            Section {
+                Toggle("课中", isOn: $during)
+                CourseActivityPreview(phase: .during)
             }
-        }
-        Section {
-            Toggle("课中", isOn: $during)
-            CourseActivityPreview(phase: .during)
-        }
-        Section {
-            Toggle("考前", isOn: $beforeExam)
-            if beforeExam {
-                LeadPicker(title: "提前", options: CourseActivityController.examLeadOptions, minutes: $examLead)
+            if !app.isStandaloneMode {
+                Section {
+                    Toggle("考前", isOn: $beforeExam)
+                    if beforeExam {
+                        LeadPicker(title: "提前", options: CourseActivityController.examLeadOptions, minutes: $examLead)
+                    }
+                    CourseActivityPreview(phase: .exam(examLead))
+                }
             }
-            CourseActivityPreview(phase: .exam(examLead))
         }
         .onAppear { activitiesEnabled = ActivityAuthorizationInfo().areActivitiesEnabled }
         .onChange(of: scenePhase) { _, phase in

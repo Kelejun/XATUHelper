@@ -65,3 +65,12 @@ swiftc -module-cache-path "$build_dir/modules" \
   tests/PeerTimetableTests.swift \
   -o "$build_dir/peer-timetable"
 "$build_dir/peer-timetable"
+swiftc -module-cache-path "$build_dir/modules" \
+  XatuHelper/Models/Course.swift XatuHelper/Models/Exam.swift \
+  XatuHelper/Models/TimetableEdit.swift XatuHelper/Models/PeriodSchedule.swift \
+  XatuHelper/Models/StandaloneTimetable.swift \
+  XatuHelper/Services/CalendarSchedulePlanner.swift \
+  XatuHelper/Intents/ShortcutDataReader.swift \
+  tests/StandaloneModeTests.swift \
+  -o "$build_dir/standalone-mode"
+"$build_dir/standalone-mode"

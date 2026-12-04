@@ -16,7 +16,7 @@ struct SiriShortcutsSettingsView: View {
             on: target,
             in: input,
             at: now,
-            includeExams: includeExams,
+            includeExams: app.isStandaloneMode ? false : includeExams,
             includeRemote: includeRemote
         )
     }
@@ -55,27 +55,29 @@ struct SiriShortcutsSettingsView: View {
                     subtitle: "返回正在上或接下来的一节课，含时间、教室、教师与倒计时分钟数。",
                     phrase: "“用 XATune 查下一节课”"
                 )
-                shortcutRow(
-                    icon: "bolt.fill",
-                    tint: .orange,
-                    title: "查询宿舍电费",
-                    subtitle: "返回余额数值与单位，支持勾选「先联网刷新」在后台静默拉取最新电费。",
-                    phrase: "“用 XATune 查宿舍电费”"
-                )
-                shortcutRow(
-                    icon: "calendar.badge.clock",
-                    tint: CampusFeatureColors.exam,
-                    title: "获取下一场考试",
-                    subtitle: "返回最近一场未结束考试的时间、考场、座位号与倒计时天数。",
-                    phrase: "“用 XATune 查下一场考试”"
-                )
-                shortcutRow(
-                    icon: "building.columns",
-                    tint: .green,
-                    title: "打开校园功能",
-                    subtitle: "一键直达课程表、电费、考试、成绩、每日签到、请销假等页面。",
-                    phrase: "“用 XATune 打开每日签到”"
-                )
+                if !app.isStandaloneMode {
+                    shortcutRow(
+                        icon: "bolt.fill",
+                        tint: .orange,
+                        title: "查询宿舍电费",
+                        subtitle: "返回余额数值与单位，支持勾选「先联网刷新」在后台静默拉取最新电费。",
+                        phrase: "“用 XATune 查宿舍电费”"
+                    )
+                    shortcutRow(
+                        icon: "calendar.badge.clock",
+                        tint: CampusFeatureColors.exam,
+                        title: "获取下一场考试",
+                        subtitle: "返回最近一场未结束考试的时间、考场、座位号与倒计时天数。",
+                        phrase: "“用 XATune 查下一场考试”"
+                    )
+                    shortcutRow(
+                        icon: "building.columns",
+                        tint: .green,
+                        title: "打开校园功能",
+                        subtitle: "一键直达课程表、电费、考试、成绩、每日签到、请销假等页面。",
+                        phrase: "“用 XATune 打开每日签到”"
+                    )
+                }
             }
 
             Section {
@@ -169,12 +171,17 @@ struct SiriShortcutsSettingsView: View {
                     }
                     .pickerStyle(.segmented)
 
-                    Toggle("计入当天考试", isOn: $includeExams)
+                    if !app.isStandaloneMode {
+                        Toggle("计入当天考试", isOn: $includeExams)
+                    }
                     Toggle("计入线上课程", isOn: $includeRemote)
 
                     if let preview = previewSchedule {
                         LabeledContent("是否有课", value: preview.hasClass ? "是" : "否")
-                        LabeledContent("课程 / 考试数", value: "\(preview.courseCount) 节课 · \(preview.examCount) 场考")
+                        LabeledContent(
+                            app.isStandaloneMode ? "课程数" : "课程 / 考试数",
+                            value: app.isStandaloneMode ? "\(preview.courseCount) 节课" : "\(preview.courseCount) 节课 · \(preview.examCount) 场考"
+                        )
                         if let timeText = preview.firstStartText {
                             LabeledContent("最早开始时间", value: timeText)
                         }
@@ -194,7 +201,7 @@ struct SiriShortcutsSettingsView: View {
                 } header: {
                     Text("课表概览输出预览")
                 } footer: {
-                    Text("已自动合并手动调课记录，并兼容教3楼 3-4 节 10:10 开课时间。")
+                    Text(app.isStandaloneMode ? "已自动合并手动调课记录，并按当前作息时间计算。" : "已自动合并手动调课记录，并兼容教3楼 3-4 节 10:10 开课时间。")
                 }
             }
 
@@ -213,28 +220,41 @@ struct SiriShortcutsSettingsView: View {
                     Label("按次日课表自动开关闹钟", systemImage: "alarm")
                 }
 
-                DisclosureGroup {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("1. 新建每天 21:00 立即运行的个人自动化。")
-                        Text("2. 添加「查询宿舍电费」，打开「先联网刷新」。")
-                        Text("3. 添加「如果」判断「余额」小于 20，触发系统通知或提醒事项。")
+                if !app.isStandaloneMode {
+                    DisclosureGroup {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("1. 新建每天 21:00 立即运行的个人自动化。")
+                            Text("2. 添加「查询宿舍电费」，打开「先联网刷新」。")
+                            Text("3. 添加「如果」判断「余额」小于 20，触发系统通知或提醒事项。")
+                        }
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 4)
+                    } label: {
+                        Label("每日定时查电费与低电量提醒", systemImage: "bolt.badge.clock")
                     }
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.vertical, 4)
-                } label: {
-                    Label("每日定时查电费与低电量提醒", systemImage: "bolt.badge.clock")
-                }
 
-                DisclosureGroup {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("在系统「设置 → 操作按钮」或控制中心绑定「获取当前或下一节课」或「获取下一场考试」，课间和考前无需打开 App 即可弹窗查看教室或座位号。")
+                    DisclosureGroup {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("在系统「设置 → 操作按钮」或控制中心绑定「获取当前或下一节课」或「获取下一场考试」，课间和考前无需打开 App 即可弹窗查看教室或座位号。")
+                        }
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 4)
+                    } label: {
+                        Label("操作按钮 / 控制中心一键速查", systemImage: "button.horizontal.top.press")
                     }
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.vertical, 4)
-                } label: {
-                    Label("操作按钮 / 控制中心一键速查", systemImage: "button.horizontal.top.press")
+                } else {
+                    DisclosureGroup {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("在系统「设置 → 操作按钮」或控制中心绑定「获取当前或下一节课」，课间无需打开 App 即可弹窗查看教室与上课时间。")
+                        }
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 4)
+                    } label: {
+                        Label("操作按钮 / 控制中心一键速查", systemImage: "button.horizontal.top.press")
+                    }
                 }
             }
         }

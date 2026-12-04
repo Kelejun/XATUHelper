@@ -13,6 +13,8 @@ struct HomeView: View {
     @State private var destination: HomeDestination?
     @State private var showsGreeting = false
     @State private var showsContent = false
+    @State private var showsAddCourse = false
+    @State private var showsTimetableSettings = false
     @AppStorage(TimetableDisplaySettings.hideRemoteCoursesKey) private var hideRemoteCourses = true
 
     private enum HomeDestination: Hashable {
@@ -215,13 +217,23 @@ struct HomeView: View {
         .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { now = $0 }
         .onAppear {
             now = Date()
-            calendarInfo = CalendarCache.load()
+            if !app.isStandaloneMode {
+                calendarInfo = CalendarCache.load()
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { now = Date() }
         }
         .onReceive(NotificationCenter.default.publisher(for: CalendarCache.didChange)) { _ in
-            calendarInfo = CalendarCache.load()
+            if !app.isStandaloneMode {
+                calendarInfo = CalendarCache.load()
+            }
+        }
+        .sheet(isPresented: $showsAddCourse) {
+            TimetableEditSheet(operation: .add, week: app.currentWeek)
+        }
+        .sheet(isPresented: $showsTimetableSettings) {
+            TimetableSettingsSheet()
         }
         .task {
             guard !app.hasPlayedIntro else {
@@ -239,7 +251,8 @@ struct HomeView: View {
     // MARK: - 首页
 
     private func homeOverview(width: CGFloat, height: CGFloat) -> some View {
-        let wide = width >= 740 && !dynamicTypeSize.isAccessibilitySize
+        let _ = app.periodSchedule
+        let wide = !app.isStandaloneMode && width >= 740 && !dynamicTypeSize.isAccessibilitySize
         let layout = wide
             ? AnyLayout(AlignedHomeColumns())
             : AnyLayout(VStackLayout(alignment: .leading, spacing: 20))
@@ -261,14 +274,19 @@ struct HomeView: View {
                 }
 
                 if showsContent {
-                    layout {
-                        overviewButton(.timetable, fillHeight: wide) {
-                            scheduleOverview
-                        }
+                    if app.isStandaloneMode {
+                        standaloneOverviewCard
+                            .transition(.offset(y: 40).combined(with: .opacity))
+                    } else {
+                        layout {
+                            overviewButton(.timetable, fillHeight: wide) {
+                                scheduleOverview
+                            }
 
-                        supportingCards(fillHeight: wide)
+                            supportingCards(fillHeight: wide)
+                        }
+                        .transition(.offset(y: 40).combined(with: .opacity))
                     }
-                    .transition(.offset(y: 40).combined(with: .opacity))
 
                     if let fetchedAt = app.fetchedAt {
                         Label("课表更新于 \(fetchedAt.formatted(date: .abbreviated, time: .shortened))", systemImage: "arrow.clockwise")
@@ -281,6 +299,46 @@ struct HomeView: View {
             .padding(.top, height < 500 ? 24 : 100)
             .frame(maxWidth: 1180, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .top)
+        }
+    }
+
+    @ViewBuilder
+    private var standaloneOverviewCard: some View {
+        if app.occurrences.isEmpty {
+            let shape = RoundedRectangle(cornerRadius: 20)
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("还没有课程")
+                        .font(.title3.weight(.semibold))
+                    Text("可以手动添加课程，或在课程表设置中调整作息与本地学期。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                HStack(spacing: 12) {
+                    Button {
+                        showsAddCourse = true
+                    } label: {
+                        Label("手动添加课程", systemImage: "plus")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+
+                    Button {
+                        showsTimetableSettings = true
+                    } label: {
+                        Text("作息与学期")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.secondarySystemGroupedBackground), in: shape)
+        } else {
+            overviewButton(.timetable, fillHeight: false) {
+                scheduleOverview
+            }
         }
     }
 
@@ -389,9 +447,9 @@ struct HomeView: View {
 
         return HStack(alignment: .top, spacing: 14) {
             VStack(alignment: .leading, spacing: 5) {
-                Text(PeriodSchedule.isJiaoSanEarly(block) ? "10:10" : PeriodSchedule.startTime(block.startPeriod))
+                Text(PeriodSchedule.startTime(for: block))
                     .font(.headline)
-                Text(PeriodSchedule.isJiaoSanEarly(block) ? "11:40" : PeriodSchedule.endTime(block.endPeriod))
+                Text(PeriodSchedule.endTime(for: block))
                     .font(.caption).foregroundStyle(.secondary)
             }
             .monospacedDigit()
@@ -461,7 +519,7 @@ struct HomeView: View {
         } else {
             parts.append("今天还有 \(remainingCount) 节课")
         }
-        if let exam = nextExam, let days = daysUntil(exam) {
+        if !app.isStandaloneMode, let exam = nextExam, let days = daysUntil(exam) {
             parts.append(days <= 0 ? "今天有考试" : "下次考试还有 \(days) 天")
         }
         return parts.joined(separator: " · ")

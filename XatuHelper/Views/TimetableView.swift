@@ -14,6 +14,7 @@ struct TimetableView: View {
     @State private var groupSelection: GroupGridRun?
     @State private var showAddCourse = false
     @State private var showTimetableEdits = false
+    @State private var showSemesterManager = false
     @State private var showPeerSelector = false
     @State private var showShareQR = false
     @State private var showScanner = false
@@ -249,6 +250,7 @@ struct TimetableView: View {
                 GroupWeekGrid(
                     participants: active,
                     unitCount: app.unitCount,
+                    periodSchedule: app.periodSchedule,
                     monday: mondayDate(for: target),
                     showWeekend: !hideWeekend,
                     visibleHeight: visibleHeight,
@@ -262,6 +264,7 @@ struct TimetableView: View {
                     first: first,
                     second: second,
                     unitCount: app.unitCount,
+                    periodSchedule: app.periodSchedule,
                     monday: mondayDate(for: target),
                     showWeekend: !hideWeekend,
                     visibleHeight: visibleHeight,
@@ -284,6 +287,7 @@ struct TimetableView: View {
                 WeekGrid(
                     blocks: single.blocks,
                     unitCount: app.unitCount,
+                    periodSchedule: app.periodSchedule,
                     monday: mondayDate(for: target),
                     showWeekend: !hideWeekend,
                     visibleHeight: visibleHeight,
@@ -303,6 +307,17 @@ struct TimetableView: View {
                         Group {
                             if single.isSelf && app.isLoading {
                                 ProgressView()
+                            } else if single.isSelf && app.isStandaloneMode && app.occurrences.isEmpty {
+                                ContentUnavailableView {
+                                    Label("还没有课程", systemImage: "calendar.badge.plus")
+                                } description: {
+                                    Text("点击右上角 + 添加课程，或在设置中配置作息与学期")
+                                } actions: {
+                                    Button("添加课程") {
+                                        showAddCourse = true
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                }
                             } else {
                                 ContentUnavailableView(
                                     single.isSelf ? "这一周没有课" : "\(single.name)这一周没有课",
@@ -363,21 +378,44 @@ struct TimetableView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Menu {
-                    Menu("学年") {
-                        ForEach(years, id: \.self) { year in
-                            Toggle("\(year)学年", isOn: isYearOn(year))
+                    if app.isStandaloneMode {
+                        Menu("学期") {
+                            ForEach(app.standaloneSemesters) { semester in
+                                Toggle(semester.name, isOn: Binding(
+                                    get: { semester.id == app.selectedSemesterID },
+                                    set: { on in
+                                        if on, semester.id != app.selectedSemesterID {
+                                            Task {
+                                                await app.selectSemester(semester.id)
+                                                jump(to: week, animated: false)
+                                            }
+                                        }
+                                    }
+                                ))
+                            }
                         }
-                    }
-
-                    Menu("学期") {
-                        ForEach(terms, id: \.self) { term in
-                            Toggle(term, isOn: isTermOn(term))
+                        Button {
+                            showSemesterManager = true
+                        } label: {
+                            Label("管理学期…", systemImage: "folder.badge.gearshape")
                         }
-                    }
+                    } else {
+                        Menu("学年") {
+                            ForEach(years, id: \.self) { year in
+                                Toggle("\(year)学年", isOn: isYearOn(year))
+                            }
+                        }
 
-                    Menu("课表") {
-                        ForEach(TableKind.allCases) { kind in
-                            Toggle(kind.title, isOn: isKindOn(kind))
+                        Menu("学期") {
+                            ForEach(terms, id: \.self) { term in
+                                Toggle(term, isOn: isTermOn(term))
+                            }
+                        }
+
+                        Menu("课表") {
+                            ForEach(TableKind.allCases) { kind in
+                                Toggle(kind.title, isOn: isKindOn(kind))
+                            }
                         }
                     }
 
@@ -420,7 +458,7 @@ struct TimetableView: View {
                         Label("添加课程", systemImage: "plus")
                     }
                 }
-                if app.isParticipantSelected(TimetableMemberID.selfID) {
+                if !app.isStandaloneMode, app.isParticipantSelected(TimetableMemberID.selfID) {
                     Button {
                         Task {
                             await app.refresh()
@@ -457,6 +495,9 @@ struct TimetableView: View {
         }
         .sheet(isPresented: $showSettings) {
             TimetableSettingsSheet()
+        }
+        .sheet(isPresented: $showSemesterManager) {
+            StandaloneSemesterManagerSheet()
         }
         .sheet(isPresented: $showNotificationSetup) {
             NotificationSetupSheet()
@@ -552,7 +593,7 @@ struct TimetableView: View {
         }
         .sheet(isPresented: $showCommonFree) {
             let active = participants(for: week)
-            let periodCount = max(active.flatMap(\.blocks).map(\.endPeriod).max() ?? 0, min(max(app.unitCount, 8), 12))
+            let periodCount = max(active.flatMap(\.blocks).map(\.endPeriod).max() ?? 0, max(app.unitCount, 8))
             let slots = MultiTimetablePlanner.commonFreeSlots(
                 participants: active,
                 dayCount: hideWeekend ? 5 : 7,

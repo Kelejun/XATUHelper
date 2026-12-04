@@ -150,13 +150,15 @@ enum NotificationService {
         let calendar = Calendar.current
         guard let separator = request.identifier.lastIndex(of: "#"),
               let endPeriod = Int(request.identifier[request.identifier.index(after: separator)...]),
-              (1...PeriodSchedule.end.count).contains(endPeriod),
+              (1...PeriodSchedule.periodCount).contains(endPeriod),
               let trigger = request.trigger as? UNCalendarNotificationTrigger,
               let fire = calendar.date(from: trigger.dateComponents),
               let hour = trigger.dateComponents.hour, let minute = trigger.dateComponents.minute else { return nil }
 
         let lead = PeriodSchedule.jiaoSanStartMinutes - (hour * 60 + minute)
-        let isJiaoSanEarly = endPeriod == 4 && request.content.body.contains("教3")
+        let isJiaoSanEarly = PeriodSchedule.current.allowsJiaoSanEarly
+            && endPeriod == 4
+            && request.content.body.contains("教3")
             && NotificationSettings.classLeadOptions.contains(lead)
         let endMinutes = isJiaoSanEarly ? PeriodSchedule.jiaoSanEndMinutes : PeriodSchedule.endMinutes(endPeriod)
         return calendar.startOfDay(for: fire).addingTimeInterval(TimeInterval(endMinutes * 60))

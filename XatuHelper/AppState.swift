@@ -42,6 +42,16 @@ enum DeepLink: String, Identifiable {
 @MainActor
 final class AppState: ObservableObject {
     let isDemoMode: Bool
+    static let standaloneAccountID = "__standalone__"
+
+    @Published private(set) var appMode: AppMode = .unauthenticated
+    var isStandaloneMode: Bool { appMode == .standalone }
+    var isCampusMode: Bool { appMode == .campus }
+
+    @Published private(set) var periodSchedule: PeriodScheduleConfig = .xatuDefault
+    @Published private(set) var standaloneSemesters: [StandaloneSemester] = []
+    @Published private(set) var standaloneSchoolName: String?
+
     @Published var showsDemoAccount = false
     @Published var occurrences: [CourseOccurrence] = [] {
         didSet {
@@ -155,6 +165,8 @@ final class AppState: ObservableObject {
     private let store = TimetableStore()
     private let editStore = TimetableEditStore()
     private let peerStore = PeerTimetableStore()
+    private let standaloneStore = StandaloneTimetableStore()
+    private var standaloneWorkspace: StandaloneWorkspace?
     private var officialOccurrences: [CourseOccurrence] = []
     private var hasHiddenCoursesInSnapshot = false
     private var manualWeekAnchor: TimetableSnapshot.WeekAnchor?
@@ -181,9 +193,37 @@ final class AppState: ObservableObject {
     init(isDemo: Bool = false) {
         isDemoMode = isDemo
         if isDemo {
+            appMode = .campus
+            applyPeriodSchedule(.xatuDefault)
             configureDemoAccount()
             return
         }
+        calendarLastSyncedAt = CalendarSyncSettings.lastSyncedAt
+        calendarSyncError = CalendarSyncSettings.lastError
+
+        if Preferences.appMode == .standalone {
+            activateStandaloneWorkspace(persistMode: false)
+            return
+        }
+
+        applyPeriodSchedule(.xatuDefault)
+        if Preferences.appMode == .unauthenticated {
+            CookieVault.restore()
+            studentID = Preferences.studentID ?? ""
+            appMode = .unauthenticated
+            return
+        }
+
+        restoreCampusAccountFromDisk()
+        if isLoggedIn {
+            appMode = .campus
+            Preferences.appMode = .campus
+        } else {
+            appMode = .unauthenticated
+        }
+    }
+
+    private func restoreCampusAccountFromDisk() {
         if let table = currentTableStore.load(), table.studentID == Preferences.studentID { currentTable = table }
         // 先把上次存的登录 cookie 塞回来，再读缓存
         CookieVault.restore()
@@ -192,8 +232,6 @@ final class AppState: ObservableObject {
         electricityBalance = Preferences.electricityBalance
         electricityCheckedAt = Preferences.electricityCheckedAt
         electricityHistory = ElectricityHistoryStore.load()
-        calendarLastSyncedAt = CalendarSyncSettings.lastSyncedAt
-        calendarSyncError = CalendarSyncSettings.lastError
         if let payload = currentExamStore.load(), payload.account == studentID {
             currentExams = payload.exams
             currentExamsFetchedAt = payload.fetchedAt
@@ -239,11 +277,205 @@ final class AppState: ObservableObject {
         }
     }
 
+    private func applyPeriodSchedule(_ config: PeriodScheduleConfig) {
+        let normalized = config.normalized()
+        PeriodSchedule.current = normalized
+        periodSchedule = PeriodSchedule.current
+    }
+
+    private func clearCampusMemoryState() {
+        exams = []
+        currentExams = []
+        grades = []
+        gradeSummary = nil
+        plan = .empty
+        planCatalog = PlanCatalog(updatedAt: .distantPast, courses: [])
+        examsFetchedAt = nil
+        gradesFetchedAt = nil
+        planFetchedAt = nil
+        currentExamsFetchedAt = nil
+        examContext = ""
+        gradeContext = ""
+        currentTable = nil
+        electricProjectsCache = []
+        studentTableID = nil
+        classTableID = nil
+        projectID = ""
+        dorm = nil
+        electricityBalance = nil
+        electricityCheckedAt = nil
+        electricityError = nil
+        electricityHistory = []
+        errorMessage = nil
+        planError = nil
+        examsError = nil
+        gradesError = nil
+        backgroundElectricityScheduleError = nil
+        showsWebLogin = false
+        deepLink = nil
+        pendingCampusPage = nil
+        hasHiddenCoursesInSnapshot = false
+        manualWeekAnchor = nil
+    }
+
+    private func syncFromStandaloneWorkspace(_ workspace: StandaloneWorkspace) {
+        standaloneWorkspace = workspace
+        standaloneSemesters = workspace.semesters
+        standaloneSchoolName = workspace.schoolName
+        let current = workspace.selectedSemester
+        studentID = Self.standaloneAccountID
+        kind = .student
+        semesters = workspace.semesters.map(\.asSemester)
+        selectedSemesterID = current.id
+        currentSemesterID = current.id
+        weekOneMonday = current.weekOneMonday
+        officialOccurrences = current.occurrences
+        fetchedAt = current.updatedAt
+        manualWeekAnchor = nil
+        hasHiddenCoursesInSnapshot = false
+        applyPeriodSchedule(workspace.periodSchedule)
+        unitCount = workspace.periodSchedule.periodCount
+        rebuildTimetable()
+    }
+
+    private func activateStandaloneWorkspace(persistMode: Bool) {
+        var workspace = standaloneStore.load() ?? StandaloneWorkspace.initial()
+        workspace.normalize()
+        standaloneStore.save(workspace)
+        clearCampusMemoryState()
+        appMode = .standalone
+        if persistMode {
+            Preferences.appMode = .standalone
+        }
+        syncFromStandaloneWorkspace(workspace)
+        isLoggedIn = true
+    }
+
+    func enterStandaloneMode() {
+        guard !isDemoMode, !isLoading else { return }
+        sessionGeneration = UUID()
+        reloginTask?.cancel()
+        reloginTask = nil
+        webLoginSessionID = UUID()
+        pendingCredentials = nil
+        pendingPasswordVerified = false
+        dismissNotice()
+        activateStandaloneWorkspace(persistMode: true)
+        publishWidgetSnapshot()
+        PhoneWatchBridge.shared.start(app: self)
+        PhoneWatchBridge.shared.publish(force: true)
+        scheduleBackgroundElectricityRefresh()
+        Task {
+            await rescheduleNotifications()
+            await syncCalendarIfNeeded()
+        }
+    }
+
+    func leaveStandaloneMode() {
+        guard !isDemoMode, isStandaloneMode else { return }
+        sessionGeneration = UUID()
+        reloginTask?.cancel()
+        reloginTask = nil
+        dismissNotice()
+        standaloneWorkspace = nil
+        standaloneSemesters = []
+        standaloneSchoolName = nil
+        officialOccurrences = []
+        occurrences = []
+        timetableEdits = []
+        pendingTimetableEdits = [:]
+        peerTimetables = []
+        selectedParticipantIDs = [TimetableMemberID.selfID]
+        semesters = []
+        selectedSemesterID = ""
+        currentSemesterID = ""
+        fetchedAt = nil
+        errorMessage = nil
+        studentID = Preferences.studentID ?? ""
+        applyPeriodSchedule(.xatuDefault)
+        unitCount = PeriodSchedule.periodCount
+        weekOneMonday = Self.fallStart
+        appMode = .unauthenticated
+        Preferences.appMode = .unauthenticated
+        isLoggedIn = false
+        publishWidgetSnapshot()
+        Task { await rescheduleNotifications() }
+        PhoneWatchBridge.shared.start(app: self)
+        PhoneWatchBridge.shared.publish(force: true)
+        scheduleBackgroundElectricityRefresh()
+    }
+
+    func addStandaloneSemester(name: String, weekOneMonday: Date) {
+        guard isStandaloneMode, var workspace = standaloneWorkspace else { return }
+        workspace.addSemester(name: name, weekOneMonday: weekOneMonday, select: true)
+        workspace.normalize()
+        standaloneStore.save(workspace)
+        syncFromStandaloneWorkspace(workspace)
+        publishWidgetSnapshot()
+        PhoneWatchBridge.shared.publish(force: true)
+        Task {
+            await rescheduleNotifications()
+            await syncCalendarIfNeeded()
+        }
+    }
+
+    func updateStandaloneSemester(id: String, name: String, weekOneMonday: Date) {
+        guard isStandaloneMode, var workspace = standaloneWorkspace else { return }
+        workspace.updateSemester(id: id, name: name, weekOneMonday: weekOneMonday)
+        workspace.normalize()
+        standaloneStore.save(workspace)
+        syncFromStandaloneWorkspace(workspace)
+        publishWidgetSnapshot()
+        PhoneWatchBridge.shared.publish(force: true)
+        Task {
+            await rescheduleNotifications()
+            await syncCalendarIfNeeded()
+        }
+    }
+
+    @discardableResult
+    func deleteStandaloneSemester(id: String) -> Bool {
+        guard isStandaloneMode, var workspace = standaloneWorkspace,
+              workspace.deleteSemester(id: id) else { return false }
+        workspace.normalize()
+        standaloneStore.save(workspace)
+        if var accounts = try? editStore.load() {
+            accounts[Self.standaloneAccountID]?[id] = nil
+            try? editStore.save(accounts)
+        }
+        let peersToDelete = peerStore.peers(account: Self.standaloneAccountID, semesterID: id)
+        for peer in peersToDelete {
+            _ = peerStore.delete(peerID: peer.id, account: Self.standaloneAccountID, semesterID: id)
+        }
+        syncFromStandaloneWorkspace(workspace)
+        publishWidgetSnapshot()
+        PhoneWatchBridge.shared.publish(force: true)
+        Task {
+            await rescheduleNotifications()
+            await syncCalendarIfNeeded()
+        }
+        return true
+    }
+
+    func updateStandalonePeriodSchedule(_ config: PeriodScheduleConfig) {
+        guard isStandaloneMode, var workspace = standaloneWorkspace else { return }
+        workspace.updatePeriodSchedule(config)
+        workspace.normalize()
+        standaloneStore.save(workspace)
+        syncFromStandaloneWorkspace(workspace)
+        publishWidgetSnapshot()
+        PhoneWatchBridge.shared.publish(force: true)
+        Task {
+            await rescheduleNotifications()
+            await syncCalendarIfNeeded()
+        }
+    }
+
     // MARK: - 缓存策略
 
     /// 某类数据是否已经过期（没数据也算过期）
     func isStale(_ kind: CacheKind) -> Bool {
-        guard !isDemoMode else { return false }
+        guard !isDemoMode, !isStandaloneMode else { return false }
         if !AcademicRefreshSettings.reduced {
             let now = Date()
             switch kind {
@@ -388,7 +620,7 @@ final class AppState: ObservableObject {
 
     /// 登录后先问一次教务首页，别按自己猜的校历算
     func calibrateFromServer() async {
-        guard !isDemoMode else { return }
+        guard !isDemoMode, !isStandaloneMode else { return }
         let generation = sessionGeneration
         guard let week = await eams.fetchOfficialWeek(), generation == sessionGeneration, !Task.isCancelled else { return }
         applyOfficialWeek(week)
@@ -412,6 +644,8 @@ final class AppState: ObservableObject {
             pendingPasswordVerified = true
             try Keychain.savePassword(password, account: student)
             Preferences.studentID = student
+            applyPeriodSchedule(.xatuDefault)
+            restoreCampusPreferencesIfNeeded()
             setTimetableAccount(student)
             try await bootstrap()
             selectedSemesterID = currentSemesterID
@@ -420,6 +654,8 @@ final class AppState: ObservableObject {
             CookieVault.pinAndSave()
             showsWebLogin = false
             dismissNotice()
+            appMode = .campus
+            Preferences.appMode = .campus
             isLoggedIn = true
             pendingCredentials = nil
         } catch {
@@ -442,6 +678,8 @@ final class AppState: ObservableObject {
         defer { isLoading = false }
         errorMessage = nil
         do {
+            applyPeriodSchedule(.xatuDefault)
+            restoreCampusPreferencesIfNeeded()
             if let credentials = pendingCredentials { setTimetableAccount(credentials.student) }
             try await bootstrap()
             try Task.checkCancellation()
@@ -464,6 +702,8 @@ final class AppState: ObservableObject {
             }
             showsWebLogin = false
             dismissNotice()
+            appMode = .campus
+            Preferences.appMode = .campus
             isLoggedIn = true
             await rescheduleNotifications()
             await syncCalendarIfNeeded()
@@ -499,8 +739,15 @@ final class AppState: ObservableObject {
         showNotice(InAppNotice(kind: .loginFailure, message: error.localizedDescription))
     }
 
+    private func restoreCampusPreferencesIfNeeded() {
+        dorm = Preferences.dorm
+        electricityBalance = Preferences.electricityBalance
+        electricityCheckedAt = Preferences.electricityCheckedAt
+        electricityHistory = ElectricityHistoryStore.load()
+    }
+
     func refresh() async {
-        guard !isDemoMode else { return }
+        guard !isDemoMode, !isStandaloneMode else { return }
         guard !isLoading else { return }
         isLoading = true
         errorMessage = nil
@@ -528,6 +775,18 @@ final class AppState: ObservableObject {
 
     /// 换学期
     func selectSemester(_ id: String) async {
+        if isStandaloneMode {
+            guard !isLoading, id != selectedSemesterID, var workspace = standaloneWorkspace,
+                  workspace.selectSemester(id: id) else { return }
+            workspace.normalize()
+            standaloneStore.save(workspace)
+            syncFromStandaloneWorkspace(workspace)
+            publishWidgetSnapshot()
+            PhoneWatchBridge.shared.publish(force: true)
+            await rescheduleNotifications()
+            await syncCalendarIfNeeded()
+            return
+        }
         guard !isLoading, id != selectedSemesterID else { return }
         selectedSemesterID = id
         officialOccurrences = []
@@ -538,6 +797,7 @@ final class AppState: ObservableObject {
 
     /// 换课表类型
     func selectKind(_ newKind: TableKind) async {
+        guard !isStandaloneMode else { return }
         guard !isLoading, newKind != kind else { return }
         kind = newKind
         officialOccurrences = []
@@ -553,6 +813,10 @@ final class AppState: ObservableObject {
         webLoginSessionID = UUID()
         if isDemoMode {
             isLoggedIn = false
+            return
+        }
+        if isStandaloneMode {
+            leaveStandaloneMode()
             return
         }
         pendingCredentials = nil
@@ -604,7 +868,11 @@ final class AppState: ObservableObject {
         studentTableID = nil
         classTableID = nil
         fetchedAt = nil
+        applyPeriodSchedule(.xatuDefault)
+        unitCount = PeriodSchedule.periodCount
         weekOneMonday = AppState.fallStart
+        appMode = .unauthenticated
+        Preferences.appMode = .unauthenticated
         isLoggedIn = false
         publishWidgetSnapshot()
         Task { await rescheduleNotifications() }
@@ -613,11 +881,24 @@ final class AppState: ObservableObject {
         scheduleBackgroundElectricityRefresh()
     }
 
-    /// 用当前周次反推第 1 周周一，方便老大手动校正
+    /// 用当前周次反推第 1 周周一，方便手动校正
     func calibrate(currentWeek: Int) {
         guard let monday = Self.mondayOfWeek(containing: Date()) else { return }
-        manualWeekAnchor = .init(semesterID: timetableSemesterID,
-                                 monday: TimetableDates.date(week: 2 - currentWeek, day: 1, monday: monday))
+        let targetMonday = TimetableDates.date(week: 2 - currentWeek, day: 1, monday: monday)
+        if isStandaloneMode, var workspace = standaloneWorkspace {
+            workspace.setWeekOneMonday(targetMonday, for: timetableSemesterID)
+            workspace.normalize()
+            standaloneStore.save(workspace)
+            syncFromStandaloneWorkspace(workspace)
+            publishWidgetSnapshot()
+            PhoneWatchBridge.shared.publish(force: true)
+            Task {
+                await rescheduleNotifications()
+                await syncCalendarIfNeeded()
+            }
+            return
+        }
+        manualWeekAnchor = .init(semesterID: timetableSemesterID, monday: targetMonday)
         rebuildTimetable()
         persist()
         publishWidgetSnapshot()
@@ -780,7 +1061,7 @@ final class AppState: ObservableObject {
     // MARK: - 考试
 
     func refreshExams(semesterID: String? = nil) async {
-        guard !isDemoMode else { return }
+        guard !isDemoMode, isCampusMode else { return }
         guard !examsLoading else { return }
         examsLoading = true
         examsError = nil
@@ -812,7 +1093,7 @@ final class AppState: ObservableObject {
     // MARK: - 成绩
 
     func refreshGrades(semesterID: String? = nil, scope: GradeScope? = nil) async {
-        guard !isDemoMode else { return }
+        guard !isDemoMode, isCampusMode else { return }
         guard !gradesLoading else { return }
         gradesLoading = true
         gradesError = nil
@@ -900,7 +1181,7 @@ final class AppState: ObservableObject {
     // MARK: - 培养计划
 
     func refreshPlan() async {
-        guard !isDemoMode else { return }
+        guard !isDemoMode, isCampusMode else { return }
         guard !planLoading else { return }
         planLoading = true
         planError = nil
@@ -923,7 +1204,7 @@ final class AppState: ObservableObject {
 
     /// 教学计划里的课程信息（开课学期 / 学时 / 是否必修）取到一次就存本地
     func refreshPlanCatalogIfNeeded(force: Bool = false) async {
-        guard !isDemoMode else { return }
+        guard !isDemoMode, isCampusMode else { return }
         guard force || planCatalog.courses.isEmpty else { return }
         do {
             let courses = try await withReloginValue { try await self.eams.fetchPlanCatalog() }
@@ -965,7 +1246,7 @@ final class AppState: ObservableObject {
 
     private func applyNotificationSchedule() async {
         let classOn = NotificationSettings.classOn
-        let examOn = NotificationSettings.examOn
+        let examOn = isStandaloneMode ? false : NotificationSettings.examOn
         guard isLoggedIn, classOn || examOn else {
             await NotificationService.clearAll()
             return
@@ -1013,16 +1294,19 @@ final class AppState: ObservableObject {
     private func applyCalendarSync(expectedGeneration: UUID) async {
         guard !isDemoMode, isLoggedIn, expectedGeneration == sessionGeneration,
               CalendarSyncSettings.enabled else { return }
+        let includeCourses = CalendarSyncSettings.includeCourses
+        let includeExams = isStandaloneMode ? false : CalendarSyncSettings.includeExams
+        guard includeCourses || includeExams else { return }
         calendarSyncing = true
         defer { calendarSyncing = false }
 
         let outcome = await CalendarSyncService.sync(
             occurrences: reminderOccurrences,
             weekOneMonday: reminderMonday,
-            exams: currentExams,
+            exams: includeExams ? currentExams : [],
             layout: CalendarSyncSettings.layout,
-            includeCourses: CalendarSyncSettings.includeCourses,
-            includeExams: CalendarSyncSettings.includeExams
+            includeCourses: includeCourses,
+            includeExams: includeExams
         )
         guard expectedGeneration == sessionGeneration else { return }
         switch outcome {
@@ -1041,6 +1325,7 @@ final class AppState: ObservableObject {
         guard isLoggedIn else { return }
         await rescheduleNotifications()
         await syncCalendarIfNeeded()
+        guard isCampusMode else { return }
 
         await refreshElectricityIfNeeded()
 
@@ -1087,7 +1372,7 @@ final class AppState: ObservableObject {
     private var calendarRefreshing = false
 
     func refreshCalendarIfNeeded() async {
-        guard !isDemoMode, isLoggedIn, !AcademicRefreshSettings.reduced, !calendarRefreshing else { return }
+        guard !isDemoMode, isCampusMode, isLoggedIn, !AcademicRefreshSettings.reduced, !calendarRefreshing else { return }
         let defaults = UserDefaults.standard
         let now = Date()
         let cached = CalendarCache.load()
@@ -1145,14 +1430,14 @@ final class AppState: ObservableObject {
     func scheduleBackgroundElectricityRefresh() {
         guard !isDemoMode else { return }
         backgroundElectricityScheduleError = BackgroundElectricityRefresh.schedule(
-            isLoggedIn: isLoggedIn, hasDorm: dorm != nil,
+            isLoggedIn: isCampusMode && isLoggedIn, hasDorm: dorm != nil,
             checkedAt: electricityCheckedAt, hasBalance: electricityBalance != nil
         )
     }
 
     /// SwiftUI 后台任务到期会取消当前 Task；尝试标记先落盘，避免中断后重复请求。
     func performBackgroundElectricityRefresh() async {
-        guard !isDemoMode else { return }
+        guard !isDemoMode, isCampusMode else { return }
         defer {
             CookieVault.pinAndSave()
             scheduleBackgroundElectricityRefresh()
@@ -1171,7 +1456,7 @@ final class AppState: ObservableObject {
 
     /// 前台补查允许重试后台失败；当天已有成功记录则直接使用缓存。
     func refreshElectricityIfNeeded() async {
-        guard !isDemoMode else { return }
+        guard !isDemoMode, isCampusMode else { return }
         guard isLoggedIn, dorm != nil, autoRefreshElectricity, !Task.isCancelled else { return }
         guard !ElectricityRefreshPolicy.hasRefreshedToday(
             checkedAt: electricityCheckedAt, hasBalance: electricityBalance != nil, now: Date()
@@ -1187,7 +1472,7 @@ final class AppState: ObservableObject {
     @discardableResult
     func refreshElectricity(source: ElectricityRefreshSource = .manual) async -> Bool {
         guard !isDemoMode else { return true }
-        guard let dorm, isLoggedIn, !electricityLoading, source.isAllowed, !Task.isCancelled else { return false }
+        guard isCampusMode, let dorm, isLoggedIn, !electricityLoading, source.isAllowed, !Task.isCancelled else { return false }
         if source != .manual && source != .shortcut, ElectricityRefreshPolicy.hasRefreshedToday(
             checkedAt: electricityCheckedAt, hasBalance: electricityBalance != nil, now: Date()
         ) {
@@ -1383,7 +1668,7 @@ final class AppState: ObservableObject {
 
     /// 冷启动后补一次外壳信息：学生/班级记录 ID、学期 tagId，顺便刷新学期列表
     func ensureShell() async {
-        guard !isDemoMode else { return }
+        guard !isDemoMode, isCampusMode else { return }
         guard studentTableID == nil || semesters.isEmpty else { return }
         do {
             try await bootstrap()
@@ -1452,7 +1737,7 @@ final class AppState: ObservableObject {
     }
 
     var needsRefreshForHiddenCourses: Bool {
-        isLoggedIn && !isDemoMode && !hasHiddenCoursesInSnapshot
+        isLoggedIn && !isDemoMode && isCampusMode && !hasHiddenCoursesInSnapshot
     }
 
     func refreshHiddenCoursesIfNeeded() async {
@@ -1461,7 +1746,16 @@ final class AppState: ObservableObject {
     }
 
     private func persist() {
-        guard !isDemoMode, let fetchedAt else { return }
+        guard !isDemoMode else { return }
+        if isStandaloneMode {
+            if var workspace = standaloneWorkspace {
+                workspace.normalize()
+                standaloneStore.save(workspace)
+                standaloneWorkspace = workspace
+            }
+            return
+        }
+        guard let fetchedAt else { return }
         let snapshot = TimetableSnapshot(
             occurrences: officialOccurrences,
             studentID: studentID,

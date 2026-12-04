@@ -132,7 +132,7 @@ extension AppState {
             }
         }
         var holidays: [WatchSnapshot.Holiday] = []
-        if let info = CalendarCache.load() {
+        if !isStandaloneMode, let info = CalendarCache.load() {
             for (index, span) in info.semesters.enumerated() {
                 if let start = WatchSnapshot.parseDay(span.start) {
                     holidays.append(.init(id: "start-\(span.start)", title: "\(span.label)开学", date: start))
@@ -143,10 +143,14 @@ extension AppState {
             }
         }
         return WatchSnapshot(generatedAt: Date(), accountID: studentID, loggedIn: true, semester: semesterName,
-                             weekOneMonday: base, timetableUpdatedAt: fetchedAt, examsUpdatedAt: examsFetchedAt,
-                             lessons: lessons.sorted { $0.start < $1.start }, exams: datedExams,
-                             balance: electricityBalance, balanceUnit: dorm?.balanceUnit,
-                             balanceUpdatedAt: electricityCheckedAt,
-                             roomName: dorm?.roomName, holidays: holidays.sorted { $0.date < $1.date })
+                             weekOneMonday: base, timetableUpdatedAt: fetchedAt,
+                             examsUpdatedAt: isStandaloneMode ? nil : examsFetchedAt,
+                             lessons: lessons.sorted { $0.start < $1.start },
+                             exams: isStandaloneMode ? [] : datedExams,
+                             balance: isStandaloneMode ? nil : electricityBalance,
+                             balanceUnit: isStandaloneMode ? nil : dorm?.balanceUnit,
+                             balanceUpdatedAt: isStandaloneMode ? nil : electricityCheckedAt,
+                             roomName: isStandaloneMode ? nil : dorm?.roomName,
+                             holidays: holidays.sorted { $0.date < $1.date })
     }
 }

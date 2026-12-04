@@ -114,7 +114,7 @@ struct MainTabView: View {
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
     enum Tab: Hashable {
-        case home, timetable, info
+        case home, timetable, info, settings
     }
 
     private var usesWorkspace: Bool {
@@ -141,18 +141,34 @@ struct MainTabView: View {
         .onChange(of: sidebarSelection) { _, page in
             guard let page else { return }
             preferredCompactColumn = .detail
-            selection = page == .home ? .home : page == .timetable ? .timetable : .info
+            switch page {
+            case .home:
+                selection = .home
+            case .timetable:
+                selection = .timetable
+            case .settings:
+                selection = app.isStandaloneMode ? .settings : .info
+            default:
+                selection = .info
+            }
         }
         .onChange(of: selection) { _, tab in
             guard !usesWorkspace else { return }
             switch tab {
             case .home: sidebarSelection = .home
             case .timetable: sidebarSelection = .timetable
+            case .settings: sidebarSelection = .settings
             case .info:
                 if sidebarSelection == .home || sidebarSelection == .timetable {
                     sidebarSelection = .info
                 }
             }
+        }
+        .onChange(of: app.appMode) { _, _ in
+            selection = .home
+            sidebarSelection = .home
+            timetableWeek = nil
+            showsSettings = false
         }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
@@ -167,11 +183,27 @@ struct MainTabView: View {
             guard let target else { return }
             app.pendingCampusPage = nil
             showsSettings = false
-            if target == .timetable {
+            let resolved: CampusPage
+            if app.isStandaloneMode {
+                switch target {
+                case .home, .timetable, .settings:
+                    resolved = target
+                default:
+                    resolved = .home
+                }
+            } else {
+                resolved = target
+            }
+            if resolved == .timetable {
                 timetableWeek = nil
             }
-            sidebarSelection = target
-            selection = target == .home ? .home : target == .timetable ? .timetable : .info
+            sidebarSelection = resolved
+            switch resolved {
+            case .home: selection = .home
+            case .timetable: selection = .timetable
+            case .settings: selection = app.isStandaloneMode ? .settings : .info
+            default: selection = .info
+            }
         }
     }
 
@@ -183,21 +215,23 @@ struct MainTabView: View {
                     sidebarLink(.home)
                     sidebarLink(.timetable)
                 }
-                Section("教务") {
-                    sidebarLink(.exam)
-                    sidebarLink(.grade)
-                    sidebarLink(.plan)
-                    sidebarLink(.calendar)
-                }
-                Section("生活") {
-                    sidebarLink(.electricity)
-                    sidebarLink(.netfee)
-                    sidebarLink(.checkin)
-                    sidebarLink(.leave)
-                }
-                Section("杂项") {
-                    sidebarLink(.ehall)
-                    sidebarLink(.jwgl)
+                if !app.isStandaloneMode {
+                    Section("教务") {
+                        sidebarLink(.exam)
+                        sidebarLink(.grade)
+                        sidebarLink(.plan)
+                        sidebarLink(.calendar)
+                    }
+                    Section("生活") {
+                        sidebarLink(.electricity)
+                        sidebarLink(.netfee)
+                        sidebarLink(.checkin)
+                        sidebarLink(.leave)
+                    }
+                    Section("杂项") {
+                        sidebarLink(.ehall)
+                        sidebarLink(.jwgl)
+                    }
                 }
             }
             .listStyle(.sidebar)
@@ -318,14 +352,22 @@ struct MainTabView: View {
             TimetableView(visibleWeek: $timetableWeek)
                 .tabItem { Label("课程表", systemImage: "calendar") }
                 .tag(Tab.timetable)
-            page(sidebarSelection == .home || sidebarSelection == .timetable ? .info : sidebarSelection ?? .info)
-                .tabItem { Label("校园", systemImage: "building.columns") }
-                .tag(Tab.info)
+            if app.isStandaloneMode {
+                NavigationStack {
+                    SettingsContent()
+                }
+                .tabItem { Label("设置", systemImage: "gearshape") }
+                .tag(Tab.settings)
+            } else {
+                page(sidebarSelection == .home || sidebarSelection == .timetable ? .info : sidebarSelection ?? .info)
+                    .tabItem { Label("校园", systemImage: "building.columns") }
+                    .tag(Tab.info)
+            }
         }
     }
 
     private func handlePendingRefresh() async {
-        guard !app.isDemoMode else { return }
+        guard !app.isDemoMode, !app.isStandaloneMode else { return }
         guard RefreshRequest.pendingElectricityRefresh() else { return }
         RefreshRequest.clearElectricityRefresh()
         await app.refreshElectricity()

@@ -50,9 +50,21 @@ enum Keychain {
 
 enum Preferences {
     private static let studentKey = "xatu.studentID"
+    private static let appModeKey = "xatu.appMode"
     private static let dormKey = "xatu.dorm"
     private static let balanceKey = "xatu.electricityBalance"
     private static let checkedKey = "xatu.electricityCheckedAt"
+
+    static var appMode: AppMode? {
+        get {
+            guard let raw = UserDefaults.standard.string(forKey: appModeKey) else { return nil }
+            return AppMode(rawValue: raw)
+        }
+        set {
+            if let newValue { UserDefaults.standard.set(newValue.rawValue, forKey: appModeKey) }
+            else { UserDefaults.standard.removeObject(forKey: appModeKey) }
+        }
+    }
 
     static var studentID: String? {
         get { UserDefaults.standard.string(forKey: studentKey) }

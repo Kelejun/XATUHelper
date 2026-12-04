@@ -51,7 +51,7 @@ struct CalendarSyncSettingsSection: View {
             get: { includeCourses },
             set: { newValue in
                 guard newValue != includeCourses, !busy else { return }
-                if !newValue && !includeExams {
+                if !newValue && (app.isStandaloneMode || !includeExams) {
                     requestDisable()
                     return
                 }
@@ -94,8 +94,10 @@ struct CalendarSyncSettingsSection: View {
 
                 Toggle("写入课程", isOn: coursesBinding)
                     .disabled(busy || app.calendarSyncing)
-                Toggle("写入考试", isOn: examsBinding)
-                    .disabled(busy || app.calendarSyncing)
+                if !app.isStandaloneMode {
+                    Toggle("写入考试", isOn: examsBinding)
+                        .disabled(busy || app.calendarSyncing)
+                }
 
                 if authStatus != .fullAccess {
                     Button("前往系统设置开启日历权限") {

@@ -7,6 +7,7 @@ struct DualWeekGrid: View {
     let first: TimetableParticipant
     let second: TimetableParticipant
     let unitCount: Int
+    var periodSchedule: PeriodScheduleConfig = PeriodSchedule.current
     var monday: Date?
     var showWeekend: Bool = true
     let visibleHeight: CGFloat
@@ -62,7 +63,7 @@ struct DualWeekGrid: View {
 
                 ScrollView(.vertical) {
                     HStack(alignment: .top, spacing: 0) {
-                        MultiGridTimeAxis(width: axisWidth, rowHeight: rowHeight, height: gridHeight, count: labeledPeriods)
+                        MultiGridTimeAxis(width: axisWidth, rowHeight: rowHeight, height: gridHeight, count: labeledPeriods, periodSchedule: periodSchedule)
                         ZStack(alignment: .topLeading) {
                             MultiGridLines(
                                 dayCount: dayCount,
@@ -222,6 +223,7 @@ struct DualWeekGrid: View {
 struct GroupWeekGrid: View {
     let participants: [TimetableParticipant]
     let unitCount: Int
+    var periodSchedule: PeriodScheduleConfig = PeriodSchedule.current
     var monday: Date?
     var showWeekend: Bool = true
     let visibleHeight: CGFloat
@@ -238,7 +240,7 @@ struct GroupWeekGrid: View {
 
     private var periods: Int {
         let latest = participants.flatMap(\.blocks).map(\.endPeriod).max() ?? 0
-        return max(latest, min(max(unitCount, 8), 12))
+        return max(latest, max(unitCount, 8))
     }
 
     private var runs: [GroupGridRun] {
@@ -281,7 +283,7 @@ struct GroupWeekGrid: View {
 
                 ScrollView(.vertical) {
                     HStack(alignment: .top, spacing: 0) {
-                        MultiGridTimeAxis(width: axisWidth, rowHeight: rowHeight, height: gridHeight, count: labeledPeriods)
+                        MultiGridTimeAxis(width: axisWidth, rowHeight: rowHeight, height: gridHeight, count: labeledPeriods, periodSchedule: periodSchedule)
                         ZStack(alignment: .topLeading) {
                             MultiGridLines(
                                 dayCount: dayCount,
@@ -397,11 +399,13 @@ private struct MultiGridTimeAxis: View {
     let rowHeight: CGFloat
     let height: CGFloat
     let count: Int
+    var periodSchedule: PeriodScheduleConfig = PeriodSchedule.current
 
     var body: some View {
         VStack(spacing: 0) {
             ForEach(1...max(1, count), id: \.self) { period in
                 VStack(spacing: 4) {
+                    let _ = periodSchedule
                     Text("\(period)").font(.caption.weight(.medium))
                     Text(width >= 70 ? PeriodSchedule.axisStartTime(period) : PeriodSchedule.axisStartTime(period).replacingOccurrences(of: "/", with: "/\n"))
                         .font(.system(size: width >= 70 ? 10 : 9)).monospacedDigit()

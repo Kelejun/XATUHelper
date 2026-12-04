@@ -493,12 +493,12 @@ extension AppState {
         return ShortcutScheduleInput(
             occurrences: reminderOccurrences,
             weekOneMonday: reminderMonday,
-            exams: currentExams
+            exams: isStandaloneMode ? [] : currentExams
         )
     }
 
     func currentElectricityStatusEntity(refreshedNow: Bool) -> ElectricityStatusEntity? {
-        guard isLoggedIn, let dorm else { return nil }
+        guard isCampusMode, isLoggedIn, let dorm else { return nil }
         let unit = electricityUnit
         let cleaned = electricityBalance?
             .replacingOccurrences(of: "¥", with: "")
