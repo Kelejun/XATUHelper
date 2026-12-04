@@ -81,6 +81,24 @@ enum UniversalImportCatalog {
         return components.url
     }
 
+    static func resolveLastUsedSchool(
+        in schools: [SchoolEntry],
+        lastSchoolID: String?,
+        fallbackSchoolName: String?
+    ) -> SchoolEntry? {
+        if let lastSchoolID = lastSchoolID?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !lastSchoolID.isEmpty,
+           let matched = schools.first(where: { $0.id == lastSchoolID }) {
+            return matched
+        }
+        if let fallback = fallbackSchoolName?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !fallback.isEmpty,
+           let matched = schools.first(where: { $0.name == fallback }) {
+            return matched
+        }
+        return nil
+    }
+
     static func searchSchools(_ schools: [SchoolEntry], query: String) -> [SchoolEntry] {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !needle.isEmpty else { return schools }

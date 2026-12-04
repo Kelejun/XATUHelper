@@ -3,9 +3,11 @@ import SwiftUI
 struct UniversalImportSheet: View {
     var onImported: (() -> Void)? = nil
 
+    @EnvironmentObject private var app: AppState
     @Environment(\.dismiss) private var dismiss
     @State private var path: [Route] = []
     @State private var searchText = ""
+    @State private var lastImportedSchoolID: String? = Preferences.lastImportedSchoolID
 
     private static let cachedIndex: SchoolIndexDocument? = try? UniversalImportCatalog.loadBundledIndex()
 
@@ -32,9 +34,24 @@ struct UniversalImportSheet: View {
         }
     }
 
+    private var lastUsedSchool: SchoolEntry? {
+        UniversalImportCatalog.resolveLastUsedSchool(
+            in: schools,
+            lastSchoolID: lastImportedSchoolID,
+            fallbackSchoolName: app.standaloneSchoolName
+        )
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             List {
+                if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   let lastUsedSchool {
+                    Section("上次使用") {
+                        schoolRow(lastUsedSchool)
+                    }
+                }
+
                 Section {
                     Button {
                         path.append(.customPortal)
@@ -155,6 +172,7 @@ struct UniversalImportSheet: View {
     @ViewBuilder
     private func schoolRow(_ school: SchoolEntry) -> some View {
         Button {
+            rememberSchoolSelection(school.id)
             if school.adapters.count == 1, let adapter = school.adapters.first {
                 path.append(.web(makeTarget(school: school, adapter: adapter)))
             } else {
@@ -186,9 +204,15 @@ struct UniversalImportSheet: View {
         .buttonStyle(.plain)
     }
 
+    private func rememberSchoolSelection(_ schoolID: String) {
+        lastImportedSchoolID = schoolID
+        Preferences.lastImportedSchoolID = schoolID
+    }
+
     private func makeTarget(school: SchoolEntry, adapter: SchoolAdapterEntry) -> UniversalImportTarget {
         UniversalImportTarget(
             id: adapter.adapterId,
+            schoolID: school.id,
             schoolName: school.name,
             displayTitle: school.name,
             adapterName: adapter.name,
@@ -211,6 +235,7 @@ private struct SchoolAdapterPickerView: View {
                     Button {
                         onSelect(UniversalImportTarget(
                             id: adapter.adapterId,
+                            schoolID: school.id,
                             schoolName: school.name,
                             displayTitle: school.name,
                             adapterName: adapter.name,
@@ -310,9 +335,15 @@ private struct CustomPortalSetupView: View {
                     submit()
                 } label: {
                     Text("打开网页登录")
+                        .font(.headline)
                         .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
                 }
                 .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.roundedRectangle(radius: 16))
+                .controlSize(.large)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
             }
         }
         .navigationTitle("自定义教务导入")
@@ -701,6 +732,9 @@ private struct UniversalImportPreviewView: View {
 
             Section {
                 Button {
+                    if let schoolID = target.schoolID {
+                        Preferences.lastImportedSchoolID = schoolID
+                    }
                     app.applyStandaloneImport(
                         schoolName: target.schoolName,
                         semesterName: semesterName,
@@ -714,8 +748,13 @@ private struct UniversalImportPreviewView: View {
                     Text("确认导入课表")
                         .font(.headline)
                         .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
                 }
                 .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.roundedRectangle(radius: 16))
+                .controlSize(.large)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
             }
         }
         .onAppear {

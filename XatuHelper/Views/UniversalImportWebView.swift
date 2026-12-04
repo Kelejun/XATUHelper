@@ -3,6 +3,7 @@ import WebKit
 
 struct UniversalImportTarget: Hashable, Identifiable {
     var id: String
+    var schoolID: String? = nil
     var schoolName: String?
     var displayTitle: String
     var adapterName: String

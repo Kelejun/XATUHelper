@@ -148,7 +148,7 @@ struct PeerSelectorSheet: View {
                     }
                 }
 
-                Section("添加与共享") {
+                Section {
                     Button {
                         onOpenScanner(nil)
                         dismiss()
@@ -169,6 +169,10 @@ struct PeerSelectorSheet: View {
                     } label: {
                         Label("展示我的课表二维码", systemImage: "qrcode")
                     }
+                } header: {
+                    Text("添加与共享")
+                } footer: {
+                    Text("外校同学也可下载 XATune 使用单课表功能，直接通过二维码导入课表。")
                 }
             }
             .navigationTitle("多人课表")

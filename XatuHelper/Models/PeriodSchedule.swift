@@ -194,7 +194,7 @@ enum PeriodSchedule {
         isJiaoSanEarly(block) ? jiaoSanEnd : endTime(block.endPeriod)
     }
 
-    /// 时间轴同时标出教3与其他教学楼的两套作息（仅西工大模式），不改变具体课程的时间计算。
+    /// 时间轴同时标出教3与其他教学楼的两套作息（仅西安工大模式），不改变具体课程的时间计算。
     static func axisStartTime(_ period: Int) -> String {
         if current.allowsJiaoSanEarly {
             switch period {

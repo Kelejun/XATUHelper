@@ -57,7 +57,7 @@ struct SettingsContent: View {
                             app.leaveStandaloneMode()
                             dismiss()
                         } label: {
-                            Text("切换到西工大登录")
+                            Text("切换到西安工大登录")
                                 .frame(maxWidth: .infinity, minHeight: 32)
                         }
                         .buttonStyle(.bordered)

@@ -157,6 +157,28 @@ struct UniversalImportTests {
         check(UniversalImportCatalog.normalizePortalURL("javascript:alert(1)") == nil, "javascript scheme rejected")
         check(UniversalImportCatalog.normalizePortalURL("file:///etc/passwd") == nil, "file scheme rejected")
 
+        // 8. Last-used school resolution
+        let resolvedByID = UniversalImportCatalog.resolveLastUsedSchool(
+            in: indexDoc.schools,
+            lastSchoolID: "BUPT",
+            fallbackSchoolName: "不存在的学校"
+        )
+        check(resolvedByID?.id == "BUPT", "resolves last used school by ID")
+
+        let resolvedByName = UniversalImportCatalog.resolveLastUsedSchool(
+            in: indexDoc.schools,
+            lastSchoolID: nil,
+            fallbackSchoolName: "北京邮电大学"
+        )
+        check(resolvedByName?.id == "BUPT", "falls back to standaloneSchoolName")
+
+        let resolvedNone = UniversalImportCatalog.resolveLastUsedSchool(
+            in: indexDoc.schools,
+            lastSchoolID: "UNKNOWN_ID",
+            fallbackSchoolName: "不存在的学校"
+        )
+        check(resolvedNone == nil, "returns nil when neither matches")
+
         print("UniversalImportTests passed")
     }
 }
