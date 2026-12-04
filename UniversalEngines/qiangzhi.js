@@ -4,18 +4,21 @@
     function extractTimeSlots(table, C) {
         const slots = [];
         const rows = table.querySelectorAll ? Array.from(table.querySelectorAll("tr")) : [];
+        let fallbackPeriod = 0;
         for (const tr of rows) {
-            const th = tr.querySelector ? tr.querySelector("th") : null;
-            if (!th) continue;
-            const txt = C.cleanText(th.textContent);
-            const periodMatch = txt.match(/(\d{1,2})/);
+            const tds = tr.querySelectorAll ? Array.from(tr.querySelectorAll("td")) : [];
+            const headerCell = (tr.querySelector ? tr.querySelector("th") : null) || (tds.length > 7 ? tds[0] : null);
+            if (!headerCell) continue;
+            const txt = C.cleanText(headerCell.textContent);
             const timeMatch = txt.match(/(\d{1,2}:\d{2})\s*[-–~]\s*(\d{1,2}:\d{2})/) ||
                 txt.match(/(\d{1,2}:\d{2})\s+(\d{1,2}:\d{2})/);
-            if (periodMatch && timeMatch) {
-                const period = Number(periodMatch[1]);
-                if (period >= 1 && period <= 20) {
-                    slots.push({ period, start: timeMatch[1], end: timeMatch[2] });
-                }
+            if (!timeMatch) continue;
+            fallbackPeriod += 1;
+            const withoutTime = txt.replace(timeMatch[0], " ");
+            const periodMatch = withoutTime.match(/(\d{1,2})/);
+            const period = periodMatch ? Number(periodMatch[1]) : fallbackPeriod;
+            if (period >= 1 && period <= 20) {
+                slots.push({ period, start: timeMatch[1], end: timeMatch[2] });
             }
         }
         return slots;
@@ -131,7 +134,12 @@
             const tds = tr.querySelectorAll ? Array.from(tr.querySelectorAll("td")) : [];
             if (tds.length < 5) continue;
             const th = tr.querySelector ? tr.querySelector("th") : null;
-            const headerRange = th ? C.parsePeriodRange(th.textContent) : null;
+            const headerWithoutTime = th
+                ? C.cleanText(th.textContent)
+                    .replace(/\d{1,2}:\d{2}\s*[-–~]\s*\d{1,2}:\d{2}/g, " ")
+                    .replace(/\d{1,2}:\d{2}/g, " ")
+                : "";
+            const headerRange = headerWithoutTime ? C.parsePeriodRange(headerWithoutTime) : null;
             rowPeriod += 1;
             const fallbackRange = headerRange || { startPeriod: rowPeriod * 2 - 1, endPeriod: rowPeriod * 2 };
 

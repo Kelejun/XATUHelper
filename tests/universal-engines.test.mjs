@@ -380,6 +380,40 @@ for (const file of jsFiles) {
     assert.equal(res.courses[0].endPeriod, 2);
     assert.equal(res.timeSlots.length, 1);
     assert.equal(res.timeSlots[0].start, "08:00");
+
+    const timeOnlyQzHtml = `
+    <html><body>
+      <select id="xnxq01id"><option value="2026-2027-1" selected>2026-2027-1</option></select>
+      <table id="kbtable">
+        <tr><th></th><th>星期一</th><th>星期二</th><th>星期三</th><th>星期四</th><th>星期五</th><th>星期六</th><th>星期日</th></tr>
+        <tr><th>08:20-<br>09:00</th><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><th>09:05-<br>09:45</th>
+          <td><div class="kbcontent">机电产品三维设计<br><font title="老师">叶俊敏</font><br><font title="周次(节次)">16(周)[02-03节]</font><br><font title="教室">工业自动化编程实训室（S2-407）</font></div></td>
+          <td></td><td></td>
+          <td><div class="kbcontent">机电产品三维设计<br><font title="老师">叶俊敏</font><br><font title="周次(节次)">2,4,6,8(周)[02-03节]</font><br><font title="教室">工程CAD实训室（5-205）</font></div></td>
+          <td></td><td></td><td></td>
+        </tr>
+        <tr><th>09:55-<br>10:35</th>
+          <td><div class="kbcontent">机电产品三维设计<br><font title="老师">叶俊敏</font><br><font title="周次(节次)">16(周)[02-03节]</font><br><font title="教室">工业自动化编程实训室（S2-407）</font></div></td>
+          <td></td><td></td><td></td><td></td><td></td><td></td>
+        </tr>
+        <tr><th>10:45-<br>11:25</th><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><th>11:30-<br>12:10</th><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><th>14:20-<br>15:00</th><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+      </table>
+    </body></html>`;
+    const timeOnlyRes = await runEngine("qiangzhi", createSandbox({ html: timeOnlyQzHtml }));
+    assert.equal(timeOnlyRes.status, "ok");
+    assert.equal(timeOnlyRes.timeSlots.length, 6);
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(timeOnlyRes.timeSlots.map((s) => s.period))),
+        [1, 2, 3, 4, 5, 6]
+    );
+    assert.equal(timeOnlyRes.timeSlots[2].start, "09:55");
+    assert.equal(timeOnlyRes.timeSlots[2].end, "10:35");
+    assert.equal(timeOnlyRes.courses.length, 2);
+    assert.equal(timeOnlyRes.courses[0].startPeriod, 2);
+    assert.equal(timeOnlyRes.courses[0].endPeriod, 3);
 }
 
 // 5. wisedu tests
