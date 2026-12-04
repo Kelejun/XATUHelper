@@ -601,13 +601,22 @@ struct TimetableView: View {
             }
         }
         .sheet(item: $pendingImport) { decoded in
+            let activeID = app.activeTimetableSemesterID
+            let hasMatching = app.semesters.contains(where: { $0.id == decoded.payload.semesterID })
+            let targetSemID = (!activeID.isEmpty && decoded.payload.semesterID != activeID && !hasMatching)
+                ? activeID
+                : decoded.payload.semesterID
             PeerImportConfirmSheet(
                 payload: decoded.payload,
-                existingPeer: app.existingPeer(id: decoded.payload.memberID, semesterID: decoded.payload.semesterID),
+                activeSemesterID: activeID,
+                activeSemesterName: app.semesterName,
+                hasMatchingLocalSemester: hasMatching,
+                localWeekOneMonday: PeerTimetable.formatWeekOneMonday(app.weekOneMonday),
+                existingPeer: app.existingPeer(id: decoded.payload.memberID, semesterID: targetSemID),
                 replacingPeer: decoded.replacingPeer,
-                suggestedColorIndex: app.suggestedPeerColorIndex(for: decoded.payload.semesterID),
-                onSaved: { peer, isDifferentSemester in
-                    if isDifferentSemester, app.semesters.contains(where: { $0.id == peer.semesterID }) {
+                suggestedColorIndex: app.suggestedPeerColorIndex(for: targetSemID),
+                onSaved: { peer, isDifferentLocalSemester in
+                    if isDifferentLocalSemester, app.semesters.contains(where: { $0.id == peer.semesterID }) {
                         crossSemesterSavedPeer = peer
                     }
                 }

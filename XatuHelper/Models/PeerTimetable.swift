@@ -34,6 +34,8 @@ struct PeerTimetable: Identifiable, Codable, Hashable {
     var schoolName: String? = nil
     /// 周次对齐偏移：查看本校第 W 周时读取对方的 W + offset 周（例如外校早开学 1 周则为 +1）
     var weekOffset: Int? = nil
+    /// 对方学期的第 1 周周一日期（yyyy-MM-dd），用于跨校自动对齐周次与后续提示
+    var weekOneMonday: String? = nil
 
     var isManualPeer: Bool { isManual == true }
     var effectiveWeekOffset: Int { weekOffset ?? 0 }
@@ -59,6 +61,52 @@ struct PeerTimetable: Identifiable, Codable, Hashable {
     static func weekOffsetLabel(_ offset: Int) -> String {
         if offset == 0 { return "与本校同步" }
         return offset > 0 ? "比本校早 \(offset) 周" : "比本校晚 \(-offset) 周"
+    }
+
+    private static let shanghaiTimeZone = TimeZone(identifier: "Asia/Shanghai") ?? .current
+
+    private static var shanghaiCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = shanghaiTimeZone
+        return calendar
+    }
+
+    private static let dayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? .current
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
+    static func normalizeWeekOneMonday(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        guard let parsed = dayFormatter.date(from: trimmed) else { return nil }
+        return formatWeekOneMonday(parsed)
+    }
+
+    static func formatWeekOneMonday(_ date: Date) -> String {
+        let calendar = shanghaiCalendar
+        let startOfDay = calendar.startOfDay(for: date)
+        let weekday = calendar.component(.weekday, from: startOfDay)
+        let daysFromMonday = (weekday + 5) % 7
+        let monday = calendar.date(byAdding: .day, value: -daysFromMonday, to: startOfDay) ?? startOfDay
+        return dayFormatter.string(from: monday)
+    }
+
+    static func alignedWeekOffset(localWeekOneMonday: String?, peerWeekOneMonday: String?) -> Int? {
+        guard let localKey = normalizeWeekOneMonday(localWeekOneMonday),
+              let peerKey = normalizeWeekOneMonday(peerWeekOneMonday),
+              let localDate = dayFormatter.date(from: localKey),
+              let peerDate = dayFormatter.date(from: peerKey) else {
+            return nil
+        }
+        let dayDiff = shanghaiCalendar.dateComponents([.day], from: peerDate, to: localDate).day ?? 0
+        let weeks = dayDiff / 7
+        return (-6...6).contains(weeks) ? weeks : nil
     }
 
     static func describeContent(mode: PeerShareMode, occurrences: [CourseOccurrence]) -> String {
@@ -117,10 +165,11 @@ struct PeerTimetable: Identifiable, Codable, Hashable {
         let cleanTeacher = teacher.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanRoom = room.trimmingCharacters(in: .whitespacesAndNewlines)
         let validWeeks = Array(Set(weeks.filter { (1...30).contains($0) })).sorted()
+        let maxPeriod = PeriodScheduleConfig.maxPeriodCount
         guard !cleanName.isEmpty,
               (1...7).contains(day),
-              (1...12).contains(startPeriod),
-              (startPeriod...12).contains(endPeriod),
+              (1...maxPeriod).contains(startPeriod),
+              (startPeriod...maxPeriod).contains(endPeriod),
               !validWeeks.isEmpty else { return }
 
         // 同名课程复用同一 courseKey，保证单人周课表内配色一致

@@ -1915,6 +1915,14 @@ final class AppState: ObservableObject {
         normalizeSelectedParticipants()
     }
 
+    var shareSchoolName: String? {
+        if isStandaloneMode {
+            let trimmed = (standaloneSchoolName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        return "西安工业大学"
+    }
+
     func existingPeer(id: String, semesterID: String) -> PeerTimetable? {
         if isDemoMode {
             return peerTimetables.first { $0.id == id && $0.semesterID == semesterID }
@@ -1971,14 +1979,12 @@ final class AppState: ObservableObject {
         guard var target = peerTimetables.first(where: { $0.id == id }) else { return }
         target.nickname = nickname
         target.colorIndex = colorIndex
-        if target.isManualPeer {
-            if let schoolName {
-                let trimmed = schoolName.trimmingCharacters(in: .whitespacesAndNewlines)
-                target.schoolName = trimmed.isEmpty ? nil : trimmed
-            }
-            if let weekOffset {
-                target.weekOffset = weekOffset == 0 ? nil : min(max(weekOffset, -6), 6)
-            }
+        if let schoolName {
+            let trimmed = schoolName.trimmingCharacters(in: .whitespacesAndNewlines)
+            target.schoolName = trimmed.isEmpty ? nil : trimmed
+        }
+        if let weekOffset {
+            target.weekOffset = weekOffset == 0 ? nil : min(max(weekOffset, -6), 6)
         }
         persistUpdatedPeer(target)
     }

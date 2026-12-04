@@ -42,7 +42,7 @@ struct ManualPeerCreateSheet: View {
 
                 Section {
                     Picker("周次对齐", selection: $weekOffset) {
-                        ForEach(-4...4, id: \.self) { offset in
+                        ForEach(-6...6, id: \.self) { offset in
                             Text(PeerTimetable.weekOffsetLabel(offset)).tag(offset)
                         }
                     }

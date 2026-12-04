@@ -276,6 +276,40 @@ do {
            "removing manual course leaves remaining blocks intact")
 }
 
+// 7. 跨校二维码携带 weekOneMonday / schoolName、16 节支持、旧版兼容与周次自动对齐
+do {
+    let extCourses = makeCourse(id: "p15", key: "kp15", name: "晚间实验", teacher: "陈老师", room: "实验楼402", day: 4, periods: [13, 14, 15, 16], weeks: [1, 2, 3])
+    let encodedWithMeta = try TimetableShareCodec.encode(
+        memberID: "ext12345",
+        nickname: "松田同学",
+        semesterID: "2026-2027-1",
+        semesterName: "2026-2027-1",
+        occurrences: extCourses,
+        options: .full,
+        weekOneMonday: "2026-09-02",
+        schoolName: "  广州松田职业学院  "
+    )
+    let decodedWithMeta = try TimetableShareCodec.decode(encodedWithMeta.text)
+    expect(decodedWithMeta.weekOneMonday == "2026-08-31", "mid-week weekOneMonday normalizes to Monday 2026-08-31")
+    expect(decodedWithMeta.schoolName == "广州松田职业学院", "schoolName round-trips trimmed")
+    let decodedBlocks = decodedWithMeta.occurrences.courseBlocks()
+    expect(decodedBlocks.count == 1 && decodedBlocks[0].startPeriod == 13 && decodedBlocks[0].endPeriod == 16,
+           "periods 13-16 round-trip in QR codec")
+
+    let legacyJson = #"{"v":1,"id":"legacy01","n":"旧版同学","sid":"2026-2027-1","sn":"2026秋","m":1,"b":[[1,1,2,3]]}"#
+    let legacyCode = TimetableShareCodec.prefix + Base45.encode(TimetableShareCodec.rawDeflate(Data(legacyJson.utf8))!)
+    let decodedLegacy = try TimetableShareCodec.decode(legacyCode)
+    expect(decodedLegacy.weekOneMonday == nil && decodedLegacy.schoolName == nil, "legacy v1 payload decodes with nil weekOneMonday and schoolName")
+
+    expect(PeerTimetable.alignedWeekOffset(localWeekOneMonday: "2026-09-07", peerWeekOneMonday: "2026-09-07") == 0, "same monday -> offset 0")
+    expect(PeerTimetable.alignedWeekOffset(localWeekOneMonday: "2026-09-07", peerWeekOneMonday: "2026-08-31") == 1, "peer started 1w earlier -> +1")
+    expect(PeerTimetable.alignedWeekOffset(localWeekOneMonday: "2026-09-07", peerWeekOneMonday: "2026-09-21") == -2, "peer started 2w later -> -2")
+    expect(PeerTimetable.alignedWeekOffset(localWeekOneMonday: "2026-09-07", peerWeekOneMonday: "2026-07-27") == 6, "+6 weeks boundary preserved")
+    expect(PeerTimetable.alignedWeekOffset(localWeekOneMonday: "2026-09-07", peerWeekOneMonday: "2026-10-19") == -6, "-6 weeks boundary preserved")
+    expect(PeerTimetable.alignedWeekOffset(localWeekOneMonday: "2026-09-07", peerWeekOneMonday: "2026-07-20") == nil, ">6 weeks gap returns nil")
+    expect(PeerTimetable.alignedWeekOffset(localWeekOneMonday: "2026-09-07", peerWeekOneMonday: "invalid") == nil, "invalid date returns nil")
+}
+
         print("PASS: PeerTimetableTests")
     }
 }

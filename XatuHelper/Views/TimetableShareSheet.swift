@@ -37,7 +37,9 @@ struct TimetableShareSheet: View {
                 semesterName: app.semesterName,
                 occurrences: shareableOccurrences,
                 options: contentOptions,
-                excludeHiddenCourses: true
+                excludeHiddenCourses: true,
+                weekOneMonday: PeerTimetable.formatWeekOneMonday(app.weekOneMonday),
+                schoolName: app.shareSchoolName
             )
         }
     }

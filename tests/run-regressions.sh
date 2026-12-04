@@ -60,6 +60,7 @@ swiftc -module-cache-path "$build_dir/modules" \
 "$build_dir/timetable-edit"
 swiftc -module-cache-path "$build_dir/modules" \
   XatuHelper/Models/Course.swift \
+  XatuHelper/Models/PeriodSchedule.swift \
   XatuHelper/Models/PeerTimetable.swift \
   XatuHelper/Services/TimetableShareCodec.swift \
   tests/PeerTimetableTests.swift \

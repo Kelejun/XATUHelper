@@ -22,6 +22,8 @@ enum TimetableShareCodec {
         var semesterName: String
         var mode: PeerShareMode
         var occurrences: [CourseOccurrence]
+        var weekOneMonday: String? = nil
+        var schoolName: String? = nil
     }
 
     struct EncodedResult: Equatable {
@@ -75,6 +77,10 @@ enum TimetableShareCodec {
         /// 完整模式：[[courseIdx, day, start, end, weeksMask]]
         /// 仅忙闲模式：[[day, start, end, weeksMask]]
         var b: [[Int]]
+        /// 第 1 周周一日期（yyyy-MM-dd，可选，v1 向下兼容）
+        var w: String? = nil
+        /// 学校名称（可选，v1 向下兼容）
+        var sc: String? = nil
     }
 
     private struct CourseMetaKey: Hashable {
@@ -119,13 +125,16 @@ enum TimetableShareCodec {
         semesterName: String,
         occurrences: [CourseOccurrence],
         options: ShareContentOptions = .full,
-        excludeHiddenCourses: Bool = true
+        excludeHiddenCourses: Bool = true,
+        weekOneMonday: String? = nil,
+        schoolName: String? = nil
     ) throws -> EncodedResult {
+        let maxPeriod = PeriodScheduleConfig.maxPeriodCount
         let filtered = occurrences.filter { item in
             if excludeHiddenCourses && (item.isRemote || item.isPlaceholder) {
                 return false
             }
-            return (1...7).contains(item.day) && (1...12).contains(item.period)
+            return (1...7).contains(item.day) && (1...maxPeriod).contains(item.period)
         }
         guard !filtered.isEmpty else { throw ShareError.emptySchedule }
 
@@ -134,24 +143,26 @@ enum TimetableShareCodec {
         let cleanMemberID = sanitizeMemberID(memberID)
         let cleanSemesterID = sanitizeText(semesterID, maxLength: 32)
         let cleanSemesterName = sanitizeText(semesterName, maxLength: 40)
+        let normalizedWeekOneMonday = PeerTimetable.normalizeWeekOneMonday(weekOneMonday)
+        let cleanSchoolName = schoolName.map { sanitizeText($0, maxLength: 24) }.flatMap { $0.isEmpty ? nil : $0 }
 
         let envelope: WireEnvelope
         if options.isBusyOnly {
             var wireBlocks: [[Int]] = []
             for day in 1...7 {
-                var periodMasks = [UInt32](repeating: 0, count: 13)
+                var periodMasks = [UInt32](repeating: 0, count: maxPeriod + 1)
                 for item in filtered where item.day == day {
                     periodMasks[item.period] |= weeksBitmask(from: item.weeks)
                 }
                 var period = 1
-                while period <= 12 {
+                while period <= maxPeriod {
                     let mask = periodMasks[period]
                     guard mask != 0 else {
                         period += 1
                         continue
                     }
                     var end = period
-                    while end + 1 <= 12 && periodMasks[end + 1] == mask {
+                    while end + 1 <= maxPeriod && periodMasks[end + 1] == mask {
                         end += 1
                     }
                     wireBlocks.append([day, period, end, Int(mask)])
@@ -167,7 +178,9 @@ enum TimetableShareCodec {
                 sn: cleanSemesterName,
                 m: PeerShareMode.busyOnly.rawValue,
                 c: nil,
-                b: wireBlocks
+                b: wireBlocks,
+                w: normalizedWeekOneMonday,
+                sc: cleanSchoolName
             )
         } else {
             let blocks = filtered.courseBlocks()
@@ -203,7 +216,9 @@ enum TimetableShareCodec {
                 sn: cleanSemesterName,
                 m: PeerShareMode.full.rawValue,
                 c: dict,
-                b: wireBlocks
+                b: wireBlocks,
+                w: normalizedWeekOneMonday,
+                sc: cleanSchoolName
             )
         }
 
@@ -231,7 +246,9 @@ enum TimetableShareCodec {
         occurrences: [CourseOccurrence],
         mode: PeerShareMode,
         includeTeachers: Bool = true,
-        excludeHiddenCourses: Bool = true
+        excludeHiddenCourses: Bool = true,
+        weekOneMonday: String? = nil,
+        schoolName: String? = nil
     ) throws -> EncodedResult {
         let options: ShareContentOptions = mode == .busyOnly
             ? .busyOnly
@@ -243,7 +260,9 @@ enum TimetableShareCodec {
             semesterName: semesterName,
             occurrences: occurrences,
             options: options,
-            excludeHiddenCourses: excludeHiddenCourses
+            excludeHiddenCourses: excludeHiddenCourses,
+            weekOneMonday: weekOneMonday,
+            schoolName: schoolName
         )
     }
 
@@ -278,6 +297,7 @@ enum TimetableShareCodec {
         let cleanSemesterName = sanitizeText(envelope.sn, maxLength: 40)
         guard !cleanSemesterID.isEmpty else { throw ShareError.corruptedPayload }
 
+        let maxPeriod = PeriodScheduleConfig.maxPeriodCount
         var occurrences: [CourseOccurrence] = []
         switch mode {
         case .full:
@@ -293,8 +313,8 @@ enum TimetableShareCodec {
                 let rawMask = row[4]
                 guard courseIdx >= 0, courseIdx < dict.count,
                       (1...7).contains(day),
-                      (1...12).contains(start),
-                      (start...12).contains(end),
+                      (1...maxPeriod).contains(start),
+                      (start...maxPeriod).contains(end),
                       rawMask > 0
                 else { throw ShareError.corruptedPayload }
 
@@ -331,8 +351,8 @@ enum TimetableShareCodec {
                 let end = row[2]
                 let rawMask = row[3]
                 guard (1...7).contains(day),
-                      (1...12).contains(start),
-                      (start...12).contains(end),
+                      (1...maxPeriod).contains(start),
+                      (start...maxPeriod).contains(end),
                       rawMask > 0
                 else { throw ShareError.corruptedPayload }
 
@@ -357,6 +377,8 @@ enum TimetableShareCodec {
         }
 
         guard !occurrences.isEmpty else { throw ShareError.emptySchedule }
+        let decodedWeekOneMonday = PeerTimetable.normalizeWeekOneMonday(envelope.w)
+        let decodedSchoolName = envelope.sc.map { sanitizeText($0, maxLength: 24) }.flatMap { $0.isEmpty ? nil : $0 }
         return Payload(
             version: envelope.v,
             memberID: cleanMemberID,
@@ -364,7 +386,9 @@ enum TimetableShareCodec {
             semesterID: cleanSemesterID,
             semesterName: cleanSemesterName.isEmpty ? cleanSemesterID : cleanSemesterName,
             mode: mode,
-            occurrences: occurrences
+            occurrences: occurrences,
+            weekOneMonday: decodedWeekOneMonday,
+            schoolName: decodedSchoolName
         )
     }
 

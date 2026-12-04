@@ -253,7 +253,17 @@ struct PeerSelectorSheet: View {
             }
             return parts.joined(separator: " · ")
         }
-        return "\(peer.contentSummaryLabel) · \(Self.dateFormatter.string(from: peer.importedAt))导入"
+        var parts: [String] = []
+        let peerSchool = peer.trimmedSchoolName
+        if !peerSchool.isEmpty && peerSchool != app.shareSchoolName {
+            parts.append(peerSchool)
+        }
+        parts.append(peer.contentSummaryLabel)
+        if peer.effectiveWeekOffset != 0 {
+            parts.append(PeerTimetable.weekOffsetLabel(peer.effectiveWeekOffset))
+        }
+        parts.append("\(Self.dateFormatter.string(from: peer.importedAt))导入")
+        return parts.joined(separator: " · ")
     }
 
     private static let dateFormatter: DateFormatter = {
@@ -269,36 +279,74 @@ struct PeerImportConfirmSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let payload: TimetableShareCodec.Payload
+    let activeSemesterID: String
+    let activeSemesterName: String
+    let hasMatchingLocalSemester: Bool
+    let localWeekOneMonday: String?
     let replacingPeer: PeerTimetable?
     let onSaved: (PeerTimetable, Bool) -> Void
 
     @State private var nickname: String
+    @State private var schoolName: String
     @State private var colorIndex: Int
+    @State private var weekOffset: Int
+
+    private let autoAlignedOffset: Int?
 
     init(
         payload: TimetableShareCodec.Payload,
+        activeSemesterID: String,
+        activeSemesterName: String,
+        hasMatchingLocalSemester: Bool,
+        localWeekOneMonday: String?,
         existingPeer: PeerTimetable?,
         replacingPeer: PeerTimetable? = nil,
         suggestedColorIndex: Int,
         onSaved: @escaping (PeerTimetable, Bool) -> Void
     ) {
         self.payload = payload
+        self.activeSemesterID = activeSemesterID
+        self.activeSemesterName = activeSemesterName
+        self.hasMatchingLocalSemester = hasMatchingLocalSemester
+        self.localWeekOneMonday = localWeekOneMonday
         self.replacingPeer = replacingPeer
         self.onSaved = onSaved
+
         let preferred = replacingPeer ?? existingPeer
+        let autoOffset = PeerTimetable.alignedWeekOffset(
+            localWeekOneMonday: localWeekOneMonday,
+            peerWeekOneMonday: payload.weekOneMonday
+        )
+        self.autoAlignedOffset = autoOffset
+        let initialOffset = min(max(autoOffset ?? preferred?.effectiveWeekOffset ?? 0, -6), 6)
+        let initialSchool = payload.schoolName ?? preferred?.trimmedSchoolName ?? ""
         _nickname = State(initialValue: preferred?.nickname ?? payload.nickname)
+        _schoolName = State(initialValue: initialSchool)
         _colorIndex = State(initialValue: preferred?.colorIndex ?? suggestedColorIndex)
+        _weekOffset = State(initialValue: initialOffset)
+    }
+
+    private var isExternalSemester: Bool {
+        !activeSemesterID.isEmpty && payload.semesterID != activeSemesterID && !hasMatchingLocalSemester
+    }
+
+    private var targetSemesterID: String {
+        isExternalSemester ? activeSemesterID : payload.semesterID
+    }
+
+    private var targetSemesterName: String {
+        isExternalSemester ? activeSemesterName : payload.semesterName
     }
 
     private var targetExistingPeer: PeerTimetable? {
-        if let replacingPeer, replacingPeer.semesterID == payload.semesterID {
+        if let replacingPeer, replacingPeer.semesterID == targetSemesterID {
             return replacingPeer
         }
-        return app.existingPeer(id: payload.memberID, semesterID: payload.semesterID)
+        return app.existingPeer(id: payload.memberID, semesterID: targetSemesterID)
     }
 
-    private var isDifferentSemester: Bool {
-        !app.activeTimetableSemesterID.isEmpty && payload.semesterID != app.activeTimetableSemesterID
+    private var isDifferentLocalSemester: Bool {
+        !activeSemesterID.isEmpty && targetSemesterID != activeSemesterID
     }
 
     private var blockCount: Int {
@@ -310,13 +358,19 @@ struct PeerImportConfirmSheet: View {
             Form {
                 if let existing = targetExistingPeer {
                     Section {
-                        Label("将更新「\(existing.nickname)」本学期的课表。", systemImage: "arrow.triangle.2.circlepath")
+                        Label("将更新「\(existing.nickname)」当前学期的课表。", systemImage: "arrow.triangle.2.circlepath")
                             .font(.subheadline)
                             .foregroundStyle(.blue)
                     }
                 }
 
-                if isDifferentSemester {
+                if isExternalSemester {
+                    Section {
+                        Label("已归入当前学期「\(activeSemesterName)」，可直接同屏对比或查空课。", systemImage: "calendar.badge.plus")
+                            .font(.subheadline)
+                            .foregroundStyle(.blue)
+                    }
+                } else if isDifferentLocalSemester {
                     Section {
                         Label("该课表属于「\(payload.semesterName)」，保存后将按学期归档到对应学期。", systemImage: "calendar.badge.exclamationmark")
                             .font(.subheadline)
@@ -325,7 +379,14 @@ struct PeerImportConfirmSheet: View {
                 }
 
                 Section("课表信息") {
+                    let trimmedSchool = schoolName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmedSchool.isEmpty {
+                        LabeledContent("学校", value: trimmedSchool)
+                    }
                     LabeledContent("学期", value: payload.semesterName)
+                    if let monday = payload.weekOneMonday {
+                        LabeledContent("第 1 周周一", value: monday)
+                    }
                     LabeledContent("内容", value: PeerTimetable.describeContent(mode: payload.mode, occurrences: payload.occurrences))
                     LabeledContent("课时块", value: "\(blockCount) 项")
                 }
@@ -338,7 +399,38 @@ struct PeerImportConfirmSheet: View {
                             }
                         }
 
+                    if isExternalSemester || !schoolName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        TextField("学校名称（选填）", text: $schoolName)
+                            .onChange(of: schoolName) { _, newValue in
+                                if newValue.count > 24 {
+                                    schoolName = String(newValue.prefix(24))
+                                }
+                            }
+                    }
+
                     PeerColorPickerRow(colorIndex: $colorIndex)
+                }
+
+                if isExternalSemester || payload.weekOneMonday != nil || weekOffset != 0 {
+                    Section {
+                        Picker("周次对齐", selection: $weekOffset) {
+                            ForEach(-6...6, id: \.self) { offset in
+                                Text(PeerTimetable.weekOffsetLabel(offset)).tag(offset)
+                            }
+                        }
+                    } header: {
+                        Text("开学周次")
+                    } footer: {
+                        if let peerMonday = payload.weekOneMonday {
+                            if let localMonday = localWeekOneMonday, autoAlignedOffset != nil {
+                                Text("已根据双方第 1 周周一（本机 \(localMonday) / 对方 \(peerMonday)）自动对齐，如有差异可手动微调。")
+                            } else {
+                                Text("对方第 1 周周一为 \(peerMonday)，与本机差距较大或无法自动计算，请按实际开学差手动调整。")
+                            }
+                        } else {
+                            Text("该二维码未包含第 1 周周一日期（旧版生成），若双方开学时间不同可在此手动调整。")
+                        }
+                    }
                 }
             }
             .navigationTitle(targetExistingPeer == nil ? "导入好友课表" : "更新好友课表")
@@ -350,18 +442,24 @@ struct PeerImportConfirmSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(targetExistingPeer == nil ? "保存" : "更新") {
                         let cleanName = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let cleanSchool = schoolName.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let clampedOffset = min(max(weekOffset, -6), 6)
                         let peer = PeerTimetable(
                             id: payload.memberID,
                             nickname: cleanName.isEmpty ? payload.nickname : cleanName,
-                            semesterID: payload.semesterID,
-                            semesterName: payload.semesterName,
+                            semesterID: targetSemesterID,
+                            semesterName: targetSemesterName,
                             mode: payload.mode,
                             colorIndex: colorIndex,
                             importedAt: Date(),
-                            occurrences: payload.occurrences
+                            occurrences: payload.occurrences,
+                            isManual: targetExistingPeer?.isManual,
+                            schoolName: cleanSchool.isEmpty ? nil : cleanSchool,
+                            weekOffset: clampedOffset == 0 ? nil : clampedOffset,
+                            weekOneMonday: payload.weekOneMonday
                         )
                         app.savePeerTimetable(peer, replacingPeerID: targetExistingPeer?.id)
-                        onSaved(peer, isDifferentSemester)
+                        onSaved(peer, isDifferentLocalSemester)
                         dismiss()
                     }
                 }
@@ -370,7 +468,7 @@ struct PeerImportConfirmSheet: View {
     }
 }
 
-/// 编辑已有好友的本地备注名、颜色（手动外校课表同时支持修改学校与周次对齐）
+/// 编辑已有好友的本地备注名、颜色、学校与周次对齐
 struct PeerEditSheet: View {
     @EnvironmentObject private var app: AppState
     @Environment(\.dismiss) private var dismiss
@@ -386,7 +484,7 @@ struct PeerEditSheet: View {
         _nickname = State(initialValue: peer.nickname)
         _schoolName = State(initialValue: peer.trimmedSchoolName)
         _colorIndex = State(initialValue: peer.colorIndex)
-        _weekOffset = State(initialValue: peer.effectiveWeekOffset)
+        _weekOffset = State(initialValue: min(max(peer.effectiveWeekOffset, -6), 6))
     }
 
     var body: some View {
@@ -400,29 +498,29 @@ struct PeerEditSheet: View {
                             }
                         }
 
-                    if peer.isManualPeer {
-                        TextField("学校名称（选填）", text: $schoolName)
-                            .onChange(of: schoolName) { _, newValue in
-                                if newValue.count > 24 {
-                                    schoolName = String(newValue.prefix(24))
-                                }
+                    TextField("学校名称（选填）", text: $schoolName)
+                        .onChange(of: schoolName) { _, newValue in
+                            if newValue.count > 24 {
+                                schoolName = String(newValue.prefix(24))
                             }
-                    }
+                        }
 
                     PeerColorPickerRow(colorIndex: $colorIndex)
                 }
 
-                if peer.isManualPeer {
-                    Section {
-                        Picker("周次对齐", selection: $weekOffset) {
-                            ForEach(-4...4, id: \.self) { offset in
-                                Text(PeerTimetable.weekOffsetLabel(offset)).tag(offset)
-                            }
+                Section {
+                    Picker("周次对齐", selection: $weekOffset) {
+                        ForEach(-6...6, id: \.self) { offset in
+                            Text(PeerTimetable.weekOffsetLabel(offset)).tag(offset)
                         }
-                    } header: {
-                        Text("开学周次")
-                    } footer: {
-                        Text("查看本校教学周时，将自动按此偏移展示对方的对应周次课程。")
+                    }
+                } header: {
+                    Text("开学周次")
+                } footer: {
+                    if let monday = peer.weekOneMonday {
+                        Text("对方第 1 周周一：\(monday)。查看本机教学周时，将自动按此偏移展示对方的对应周次课程。")
+                    } else {
+                        Text("查看本机教学周时，将自动按此偏移展示对方的对应周次课程。")
                     }
                 }
             }
@@ -439,8 +537,8 @@ struct PeerEditSheet: View {
                             id: peer.id,
                             nickname: clean.isEmpty ? peer.nickname : clean,
                             colorIndex: colorIndex,
-                            schoolName: peer.isManualPeer ? schoolName : nil,
-                            weekOffset: peer.isManualPeer ? weekOffset : nil
+                            schoolName: schoolName,
+                            weekOffset: weekOffset
                         )
                         dismiss()
                     }
