@@ -1,0 +1,141 @@
+import Foundation
+
+enum UniversalImportCatalogError: Error, LocalizedError {
+    case missingResource(String)
+    case invalidScriptEncoding
+
+    var errorDescription: String? {
+        switch self {
+        case .missingResource(let name):
+            return "未找到内置资源：\(name)"
+        case .invalidScriptEncoding:
+            return "无法编码通用解析脚本参数"
+        }
+    }
+}
+
+enum UniversalImportCatalog {
+    static func decompressRawDeflate(_ data: Data) throws -> Data {
+        try (data as NSData).decompressed(using: .zlib) as Data
+    }
+
+    static func loadIndex(from url: URL) throws -> SchoolIndexDocument {
+        let compressed = try Data(contentsOf: url)
+        let raw = try decompressRawDeflate(compressed)
+        return try JSONDecoder().decode(SchoolIndexDocument.self, from: raw)
+    }
+
+    static func loadBundledIndex(in bundle: Bundle = .main) throws -> SchoolIndexDocument {
+        guard let url = bundle.url(forResource: "school-index.json", withExtension: "zlib") else {
+            throw UniversalImportCatalogError.missingResource("school-index.json.zlib")
+        }
+        return try loadIndex(from: url)
+    }
+
+    static func loadEngines(from url: URL) throws -> UniversalEngineBundle {
+        let compressed = try Data(contentsOf: url)
+        let raw = try decompressRawDeflate(compressed)
+        return try JSONDecoder().decode(UniversalEngineBundle.self, from: raw)
+    }
+
+    static func loadBundledEngines(in bundle: Bundle = .main) throws -> UniversalEngineBundle {
+        guard let url = bundle.url(forResource: "universal-engines.json", withExtension: "zlib") else {
+            throw UniversalImportCatalogError.missingResource("universal-engines.json.zlib")
+        }
+        return try loadEngines(from: url)
+    }
+
+    static func loadUpstreamLicense(from url: URL) throws -> String {
+        try String(contentsOf: url, encoding: .utf8)
+    }
+
+    static func loadBundledUpstreamLicense(in bundle: Bundle = .main) throws -> String {
+        guard let url = bundle.url(forResource: "shiguang-warehouse-LICENSE", withExtension: "txt") else {
+            throw UniversalImportCatalogError.missingResource("shiguang-warehouse-LICENSE.txt")
+        }
+        return try loadUpstreamLicense(from: url)
+    }
+
+    static func searchSchools(_ schools: [SchoolEntry], query: String) -> [SchoolEntry] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !needle.isEmpty else { return schools }
+        let compactNeedle = needle.replacingOccurrences(of: " ", with: "")
+        return schools.filter { school in
+            school.name.lowercased().contains(needle) ||
+            school.pinyin.lowercased().contains(compactNeedle) ||
+            school.initials.lowercased().contains(compactNeedle) ||
+            school.id.lowercased().contains(compactNeedle) ||
+            school.initial.lowercased() == compactNeedle
+        }
+    }
+
+    static func aggregatedContributors(from document: SchoolIndexDocument) -> [ContributorAttribution] {
+        struct Bucket {
+            var schools: Set<String> = []
+            var adapterCount: Int = 0
+        }
+
+        let separators = CharacterSet(charactersIn: "、,，;；")
+        var buckets: [String: Bucket] = [:]
+
+        func record(maintainer raw: String, schoolName: String) {
+            let parts = raw
+                .components(separatedBy: separators)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            for person in parts {
+                var bucket = buckets[person] ?? Bucket()
+                bucket.schools.insert(schoolName)
+                bucket.adapterCount += 1
+                buckets[person] = bucket
+            }
+        }
+
+        for tpl in document.genericTemplates {
+            record(maintainer: tpl.maintainer, schoolName: tpl.name)
+        }
+        for school in document.schools {
+            for adapter in school.adapters {
+                record(maintainer: adapter.maintainer, schoolName: school.name)
+            }
+        }
+
+        return buckets.map { name, bucket in
+            ContributorAttribution(
+                name: name,
+                schools: bucket.schools.sorted(),
+                adapterCount: bucket.adapterCount
+            )
+        }
+        .sorted { lhs, rhs in
+            if lhs.adapterCount != rhs.adapterCount {
+                return lhs.adapterCount > rhs.adapterCount
+            }
+            return lhs.name.localizedCompare(rhs.name) == .orderedAscending
+        }
+    }
+
+    static func buildExtractionScript(
+        bundle: UniversalEngineBundle,
+        engine: TimetableEngineID,
+        termId: String? = nil
+    ) -> String? {
+        guard let target = bundle.engines.first(where: { $0.id == engine }) else {
+            return nil
+        }
+        let optionsPayload: [String: String] = termId.map { ["termId": $0] } ?? [:]
+        guard let optionsData = try? JSONSerialization.data(withJSONObject: optionsPayload, options: []),
+              let optionsJSON = String(data: optionsData, encoding: .utf8) else {
+            return nil
+        }
+
+        return """
+        return await (async function() {
+            \(bundle.common)
+            \(target.script)
+            const result = await window.__XATUNE_EXTRACT__(\(optionsJSON));
+            return JSON.stringify(result);
+        })();
+        """
+    }
+}
