@@ -31,6 +31,29 @@ GENERIC_FOLDERS = {
 
 SKIP_FOLDERS = {"GLOBAL_TOOLS"}
 
+CUSTOM_SCHOOLS = [
+    {
+        "id": "ZCST",
+        "name": "珠海科技学院",
+        "initial": "Z",
+        "pinyin": "zhuhaikejixueyuan",
+        "initials": "zhkjxy",
+        "adapters": [
+            {
+                "adapterId": "ZCST_01",
+                "name": "珠海科技学院正方教务",
+                "category": "bachelor",
+                "url": "https://jw.zcst.edu.cn/xtgl/login_slogin.html",
+                "engine": "zf_new",
+                "hasDedicatedScript": False,
+                "maintainer": "linpigeon",
+                "sourcePath": "",
+                "description": "适配珠海科技学院新版正方教务系统（根路径部署，无 /jwglxt 前缀）。登录后进入「学生个人课表」或直接在课表查询页点击导入，支持 JSON 接口、列表视图与网格视图。",
+            }
+        ],
+    }
+]
+
 
 def clean_yaml_value(raw: str) -> str:
     val = raw.strip()
@@ -323,6 +346,11 @@ def main() -> int:
                 "initials": py_initials,
                 "adapters": matched_adapters,
             })
+
+    existing_ids = {s["id"] for s in schools_out}
+    for custom_school in CUSTOM_SCHOOLS:
+        if custom_school["id"] not in existing_ids:
+            schools_out.append(custom_school)
 
     schools_out.sort(key=lambda item: (item["initial"], item["pinyin"], item["name"]))
     total_included_adapters = sum(len(s["adapters"]) for s in schools_out)

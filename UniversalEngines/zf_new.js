@@ -11,6 +11,17 @@
             const m = ref.match(/^(.*?\/jwglxt)/);
             if (m) return m[1];
         }
+        // 支持无 /jwglxt 前缀、直接挂载在站点根路径的正方教务部署（如珠海科技学院 /xtgl/login_slogin.html）
+        const rootModuleMatch = path.match(/^(.*?)\/(?:kbcx|xtgl|cjcx|kwgl|xsxxxggl|jxzxjhgl)\//i);
+        if (rootModuleMatch) return rootModuleMatch[1];
+        for (const doc of docs) {
+            const el = doc.querySelector && doc.querySelector(
+                'form[action*="/kbcx/"], form[action*="/xtgl/"], script[src*="/kbcx/"], script[src*="/xtgl/"]'
+            );
+            const ref = el ? (el.getAttribute("action") || el.getAttribute("src") || "") : "";
+            const m = ref.match(/^(.*?)\/(?:kbcx|xtgl)\//i);
+            if (m) return m[1];
+        }
         return "/jwglxt";
     }
 
@@ -51,6 +62,51 @@
         return { xnmOptions, xqmOptions, terms };
     }
 
+    function cleanRoomLabel(raw, C) {
+        let s = C.cleanText(raw);
+        if (!s) return "";
+        // 兼容「校区:珠海 上课地点：明德楼阶梯B107」这类同一节点内拼接校区与地点的写法
+        const locIdx = s.search(/上课地点\s*[:：]/);
+        if (locIdx >= 0) {
+            s = s.slice(locIdx).replace(/^上课地点\s*[:：]\s*/, "");
+        } else {
+            s = s.replace(/^校区\s*[:：]\s*\S+\s*/i, "").replace(/^(?:上课地点|地点|教室)\s*[:：]\s*/i, "");
+        }
+        return C.cleanText(s);
+    }
+
+    function looksLikeLocation(text) {
+        return /(?:楼|教|室|馆|场|厅|机房|实验室|中心|校区|阶梯)/.test(text || "");
+    }
+
+    function looksLikeStrictWeeks(text) {
+        if (!text || !/周/.test(text)) return false;
+        let body = String(text).trim();
+        for (let i = 0; i < 8; i++) {
+            const open = body.search(/[（(]/);
+            if (open < 0) break;
+            const closeRel = body.slice(open).search(/[）)]/);
+            if (closeRel < 0) break;
+            const close = open + closeRel;
+            const inner = body.slice(open + 1, close);
+            let repl = "";
+            if (inner.includes("节") || inner.includes("单") || inner.includes("双")) repl = "";
+            else repl = inner.includes("周") ? inner : `${inner}周`;
+            body = (body.slice(0, open) + repl + body.slice(close + 1)).trim();
+        }
+        const stripped = body.replace(/[周单双\s]/g, "");
+        if (!stripped) return false;
+        const parts = stripped.split(/[,，;；、]+/).filter(Boolean);
+        if (parts.length === 0) return false;
+        return parts.every((p) => {
+            const m = p.match(/^(\d{1,2})(?:-(\d{1,2}))?$/);
+            if (!m) return false;
+            const a = Number(m[1]);
+            const b = m[2] ? Number(m[2]) : a;
+            return a >= 1 && b >= a && b <= 30;
+        });
+    }
+
     function parseGridTable(doc, C) {
         const courses = [];
         const cells = doc.querySelectorAll ? doc.querySelectorAll("#kbgrid_table_0 td") : [];
@@ -74,30 +130,67 @@
                 let room = "";
                 let teacher = "";
 
-                for (const p of ps) {
-                    const txt = C.cleanText(p.textContent);
-                    const fonts = p.querySelectorAll ? Array.from(p.querySelectorAll("font")) : [];
-                    const joinedFonts = fonts.map((f) => C.cleanText(f.textContent)).filter(Boolean);
-                    if (/\(\d+-\d+节\)|周/.test(txt) && !infoText) {
-                        infoText = fonts.length >= 2 ? C.cleanText(fonts[1].textContent) : txt;
-                    } else if (/教师|老师/.test(txt) || (p === ps[2] && !teacher)) {
+                // 兼容单 <p> 多 <font>（如珠海科技学院富单元格）与多 <p> 两种 DOM 结构
+                const segments = [];
+                if (ps.length === 1) {
+                    const pFonts = ps[0].querySelectorAll ? Array.from(ps[0].querySelectorAll("font")) : [];
+                    if (pFonts.length > 1) {
+                        for (const f of pFonts) {
+                            const t = C.cleanText(f.textContent);
+                            if (t) segments.push({ text: t, fonts: [t] });
+                        }
+                    } else {
+                        const t = C.cleanText(ps[0].textContent);
+                        if (t) segments.push({ text: t, fonts: [t] });
+                    }
+                } else {
+                    for (const p of ps) {
+                        const txt = C.cleanText(p.textContent);
+                        const fonts = p.querySelectorAll ? Array.from(p.querySelectorAll("font")) : [];
+                        const joinedFonts = fonts.map((f) => C.cleanText(f.textContent)).filter(Boolean);
+                        if (txt) segments.push({ text: txt, fonts: joinedFonts });
+                    }
+                }
+
+                for (let idx = 0; idx < segments.length; idx++) {
+                    const seg = segments[idx];
+                    const txt = seg.text;
+                    const joinedFonts = seg.fonts;
+                    const weekCandidate = joinedFonts.find((f) => /\(\d+-\d+节\)|周/.test(f) && looksLikeStrictWeeks(f.replace(/^周数\s*[:：]?/, "")));
+                    if (!infoText && (weekCandidate || (/\(\d+-\d+节\)/.test(txt) && /周/.test(txt)) || looksLikeStrictWeeks(txt.replace(/^周数\s*[:：]?/, "")))) {
+                        infoText = weekCandidate || (joinedFonts.length >= 2 && /\(\d+-\d+节\)|周/.test(joinedFonts[1]) ? joinedFonts[1] : txt);
+                        continue;
+                    }
+                    if (!room && (/上课地点|地点|教室/.test(txt) || looksLikeLocation(txt))) {
+                        const rawRoom = joinedFonts.length ? joinedFonts.join(" ") : txt;
+                        room = cleanRoomLabel(rawRoom, C);
+                        continue;
+                    }
+                    if (!teacher && (/教师|老师/.test(txt) || (idx >= 2 && room && !/教学班|考核|学时|学分|备注|\d{4}-\d{4}/.test(txt)))) {
                         const rawTeacher = joinedFonts.length ? joinedFonts.join(" ") : txt;
                         teacher = C.cleanTeacher(rawTeacher.replace(/^教师\s*[:：]?/i, ""));
-                    } else if (/地点|教室/.test(txt) || (p === ps[1] && !room)) {
+                        continue;
+                    }
+                    if (!room && idx === 1) {
                         const rawRoom = joinedFonts.length ? joinedFonts.join(" ") : txt;
-                        room = C.cleanText(rawRoom.replace(/^上课地点\s*[:：]?/i, ""));
+                        room = cleanRoomLabel(rawRoom, C);
+                    } else if (!teacher && idx === 2) {
+                        const rawTeacher = joinedFonts.length ? joinedFonts.join(" ") : txt;
+                        teacher = C.cleanTeacher(rawTeacher.replace(/^教师\s*[:：]?/i, ""));
                     }
                 }
 
                 const periodMatch = infoText.match(/\((\d+-\d+节)\)/) || infoText.match(/(\d+-\d+)节/);
                 const range = periodMatch ? C.parsePeriodRange(periodMatch[1]) : null;
-                const weeksPart = infoText.includes("节)") ? infoText.split("节)")[1] : infoText;
-                const weeks = C.parseWeeks(weeksPart);
+                const weeksPart = infoText.includes("节)")
+                    ? infoText.split("节)")[1]
+                    : infoText.replace(/^周数\s*[:：]?/, "");
+                const weeks = looksLikeStrictWeeks(weeksPart) ? C.parseWeeks(weeksPart) : [];
                 if (range && weeks.length > 0) {
                     courses.push({
                         name,
                         teacher,
-                        room: room.split(/\s+/).pop() || room,
+                        room: room.includes(" ") && /^[\u4e00-\u9fa5]{2,4}\s+/.test(room) ? room.replace(/^[\u4e00-\u9fa5]{2,4}\s+/, "") : room,
                         day,
                         startPeriod: range.startPeriod,
                         endPeriod: range.endPeriod,
@@ -113,8 +206,18 @@
         const courses = [];
         const tbodies = doc.querySelectorAll ? Array.from(doc.querySelectorAll("#kblist_table tbody")) : [];
         tbodies.forEach((tbody, idx) => {
-            const day = idx;
+            const tbodyId = tbody.getAttribute ? (tbody.getAttribute("id") || "") : "";
+            const idMatch = tbodyId.match(/^xq_([1-7])$/i);
+            let day = idMatch ? Number(idMatch[1]) : 0;
+            if (!day) {
+                const weekEl = tbody.querySelector && tbody.querySelector(".week");
+                day = weekEl ? C.parseDay(weekEl.textContent) : 0;
+            }
+            if (!day && !tbodyId && idx >= 1 && idx <= 7) {
+                day = idx;
+            }
             if (day < 1 || day > 7) return;
+
             let currentRange = null;
             const rows = tbody.querySelectorAll ? Array.from(tbody.querySelectorAll("tr")) : [];
             for (let r = 0; r < rows.length; r++) {
@@ -124,31 +227,53 @@
 
                 let contentTd = tds[0];
                 if (tds.length > 1) {
-                    const parsed = C.parsePeriodRange(tds[0].textContent);
+                    const jcId = tds[0].getAttribute ? (tds[0].getAttribute("id") || "") : "";
+                    const jcMatch = jcId.match(/^jc_\d+-(\d+-\d+)$/);
+                    const parsed = C.parsePeriodRange(jcMatch ? jcMatch[1] : tds[0].textContent);
                     if (parsed) currentRange = parsed;
                     contentTd = tds[1];
                 }
                 if (!currentRange) continue;
 
-                const titleEl = contentTd.querySelector ? contentTd.querySelector(".title") : null;
-                const name = C.cleanCourseName(titleEl ? titleEl.textContent : "");
-                if (!name) continue;
+                const blocks = contentTd.querySelectorAll ? Array.from(contentTd.querySelectorAll(".timetable_con")) : [];
+                const targets = blocks.length > 0 ? blocks : [contentTd];
+                for (const block of targets) {
+                    const titleEl = block.querySelector ? block.querySelector(".title") : null;
+                    const name = C.cleanCourseName(titleEl ? titleEl.textContent : "");
+                    if (!name) continue;
 
-                const fonts = contentTd.querySelectorAll ? Array.from(contentTd.querySelectorAll("p font")) : [];
-                const weekRaw = fonts[0] ? C.cleanText(fonts[0].textContent).replace(/周数\s*[:：]?/g, "") : "";
-                const roomRaw = fonts[1] ? C.cleanText(fonts[1].textContent).replace(/上课地点\s*[:：]?/g, "") : "";
-                const teacherRaw = fonts[2] ? C.cleanText(fonts[2].textContent).replace(/教师\s*[:：]?/g, "") : "";
-                const weeks = C.parseWeeks(weekRaw);
-                if (weeks.length > 0) {
-                    courses.push({
-                        name,
-                        teacher: C.cleanTeacher(teacherRaw),
-                        room: roomRaw,
-                        day,
-                        startPeriod: currentRange.startPeriod,
-                        endPeriod: currentRange.endPeriod,
-                        weeks
-                    });
+                    const fonts = block.querySelectorAll ? Array.from(block.querySelectorAll("p font")) : [];
+                    const fontTexts = fonts.map((f) => C.cleanText(f.textContent)).filter(Boolean);
+
+                    let weekRaw = "";
+                    let roomRaw = "";
+                    let teacherRaw = "";
+                    for (const t of fontTexts) {
+                        if (!weekRaw && /周数\s*[:：]/.test(t)) {
+                            weekRaw = t.replace(/^.*?周数\s*[:：]\s*/, "");
+                        } else if (!roomRaw && /上课地点\s*[:：]/.test(t)) {
+                            roomRaw = cleanRoomLabel(t, C);
+                        } else if (!teacherRaw && /教师\s*[:：]/.test(t)) {
+                            teacherRaw = t.replace(/^.*?教师\s*[:：]\s*/, "");
+                        }
+                    }
+                    // 兜底：若页面不含中文标签，仍回退按索引取前 3 项
+                    if (!weekRaw && fontTexts[0]) weekRaw = fontTexts[0].replace(/周数\s*[:：]?/g, "");
+                    if (!roomRaw && fontTexts[1]) roomRaw = cleanRoomLabel(fontTexts[1], C);
+                    if (!teacherRaw && fontTexts[2]) teacherRaw = fontTexts[2].replace(/教师\s*[:：]?/g, "");
+
+                    const weeks = C.parseWeeks(weekRaw);
+                    if (weeks.length > 0) {
+                        courses.push({
+                            name,
+                            teacher: C.cleanTeacher(teacherRaw),
+                            room: roomRaw,
+                            day,
+                            startPeriod: currentRange.startPeriod,
+                            endPeriod: currentRange.endPeriod,
+                            weeks
+                        });
+                    }
                 }
             }
         });
@@ -163,7 +288,7 @@
             const name = C.cleanCourseName(item.kcmc || item.kcmc_str || "");
             const teacher = C.cleanTeacher(item.xm || item.jsxm || "");
             const room = C.cleanText(item.cdmc || item.jxdd || "");
-            const day = C.parseDay(item.xqj);
+            const day = C.parseDay(item.xqj || item.xqjmc);
             const range = C.parsePeriodRange(item.jcs || item.jcor || item.jc);
             const weeks = C.parseWeeks(item.zcd || item.zc || "");
             if (name && day >= 1 && day <= 7 && range && weeks.length > 0) {
@@ -186,10 +311,21 @@
     }
 
     async function fetchScheduleJson(basePath, xnm, xqm) {
-        const endpoints = [
-            `${basePath}/kbcx/xskbcx_cxXsgrkb.html?gnmkdm=N2151`,
-            `${basePath}/kbcx/xskbcx_cxXsKb.html?gnmkdm=N2151`
-        ];
+        const prefixes = basePath === "/jwglxt" ? ["/jwglxt", ""] : [basePath, "/jwglxt"];
+        const endpoints = [];
+        const seen = new Set();
+        for (const p of prefixes) {
+            for (const suffix of [
+                "/kbcx/xskbcx_cxXsgrkb.html?gnmkdm=N2151",
+                "/kbcx/xskbcx_cxXsKb.html?gnmkdm=N2151"
+            ]) {
+                const url = `${p}${suffix}`;
+                if (!seen.has(url)) {
+                    seen.add(url);
+                    endpoints.push(url);
+                }
+            }
+        }
         const body = `xnm=${encodeURIComponent(xnm)}&xqm=${encodeURIComponent(xqm)}&kzlx=ck&xsdm=`;
         for (const url of endpoints) {
             try {

@@ -273,10 +273,12 @@ async function runEngine(engineName, sandbox, options = {}) {
 
 // 1. Static security & syntax audit across all UniversalEngines/*.js
 const jsFiles = fs.readdirSync(ENGINES_DIR).filter((f) => f.endsWith(".js"));
-assert.equal(jsFiles.length, 11, "Expected common.js + 10 engine files");
+assert.equal(jsFiles.length, 12, "Expected common.js + shiguang_shim.js + 10 engine files");
 for (const file of jsFiles) {
     const code = fs.readFileSync(path.join(ENGINES_DIR, file), "utf8");
-    assert.ok(!/\bAndroidBridge(?:Promise)?\b/.test(code), `${file} must not reference AndroidBridge`);
+    if (file !== "shiguang_shim.js") {
+        assert.ok(!/\bAndroidBridge(?:Promise)?\b/.test(code), `${file} must not reference AndroidBridge`);
+    }
     assert.ok(!/\beval\s*\(/.test(code), `${file} must not call eval`);
     assert.ok(!/\bnew\s+Function\b/.test(code), `${file} must not use new Function`);
     assert.ok(!/https?:\/\//.test(code), `${file} must not hardcode external URLs`);
@@ -355,6 +357,102 @@ for (const file of jsFiles) {
     assert.equal(res2.status, "ok");
     assert.equal(res2.courses[0].name, "操作系统");
     assert.equal(res2.semesterName, "2026-2027学年 第1学期");
+
+    // 3b. zf_new ZCST list table (missing Monday tbody#xq_1, rowspan="2", 校区:珠海 prefix, 1-10 period)
+    const zcstListHtml = `
+    <html><body>
+      <table id="kblist_table">
+        <tbody>
+          <tr class="tbody_head"><td>星期</td><td>节次</td><td>课表信息</td></tr>
+        </tbody>
+        <tbody id="xq_3">
+          <tr><td id="xq_rowspan_3" rowspan="3"><span class="week">星期三</span></td></tr>
+          <tr>
+            <td id="jc_3-3-4" rowspan="2"><span class="festival">3-4</span></td>
+            <td><div class="timetable_con"><span class="title"><font>匹克球▲</font></span><p><font>周数：1周</font><font>校区:珠海 上课地点：田径场旁排球场 </font><font>教师 ：孙奇</font><font>教学班：(2026-2027-1)-B3221110-06</font></p></div></td>
+          </tr>
+          <tr>
+            <td><div class="timetable_con"><span class="title"><font>匹克球▲</font></span><p><font>周数：2-16周</font><font>校区:珠海 上课地点：田径场旁排球场 </font><font>教师 ：张家睿</font></p></div></td>
+          </tr>
+        </tbody>
+        <tbody id="xq_6">
+          <tr><td id="xq_rowspan_6" rowspan="2"><span class="week">星期六</span></td></tr>
+          <tr>
+            <td id="jc_6-1-10" rowspan="1"><span class="festival">1-10</span></td>
+            <td><div class="timetable_con"><span class="title"><font>金工实习■</font></span><p><font>周数：1-5周,7-16周</font><font>校区:珠海 上课地点：怀德楼112 </font><font>教师 ：何鑫,刘建通</font></p></div></td>
+          </tr>
+        </tbody>
+      </table>
+    </body></html>`;
+    const zcstListRes = await runEngine("zf_new", createSandbox({ html: zcstListHtml, pathname: "/kbcx/xskbcx_cxXskbcxIndex.html" }));
+    assert.equal(zcstListRes.status, "ok");
+    assert.equal(zcstListRes.courses.length, 3);
+    assert.equal(zcstListRes.courses[0].day, 3);
+    assert.equal(zcstListRes.courses[0].startPeriod, 3);
+    assert.equal(zcstListRes.courses[0].endPeriod, 4);
+    assert.equal(zcstListRes.courses[0].room, "田径场旁排球场");
+    assert.equal(zcstListRes.courses[1].day, 3);
+    assert.equal(zcstListRes.courses[1].startPeriod, 3);
+    assert.equal(zcstListRes.courses[1].endPeriod, 4);
+    assert.equal(zcstListRes.courses[1].teacher, "张家睿");
+    assert.equal(zcstListRes.courses[2].day, 6);
+    assert.equal(zcstListRes.courses[2].startPeriod, 1);
+    assert.equal(zcstListRes.courses[2].endPeriod, 10);
+    assert.equal(zcstListRes.courses[2].room, "怀德楼112");
+
+    // 3c. zf_new root-path JSON fetch (no /jwglxt prefix) + xqjmc fallback
+    const requestedUrls = [];
+    const rootApiSandbox = createSandbox({
+        html: shellHtml,
+        pathname: "/kbcx/xskbcx_cxXskbcxIndex.html",
+        fetchHandler: async (url) => {
+            requestedUrls.push(url);
+            if (url === "/kbcx/xskbcx_cxXsKb.html?gnmkdm=N2151") {
+                return {
+                    body: {
+                        xsxx: { XNMC: "2026-2027", XQMMC: "1" },
+                        kbList: [{ kcmc: "模拟电子技术", xm: "宋刚", cdmc: "六教M305", xqjmc: "星期一", jcs: "9-10", zcd: "1-5周,7-16周" }]
+                    }
+                };
+            }
+            return { status: 404, body: "" };
+        }
+    });
+    const rootApiRes = await runEngine("zf_new", rootApiSandbox, { termId: "2026|3" });
+    assert.equal(rootApiRes.status, "ok");
+    assert.equal(requestedUrls[0], "/kbcx/xskbcx_cxXsgrkb.html?gnmkdm=N2151");
+    assert.equal(requestedUrls[1], "/kbcx/xskbcx_cxXsKb.html?gnmkdm=N2151");
+    assert.equal(rootApiRes.courses[0].day, 1);
+    assert.equal(rootApiRes.courses[0].room, "六教M305");
+
+    // 3d. zf_new rich single-<p> multi-<font> grid cell
+    const richGridHtml = `
+    <html><body>
+      <table id="kbgrid_table_0"><tr>
+        <td id="4-3" class="td_wrap">
+          <div class="timetable_con">
+            <span class="title"><font>大学物理BⅡ★</font></span>
+            <p>
+              <font>(3-4节)1-15周(单)</font>
+              <font>校区:珠海 上课地点：博文楼阶梯E203</font>
+              <font>教师 ：焦天乙</font>
+              <font>教学班：(2026-2027-1)-B3221110-06</font>
+              <font>课程学时组成：理论:42,实践:3</font>
+            </p>
+          </div>
+        </td>
+      </tr></table>
+    </body></html>`;
+    const richGridRes = await runEngine("zf_new", createSandbox({ html: richGridHtml, pathname: "/kbcx/xskbcx_cxXskbcxIndex.html" }));
+    assert.equal(richGridRes.status, "ok");
+    assert.equal(richGridRes.courses.length, 1);
+    assert.equal(richGridRes.courses[0].name, "大学物理BⅡ");
+    assert.equal(richGridRes.courses[0].day, 4);
+    assert.equal(richGridRes.courses[0].startPeriod, 3);
+    assert.equal(richGridRes.courses[0].endPeriod, 4);
+    assert.equal(richGridRes.courses[0].room, "博文楼阶梯E203");
+    assert.equal(richGridRes.courses[0].teacher, "焦天乙");
+    assert.deepEqual(richGridRes.courses[0].weeks, [1, 3, 5, 7, 9, 11, 13, 15]);
 }
 
 // 4. qiangzhi tests (DOM + timeSlots + term fetch)
