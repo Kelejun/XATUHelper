@@ -25,26 +25,52 @@
         return "/jwglxt";
     }
 
+    function detectGnmkdm(docs) {
+        const search = (globalScope.location && globalScope.location.search) || "";
+        const m = search.match(/[?&]gnmkdm=([A-Za-z0-9_]+)/i);
+        if (m) return m[1];
+        for (const doc of docs) {
+            const input = doc.querySelector && doc.querySelector("#gnmkdmKey, input[name='gnmkdm']");
+            const val = input && (input.value || (input.getAttribute && input.getAttribute("value")));
+            if (val && /^[A-Za-z0-9_]+$/.test(String(val).trim())) {
+                return String(val).trim();
+            }
+        }
+        return "N2151";
+    }
+
     function extractTermSelectors(docs, C) {
         const xnmOptions = [];
         const xqmOptions = [];
         for (const doc of docs) {
             if (!doc.querySelectorAll) continue;
             if (xnmOptions.length === 0) {
+                const xnmSelect = doc.querySelector && doc.querySelector("#xnm");
+                const xnmSelectedVal = xnmSelect && xnmSelect.value != null ? C.cleanText(xnmSelect.value) : "";
                 for (const opt of doc.querySelectorAll("#xnm option")) {
                     const value = C.cleanText(opt.value != null ? opt.value : opt.getAttribute("value"));
                     const name = C.cleanText(opt.textContent);
                     if (value && name && !/全部/.test(name)) {
-                        xnmOptions.push({ value, name, selected: Boolean(opt.selected) });
+                        xnmOptions.push({
+                            value,
+                            name,
+                            selected: Boolean(opt.selected) || (Boolean(xnmSelectedVal) && xnmSelectedVal === value)
+                        });
                     }
                 }
             }
             if (xqmOptions.length === 0) {
+                const xqmSelect = doc.querySelector && doc.querySelector("#xqm");
+                const xqmSelectedVal = xqmSelect && xqmSelect.value != null ? C.cleanText(xqmSelect.value) : "";
                 for (const opt of doc.querySelectorAll("#xqm option")) {
                     const value = C.cleanText(opt.value != null ? opt.value : opt.getAttribute("value"));
                     const name = C.cleanText(opt.textContent);
                     if (value && name && !/全部/.test(name)) {
-                        xqmOptions.push({ value, name, selected: Boolean(opt.selected) });
+                        xqmOptions.push({
+                            value,
+                            name,
+                            selected: Boolean(opt.selected) || (Boolean(xqmSelectedVal) && xqmSelectedVal === value)
+                        });
                     }
                 }
             }
@@ -79,9 +105,14 @@
         return /(?:楼|教|室|馆|场|厅|机房|实验室|中心|校区|阶梯)/.test(text || "");
     }
 
+    function stripWeekPrefix(text) {
+        return String(text || "").trim().replace(/^(?:节\/周|周数|周次)\s*[:：]?\s*/, "");
+    }
+
     function looksLikeStrictWeeks(text) {
-        if (!text || !/周/.test(text)) return false;
-        let body = String(text).trim();
+        const cleaned = stripWeekPrefix(text);
+        if (!cleaned || !/周/.test(cleaned)) return false;
+        let body = cleaned.replace(/第/g, "");
         for (let i = 0; i < 8; i++) {
             const open = body.search(/[（(]/);
             if (open < 0) break;
@@ -90,11 +121,11 @@
             const close = open + closeRel;
             const inner = body.slice(open + 1, close);
             let repl = "";
-            if (inner.includes("节") || inner.includes("单") || inner.includes("双")) repl = "";
+            if (inner.includes("节") || inner.includes("单") || inner.includes("双") || inner.includes("全")) repl = "";
             else repl = inner.includes("周") ? inner : `${inner}周`;
             body = (body.slice(0, open) + repl + body.slice(close + 1)).trim();
         }
-        const stripped = body.replace(/[周单双\s]/g, "");
+        const stripped = body.replace(/[周单双全\s]/g, "");
         if (!stripped) return false;
         const parts = stripped.split(/[,，;；、]+/).filter(Boolean);
         if (parts.length === 0) return false;
@@ -112,8 +143,18 @@
         const cells = doc.querySelectorAll ? doc.querySelectorAll("#kbgrid_table_0 td") : [];
         for (const td of cells) {
             const id = td.getAttribute ? (td.getAttribute("id") || "") : "";
-            const day = Number(id.split("-")[0]);
+            const idParts = id.split("-");
+            const day = Number(idParts[0]);
             if (!Number.isInteger(day) || day < 1 || day > 7) continue;
+
+            const tdStart = Number(idParts[1]);
+            const tdRowspan = Number(td.getAttribute ? (td.getAttribute("rowspan") || "1") : "1");
+            const fallbackRange = Number.isInteger(tdStart) && tdStart >= 1 && tdStart <= 20
+                ? {
+                    startPeriod: tdStart,
+                    endPeriod: Math.min(20, tdStart + (Number.isInteger(tdRowspan) && tdRowspan > 1 ? tdRowspan - 1 : 0))
+                }
+                : null;
 
             const cards = td.querySelectorAll ? td.querySelectorAll(".timetable_con") : [];
             for (const card of cards) {
@@ -140,8 +181,16 @@
                             if (t) segments.push({ text: t, fonts: [t] });
                         }
                     } else {
-                        const t = C.cleanText(ps[0].textContent);
-                        if (t) segments.push({ text: t, fonts: [t] });
+                        const rawHtml = ps[0].innerHTML || "";
+                        const brParts = rawHtml.split(/<br\s*\/?>/i).map((s) => C.stripHtmlTags(s)).filter(Boolean);
+                        if (brParts.length > 1) {
+                            for (const part of brParts) {
+                                segments.push({ text: part, fonts: [part] });
+                            }
+                        } else {
+                            const t = C.cleanText(ps[0].textContent);
+                            if (t) segments.push({ text: t, fonts: [t] });
+                        }
                     }
                 } else {
                     for (const p of ps) {
@@ -156,9 +205,9 @@
                     const seg = segments[idx];
                     const txt = seg.text;
                     const joinedFonts = seg.fonts;
-                    const weekCandidate = joinedFonts.find((f) => /\(\d+-\d+节\)|周/.test(f) && looksLikeStrictWeeks(f.replace(/^周数\s*[:：]?/, "")));
-                    if (!infoText && (weekCandidate || (/\(\d+-\d+节\)/.test(txt) && /周/.test(txt)) || looksLikeStrictWeeks(txt.replace(/^周数\s*[:：]?/, "")))) {
-                        infoText = weekCandidate || (joinedFonts.length >= 2 && /\(\d+-\d+节\)|周/.test(joinedFonts[1]) ? joinedFonts[1] : txt);
+                    const weekCandidate = joinedFonts.find((f) => /\(\d+(?:-\d+)?节\)|周/.test(f) && looksLikeStrictWeeks(f));
+                    if (!infoText && (weekCandidate || (/\(\d+(?:-\d+)?节\)/.test(txt) && /周/.test(txt)) || looksLikeStrictWeeks(txt))) {
+                        infoText = weekCandidate || (joinedFonts.length >= 2 && /\(\d+(?:-\d+)?节\)|周/.test(joinedFonts[1]) ? joinedFonts[1] : txt);
                         continue;
                     }
                     if (!room && (/上课地点|地点|教室/.test(txt) || looksLikeLocation(txt))) {
@@ -180,11 +229,11 @@
                     }
                 }
 
-                const periodMatch = infoText.match(/\((\d+-\d+节)\)/) || infoText.match(/(\d+-\d+)节/);
-                const range = periodMatch ? C.parsePeriodRange(periodMatch[1]) : null;
+                const periodMatch = infoText.match(/\((\d+(?:-\d+)?节)\)/) || infoText.match(/(\d+(?:-\d+)?)节/);
+                const range = (periodMatch ? C.parsePeriodRange(periodMatch[1]) : null) || fallbackRange;
                 const weeksPart = infoText.includes("节)")
                     ? infoText.split("节)")[1]
-                    : infoText.replace(/^周数\s*[:：]?/, "");
+                    : stripWeekPrefix(infoText);
                 const weeks = looksLikeStrictWeeks(weeksPart) ? C.parseWeeks(weeksPart) : [];
                 if (range && weeks.length > 0) {
                     courses.push({
@@ -225,13 +274,20 @@
                 const tds = tr.querySelectorAll ? Array.from(tr.querySelectorAll("td")) : [];
                 if (tds.length === 0) continue;
 
+                let periodTd = null;
                 let contentTd = tds[0];
-                if (tds.length > 1) {
-                    const jcId = tds[0].getAttribute ? (tds[0].getAttribute("id") || "") : "";
-                    const jcMatch = jcId.match(/^jc_\d+-(\d+-\d+)$/);
-                    const parsed = C.parsePeriodRange(jcMatch ? jcMatch[1] : tds[0].textContent);
-                    if (parsed) currentRange = parsed;
+                if (tds.length >= 3) {
+                    periodTd = tds[1];
+                    contentTd = tds[2];
+                } else if (tds.length === 2) {
+                    periodTd = tds[0];
                     contentTd = tds[1];
+                }
+                if (periodTd) {
+                    const jcId = periodTd.getAttribute ? (periodTd.getAttribute("id") || "") : "";
+                    const jcMatch = jcId.match(/^jc_\d+-(\d+(?:-\d+)?)$/);
+                    const parsed = C.parsePeriodRange(jcMatch ? jcMatch[1] : periodTd.textContent);
+                    if (parsed) currentRange = parsed;
                 }
                 if (!currentRange) continue;
 
@@ -242,25 +298,31 @@
                     const name = C.cleanCourseName(titleEl ? titleEl.textContent : "");
                     if (!name) continue;
 
-                    const fonts = block.querySelectorAll ? Array.from(block.querySelectorAll("p font")) : [];
+                    let fonts = block.querySelectorAll ? Array.from(block.querySelectorAll("p font")) : [];
+                    if (fonts.length === 0 && block.querySelectorAll) {
+                        fonts = Array.from(block.querySelectorAll("font"));
+                    }
+                    if (fonts.length === 0 && block.querySelectorAll) {
+                        fonts = Array.from(block.querySelectorAll("p"));
+                    }
                     const fontTexts = fonts.map((f) => C.cleanText(f.textContent)).filter(Boolean);
 
                     let weekRaw = "";
                     let roomRaw = "";
                     let teacherRaw = "";
                     for (const t of fontTexts) {
-                        if (!weekRaw && /周数\s*[:：]/.test(t)) {
-                            weekRaw = t.replace(/^.*?周数\s*[:：]\s*/, "");
-                        } else if (!roomRaw && /上课地点\s*[:：]/.test(t)) {
+                        if (!weekRaw && /(?:周数|周次)\s*[:：]/.test(t)) {
+                            weekRaw = t.replace(/^.*?(?:周数|周次)\s*[:：]\s*/, "");
+                        } else if (!roomRaw && /(?:上课地点|地点|教室)\s*[:：]/.test(t)) {
                             roomRaw = cleanRoomLabel(t, C);
-                        } else if (!teacherRaw && /教师\s*[:：]/.test(t)) {
-                            teacherRaw = t.replace(/^.*?教师\s*[:：]\s*/, "");
+                        } else if (!teacherRaw && /(?:教师|老师)\s*[:：]/.test(t)) {
+                            teacherRaw = t.replace(/^.*?(?:教师|老师)\s*[:：]\s*/, "");
                         }
                     }
                     // 兜底：若页面不含中文标签，仍回退按索引取前 3 项
-                    if (!weekRaw && fontTexts[0]) weekRaw = fontTexts[0].replace(/周数\s*[:：]?/g, "");
+                    if (!weekRaw && fontTexts[0]) weekRaw = fontTexts[0].replace(/(?:周数|周次)\s*[:：]?/g, "");
                     if (!roomRaw && fontTexts[1]) roomRaw = cleanRoomLabel(fontTexts[1], C);
-                    if (!teacherRaw && fontTexts[2]) teacherRaw = fontTexts[2].replace(/教师\s*[:：]?/g, "");
+                    if (!teacherRaw && fontTexts[2]) teacherRaw = fontTexts[2].replace(/(?:教师|老师)\s*[:：]?/g, "");
 
                     const weeks = C.parseWeeks(weekRaw);
                     if (weeks.length > 0) {
@@ -310,19 +372,22 @@
         return { courses, semesterName };
     }
 
-    async function fetchScheduleJson(basePath, xnm, xqm) {
+    async function fetchScheduleJson(basePath, xnm, xqm, gnmkdm) {
         const prefixes = basePath === "/jwglxt" ? ["/jwglxt", ""] : [basePath, "/jwglxt"];
+        const gnmkdmList = gnmkdm && gnmkdm !== "N2151" ? [gnmkdm, "N2151"] : ["N2151"];
         const endpoints = [];
         const seen = new Set();
         for (const p of prefixes) {
-            for (const suffix of [
-                "/kbcx/xskbcx_cxXsgrkb.html?gnmkdm=N2151",
-                "/kbcx/xskbcx_cxXsKb.html?gnmkdm=N2151"
-            ]) {
-                const url = `${p}${suffix}`;
-                if (!seen.has(url)) {
-                    seen.add(url);
-                    endpoints.push(url);
+            for (const dm of gnmkdmList) {
+                for (const pathSuffix of [
+                    "/kbcx/xskbcx_cxXsgrkb.html",
+                    "/kbcx/xskbcx_cxXsKb.html"
+                ]) {
+                    const url = `${p}${pathSuffix}?gnmkdm=${encodeURIComponent(dm)}`;
+                    if (!seen.has(url)) {
+                        seen.add(url);
+                        endpoints.push(url);
+                    }
                 }
             }
         }
@@ -353,11 +418,12 @@
         const docs = C.collectDocuments(globalScope);
         const { xnmOptions, xqmOptions, terms } = extractTermSelectors(docs, C);
         const basePath = detectBasePath(docs);
+        const gnmkdm = detectGnmkdm(docs);
         const requestedTermId = options && options.termId ? String(options.termId) : "";
 
         if (requestedTermId && requestedTermId.includes("|")) {
             const [xnm, xqm] = requestedTermId.split("|");
-            const json = await fetchScheduleJson(basePath, xnm, xqm);
+            const json = await fetchScheduleJson(basePath, xnm, xqm, gnmkdm);
             if (!json) {
                 return C.normalizeResult({
                     status: "error",
@@ -376,19 +442,45 @@
             });
         }
 
+        let bestDomCourses = [];
+        let hasScheduleTable = false;
         for (const doc of docs) {
+            if (doc.querySelector && doc.querySelector("#kbgrid_table_0, #kblist_table")) {
+                hasScheduleTable = true;
+            }
             const gridCourses = parseGridTable(doc, C);
             const listCourses = parseListTable(doc, C);
-            const merged = gridCourses.length >= listCourses.length ? gridCourses : listCourses;
-            if (merged.length > 0) {
-                const current = terms.find((t) => t.isCurrent);
-                return C.normalizeResult({
-                    status: "ok",
-                    semesterName: current ? current.name : null,
-                    terms,
-                    courses: merged
-                });
+            const merged = listCourses.length >= gridCourses.length ? listCourses : gridCourses;
+            if (merged.length > bestDomCourses.length) {
+                bestDomCourses = merged;
             }
+        }
+
+        const current = terms.find((t) => t.isCurrent);
+        // 在课表查询页上，优先通过结构化 JSON 接口拉取当前选中学期完整课表，避免网格/列表 DOM 变体漏课
+        if (current && (hasScheduleTable || bestDomCourses.length > 0)) {
+            const [xnm, xqm] = current.id.split("|");
+            const json = await fetchScheduleJson(basePath, xnm, xqm, gnmkdm);
+            if (json) {
+                const parsed = parseJsonPayload(json, C);
+                if (parsed.courses.length > 0 && parsed.courses.length >= bestDomCourses.length) {
+                    return C.normalizeResult({
+                        status: "ok",
+                        semesterName: parsed.semesterName || current.name,
+                        terms,
+                        courses: parsed.courses
+                    });
+                }
+            }
+        }
+
+        if (bestDomCourses.length > 0) {
+            return C.normalizeResult({
+                status: "ok",
+                semesterName: current ? current.name : null,
+                terms,
+                courses: bestDomCourses
+            });
         }
 
         if (xnmOptions.length > 0 && xqmOptions.length > 0) {
@@ -400,7 +492,7 @@
                 });
             }
             const [xnm, xqm] = terms[0].id.split("|");
-            const json = await fetchScheduleJson(basePath, xnm, xqm);
+            const json = await fetchScheduleJson(basePath, xnm, xqm, gnmkdm);
             if (json) {
                 const parsed = parseJsonPayload(json, C);
                 if (parsed.courses.length > 0) {

@@ -453,6 +453,87 @@ for (const file of jsFiles) {
     assert.equal(richGridRes.courses[0].room, "博文楼阶梯E203");
     assert.equal(richGridRes.courses[0].teacher, "焦天乙");
     assert.deepEqual(richGridRes.courses[0].weeks, [1, 3, 5, 7, 9, 11, 13, 15]);
+
+    // 3e. zf_new prefers full JSON over partial DOM when on schedule page with selected term
+    const partialDomWithJson = createSandbox({
+        html: `
+        <html><body>
+          <select id="xnm"><option value="2026" selected>2026-2027</option><option value="2025">2025-2026</option></select>
+          <select id="xqm"><option value="3" selected>1</option><option value="12">2</option></select>
+          <table id="kbgrid_table_0"><tr>
+            <td id="1-1"><div class="timetable_con"><span class="title">局部课A</span><p><font>(1-2节)1-8周</font></p></div></td>
+          </tr></table>
+        </body></html>`,
+        pathname: "/kbcx/xskbcx_cxXskbcxIndex.html",
+        fetchHandler: async (url) => {
+            if (url === "/kbcx/xskbcx_cxXsgrkb.html?gnmkdm=N2151") {
+                return {
+                    body: {
+                        xsxx: { XNMC: "2026-2027", XQMMC: "1" },
+                        kbList: [
+                            { kcmc: "完整课A", xm: "甲", cdmc: "明德楼101", xqj: "1", jcs: "1-2", zcd: "1-16周" },
+                            { kcmc: "完整课B", xm: "乙", cdmc: "明德楼202", xqj: "3", jcs: "5", zcd: "1-16周" }
+                        ]
+                    }
+                };
+            }
+            return { status: 404, body: "" };
+        }
+    });
+    const preferJsonRes = await runEngine("zf_new", partialDomWithJson);
+    assert.equal(preferJsonRes.status, "ok");
+    assert.equal(preferJsonRes.courses.length, 2);
+    assert.equal(preferJsonRes.courses[0].name, "完整课A");
+    assert.equal(preferJsonRes.courses[1].startPeriod, 5);
+    assert.equal(preferJsonRes.courses[1].endPeriod, 5);
+
+    // 3f. zf_new grid single period + td rowspan fallback + 节/周 & 第x周(全)
+    const edgeGridHtml = `
+    <html><body>
+      <table id="kbgrid_table_0"><tr>
+        <td id="2-3" rowspan="2">
+          <div class="timetable_con">
+            <span class="title">形势与政策</span>
+            <p><font>节/周：第1-14周(全)</font><font>上课地点：知行楼102</font><font>教师：李老师</font></p>
+          </div>
+        </td>
+        <td id="5-5" rowspan="1">
+          <div class="timetable_con">
+            <span class="title">劳动教育</span>
+            <p><font>(5节)1-8周</font><font>上课地点：至善楼201</font><font>教师：王老师</font></p>
+          </div>
+        </td>
+      </tr></table>
+    </body></html>`;
+    const edgeGridRes = await runEngine("zf_new", createSandbox({ html: edgeGridHtml, pathname: "/kbcx/xskbcx_cxXskbcxIndex.html" }));
+    assert.equal(edgeGridRes.status, "ok");
+    assert.equal(edgeGridRes.courses.length, 2);
+    assert.equal(edgeGridRes.courses[0].day, 2);
+    assert.equal(edgeGridRes.courses[0].startPeriod, 3);
+    assert.equal(edgeGridRes.courses[0].endPeriod, 4);
+    assert.equal(edgeGridRes.courses[1].day, 5);
+    assert.equal(edgeGridRes.courses[1].startPeriod, 5);
+    assert.equal(edgeGridRes.courses[1].endPeriod, 5);
+
+    // 3g. zf_new list table 3-column first row + single period jc_1-5
+    const threeColListHtml = `
+    <html><body>
+      <table id="kblist_table">
+        <tbody id="xq_1">
+          <tr>
+            <td><span class="week">星期一</span></td>
+            <td id="jc_1-5">5</td>
+            <td><div class="timetable_con"><span class="title">三列首行课</span><p><font>周数：1-12周</font><font>上课地点：一教101</font><font>教师：赵老师</font></p></div></td>
+          </tr>
+        </tbody>
+      </table>
+    </body></html>`;
+    const threeColRes = await runEngine("zf_new", createSandbox({ html: threeColListHtml, pathname: "/kbcx/xskbcx_cxXskbcxIndex.html" }));
+    assert.equal(threeColRes.status, "ok");
+    assert.equal(threeColRes.courses.length, 1);
+    assert.equal(threeColRes.courses[0].name, "三列首行课");
+    assert.equal(threeColRes.courses[0].startPeriod, 5);
+    assert.equal(threeColRes.courses[0].endPeriod, 5);
 }
 
 // 4. qiangzhi tests (DOM + timeSlots + term fetch)
