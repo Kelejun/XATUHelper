@@ -75,6 +75,8 @@ struct CampusOverviewWidgetView: View {
     var body: some View {
         if !entry.snapshot.loggedIn {
             loggedOutView
+        } else if entry.snapshot.isStandalone {
+            standaloneUnsupportedView
         } else {
             HStack(spacing: 12) {
                 coursePanel
@@ -96,6 +98,41 @@ struct CampusOverviewWidgetView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    // MARK: - 外校单课表模式暂不支持
+
+    private var standaloneUnsupportedView: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "square.grid.2x2.fill")
+                    .foregroundStyle(.blue)
+                Text("校园总览")
+                    .foregroundStyle(.secondary)
+            }
+            .font(.system(size: 13, weight: .semibold))
+
+            Spacer(minLength: 4)
+
+            Image(systemName: "nosign")
+                .font(.system(size: 32, weight: .light))
+                .foregroundStyle(.blue)
+                .accessibilityHidden(true)
+
+            Text("暂不支持")
+                .font(.system(size: 28, weight: .bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+
+            Text("仅限西安工大，外校用户请使用「课程」小组件。")
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+
+            Spacer(minLength: 4)
+        }
+        .padding(4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     // MARK: - 未登录状态

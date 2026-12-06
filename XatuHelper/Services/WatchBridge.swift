@@ -142,7 +142,8 @@ extension AppState {
                 }
             }
         }
-        return WatchSnapshot(generatedAt: Date(), accountID: studentID, loggedIn: true, semester: semesterName,
+        return WatchSnapshot(generatedAt: Date(), accountID: studentID, loggedIn: true,
+                             isStandaloneMode: isStandaloneMode, semester: semesterName,
                              weekOneMonday: base, timetableUpdatedAt: fetchedAt,
                              examsUpdatedAt: isStandaloneMode ? nil : examsFetchedAt,
                              lessons: lessons.sorted { $0.start < $1.start },

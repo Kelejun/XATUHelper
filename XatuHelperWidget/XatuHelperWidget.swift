@@ -739,6 +739,8 @@ struct ElectricityWidgetView: View {
     var body: some View {
         if !entry.snapshot.loggedIn {
             EmptyHint()
+        } else if entry.snapshot.isStandalone {
+            StandaloneUnsupportedHint(icon: "bolt.fill", title: "宿舍电费", tint: .orange)
         } else if family == .accessoryRectangular {
             LockScreenRows(icon: "bolt.fill", heading: isLow ? entry.snapshot.electricityLowHeading : entry.snapshot.electricityWidgetTitle,
                            title: entry.snapshot.balance.map { String(format: "%.2f %@", $0, unit) } ?? "待查询",
@@ -832,6 +834,8 @@ struct BreakWidgetView: View {
     var body: some View {
         if !entry.snapshot.loggedIn {
             EmptyHint()
+        } else if entry.snapshot.isStandalone {
+            StandaloneUnsupportedHint(icon: "sun.horizon.fill", title: "假期倒计时", tint: .teal)
         } else if family == .accessoryRectangular {
             if let item = entry.snapshot.upcomingBreak {
                 LockScreenRows(icon: "sun.horizon.fill", heading: item.title,
@@ -877,6 +881,8 @@ struct ExamWidgetView: View {
     var body: some View {
         if !entry.snapshot.loggedIn {
             EmptyHint()
+        } else if entry.snapshot.isStandalone {
+            StandaloneUnsupportedHint(icon: icon, title: "考试倒计时", tint: CampusFeatureColors.exam)
         } else {
             layout.privacySensitive()
         }
@@ -1056,6 +1062,43 @@ private struct SmallCountdownCard: View {
     }
 }
 
+struct StandaloneUnsupportedHint: View {
+    @Environment(\.widgetFamily) private var family
+    let icon: String
+    let title: String
+    let tint: Color
+
+    var body: some View {
+        if family == .accessoryInline {
+            Label("不支持 · 仅限西安工大", systemImage: icon)
+        } else if family == .accessoryRectangular {
+            LockScreenRows(icon: icon, heading: title, title: "暂不支持", subtitle: "仅限西安工大")
+        } else if family == .accessoryCircular {
+            LockScreenCompactValue(icon: icon, value: "不支持", caption: "仅限西安工大")
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                SmallWidgetHeader(icon: icon, title: title, tint: tint)
+                Spacer(minLength: 8)
+                Image(systemName: "nosign")
+                    .font(.system(size: 24, weight: .light))
+                    .foregroundStyle(tint)
+                    .accessibilityHidden(true)
+                Text("暂不支持")
+                    .font(.system(size: 17, weight: .semibold))
+                    .padding(.top, 6)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 6)
+                Text("仅限西安工大")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+}
+
 struct EmptyHint: View {
     @Environment(\.widgetFamily) private var family
     var showsLeadingRule = false
@@ -1174,7 +1217,7 @@ private struct LockScreenCompactValue: View {
             Text(caption)
                 .font(.system(size: 9, weight: .medium))
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.55)
         }
         .padding(4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

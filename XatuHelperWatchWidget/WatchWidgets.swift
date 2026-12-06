@@ -110,6 +110,8 @@ private struct WatchComplicationView: View {
                 } else {
                     Label("待同步", systemImage: icon).font(.caption2)
                 }
+            } else if entry.snapshot.isStandalone && kind != .course {
+                standaloneUnsupportedView
             } else {
                 switch family {
                 case .accessoryCorner:
@@ -158,6 +160,41 @@ private struct WatchComplicationView: View {
         .widgetURL(url)
         .containerBackground(.clear, for: .widget)
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var standaloneUnsupportedView: some View {
+        switch family {
+        case .accessoryCorner:
+            Text("不支持")
+                .font(.system(.caption, design: .rounded, weight: .bold))
+                .widgetAccentable()
+                .widgetLabel { Text("仅限西安工大") }
+        case .accessoryInline:
+            Label("不支持 · 仅限西安工大", systemImage: icon)
+        case .accessoryCircular:
+            VStack(spacing: 2) {
+                Image(systemName: icon).font(.caption2).widgetAccentable()
+                Text("不支持").font(.system(size: 13, weight: .bold, design: .rounded))
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                Text("仅限西安工大").font(.system(size: 8))
+                    .lineLimit(1).minimumScaleFactor(0.55)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        default:
+            HStack(spacing: 7) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(tint).frame(width: 5).widgetAccentable()
+                VStack(alignment: .leading, spacing: 2) {
+                    Label(rectangularHeading, systemImage: icon)
+                        .font(.caption).foregroundStyle(tint).widgetAccentable()
+                        .lineLimit(1)
+                    Text("暂不支持").font(.headline).lineLimit(1)
+                    Text("仅限西安工大").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
     }
 
     private func rectangularDetails(titleLines: Int) -> some View {

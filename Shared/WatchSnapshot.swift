@@ -7,6 +7,7 @@ struct WatchSnapshot: Codable, Equatable {
     var generatedAt: Date
     var accountID: String
     var loggedIn: Bool
+    var isStandaloneMode: Bool? = nil
     var semester: String
     var weekOneMonday: Date
     var timetableUpdatedAt: Date?
@@ -18,6 +19,10 @@ struct WatchSnapshot: Codable, Equatable {
     var balanceUpdatedAt: Date?
     var roomName: String?
     var holidays: [Holiday]
+
+    var isStandalone: Bool {
+        isStandaloneMode == true
+    }
 
     var resolvedBalanceUnit: String {
         balanceUnit == "元" ? "元" : "度"

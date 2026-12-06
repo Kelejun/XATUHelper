@@ -43,6 +43,11 @@ struct WidgetSnapshot: Codable {
     var nextExam: Exam?
     var upcomingExams: [Exam]?
     var loggedIn: Bool
+    var isStandaloneMode: Bool? = nil
+
+    var isStandalone: Bool {
+        isStandaloneMode == true
+    }
 
     static let empty = WidgetSnapshot(
         generatedAt: Date(timeIntervalSince1970: 0),

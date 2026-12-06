@@ -70,7 +70,8 @@ extension AppState {
             upcomingBreak: isStandaloneMode ? nil : upcomingBreakForWidget(),
             nextExam: upcomingExams.first,
             upcomingExams: upcomingExams,
-            loggedIn: isLoggedIn
+            loggedIn: isLoggedIn,
+            isStandaloneMode: isStandaloneMode
         )
 
         snapshot.datedCourses = (0..<14).flatMap { offset -> [WidgetSnapshot.Course] in
