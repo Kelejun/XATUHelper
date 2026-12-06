@@ -3,6 +3,7 @@ import WebKit
 
 struct XgYjView: View {
     enum Tab: String, CaseIterable, Identifiable {
+        case home = "首页"
         case score = "二课成绩"
         case activities = "活动"
         case mine = "我的"
@@ -12,7 +13,7 @@ struct XgYjView: View {
     }
 
     @ObservedObject private var service = XgYjService.shared
-    @State private var selectedTab: Tab = .score
+    @State private var selectedTab: Tab = .home
     @State private var searchText = ""
 
     @State private var summary: XgYjAchievementSummary?
@@ -107,6 +108,8 @@ struct XgYjView: View {
     @ViewBuilder
     private var tabContent: some View {
         switch selectedTab {
+        case .home:
+            homeList
         case .score:
             scoreList
         case .activities:
@@ -124,6 +127,167 @@ struct XgYjView: View {
             myActivityList
         case .waitSign:
             waitSignList
+        }
+    }
+
+    private struct QuickModule: Identifiable {
+        let id = UUID()
+        let title: String
+        let icon: String
+        let color: Color
+        let tab: Tab?
+        let route: String?
+    }
+
+    private var quickModules: [QuickModule] {
+        [
+            QuickModule(title: "二课成绩", icon: "chart.bar.fill", color: .teal, tab: .score, route: nil),
+            QuickModule(title: "活动广场", icon: "sparkles", color: .blue, tab: .activities, route: nil),
+            QuickModule(title: "我的活动", icon: "person.text.rectangle", color: .indigo, tab: .mine, route: nil),
+            QuickModule(title: "待签到", icon: "checkmark.seal.fill", color: .orange, tab: .waitSign, route: nil),
+            QuickModule(title: "奖项申报", icon: "rosette", color: .pink, tab: nil, route: "https://win.9xueqi.com/#/service/declare"),
+            QuickModule(title: "学生组织", icon: "person.3.fill", color: .purple, tab: nil, route: "https://win.9xueqi.com/#/service/organize"),
+            QuickModule(title: "打卡", icon: "calendar.badge.checkmark", color: .green, tab: nil, route: "https://win.9xueqi.com/#/service/clock"),
+            QuickModule(title: "问卷调查", icon: "list.clipboard.fill", color: .cyan, tab: nil, route: "https://win.9xueqi.com/#/questionList"),
+            QuickModule(title: "学分置换", icon: "arrow.triangle.2.circlepath", color: .mint, tab: nil, route: "https://win.9xueqi.com/#/hourunitDisplaces"),
+            QuickModule(title: "诚信分", icon: "shield.checkered", color: .brown, tab: nil, route: "https://win.9xueqi.com/#/honestValue"),
+            QuickModule(title: "共建活动", icon: "building.2.fill", color: .blue, tab: nil, route: "https://win.9xueqi.com/#/service/community")
+        ]
+    }
+
+    private var homeList: some View {
+        List {
+            if let errorText {
+                errorBanner(errorText)
+            }
+
+            if let info = service.userInfo {
+                Section {
+                    HStack(spacing: 12) {
+                        Image(systemName: "person.crop.circle.fill")
+                            .font(.system(size: 38))
+                            .foregroundStyle(.teal)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(info.name.isEmpty ? (service.account ?? "同学") : info.name)
+                                .font(.headline)
+                            let detail = [info.collegeName, info.majorName, info.grade].filter { !$0.isEmpty }.joined(separator: " · ")
+                            if !detail.isEmpty {
+                                Text(detail)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        Button {
+                            selectedTab = .score
+                        } label: {
+                            Text("查学分")
+                                .font(.caption.weight(.medium))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(Color.teal.opacity(0.12), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.teal)
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+
+            if !waitSigns.isEmpty {
+                Section("待签到提醒") {
+                    ForEach(waitSigns.prefix(3)) { item in
+                        NavigationLink {
+                            XgYjActivityDetailView(
+                                activityID: item.activityId.isEmpty ? item.id : item.activityId,
+                                initialTitle: item.name
+                            )
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(item.name)
+                                        .font(.subheadline.weight(.medium))
+                                        .lineLimit(1)
+                                    if !item.startTime.isEmpty {
+                                        Text(item.startTime)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer()
+                                Text(item.signStatusText)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.orange)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Section("常用功能") {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 14) {
+                    ForEach(quickModules) { module in
+                        Button {
+                            if let tab = module.tab {
+                                selectedTab = tab
+                            } else if let route = module.route {
+                                webRoute = WebDestination(title: module.title, url: route)
+                            }
+                        } label: {
+                            VStack(spacing: 6) {
+                                Image(systemName: module.icon)
+                                    .font(.system(size: 18, weight: .semibold))
+                                    .foregroundStyle(module.color)
+                                    .frame(width: 40, height: 40)
+                                    .background(module.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                                Text(module.title)
+                                    .font(.caption2)
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 6)
+            }
+
+            Section {
+                if activities.isEmpty {
+                    if isLoading {
+                        loadingRow("正在加载近期活动…")
+                    } else {
+                        Text("暂无近期活动")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    ForEach(activities.prefix(5)) { item in
+                        NavigationLink {
+                            XgYjActivityDetailView(activityID: item.id, initialTitle: item.name)
+                        } label: {
+                            activityRow(item)
+                        }
+                    }
+                    Button {
+                        selectedTab = .activities
+                    } label: {
+                        HStack {
+                            Text("查看全部活动")
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                }
+            } header: {
+                Text("近期活动")
+            }
+        }
+        .refreshable {
+            await loadHome()
         }
     }
 
@@ -415,6 +579,10 @@ struct XgYjView: View {
 
     private func refreshCurrentTab(force: Bool) async {
         switch selectedTab {
+        case .home:
+            if force || activities.isEmpty {
+                await loadHome()
+            }
         case .score:
             if force || (summary == nil && transcript.isEmpty) {
                 await loadScores()
@@ -432,6 +600,21 @@ struct XgYjView: View {
                 await loadWaitSign()
             }
         }
+    }
+
+    private func loadHome() async {
+        isLoading = true
+        errorText = nil
+        do {
+            async let activitiesTask = service.fetchActivities(search: "")
+            async let waitSignTask = service.fetchWaitSign()
+            let (acts, signs) = try await (activitiesTask, waitSignTask)
+            activities = acts.list
+            waitSigns = signs.list
+        } catch {
+            errorText = error.localizedDescription
+        }
+        isLoading = false
     }
 
     private func loadScores() async {
