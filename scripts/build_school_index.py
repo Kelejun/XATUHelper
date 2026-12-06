@@ -209,12 +209,14 @@ def git_commit_sha(repo_path: str) -> str:
 
 def main() -> int:
     repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-    parser = argparse.ArgumentParser(description="Build compressed school index from shiguang_warehouse.")
+    parser = argparse.ArgumentParser(description="Build compressed school index and dedicated scripts from shiguang_warehouse.")
     parser.add_argument("--warehouse", required=True, help="Path to local shiguang_warehouse checkout")
     parser.add_argument("--out-index", default=os.path.join(repo_root, "XatuHelper/Resources/school-index.json.zlib"))
+    parser.add_argument("--out-scripts", default=os.path.join(repo_root, "XatuHelper/Resources/school-scripts.json.zlib"))
     parser.add_argument("--out-license", default=os.path.join(repo_root, "XatuHelper/Resources/shiguang-warehouse-LICENSE.txt"))
     parser.add_argument("--out-notices", default=os.path.join(repo_root, "THIRD_PARTY_NOTICES.md"))
     parser.add_argument("--out-report", default=None)
+    parser.add_argument("--skip-syntax-check", action="store_true", help="Skip node --check on school scripts")
     args = parser.parse_args()
 
     warehouse = os.path.abspath(args.warehouse)
@@ -233,6 +235,7 @@ def main() -> int:
     generic_templates = []
     schools_out = []
     skipped_items = []
+    dedicated_scripts: dict[str, str] = {}
     engine_counts: Counter[str] = Counter()
     total_adapters_scanned = 0
 
@@ -285,20 +288,26 @@ def main() -> int:
             with open(js_path, "r", encoding="utf-8", errors="replace") as jf:
                 js_text = jf.read()
 
-            engine = classify_engine(import_url, js_text, folder)
-            if not engine:
-                skipped_items.append((school_id, school_name, adapter_id, f"custom/non-universal portal ({import_url})"))
-                continue
+            source_path = f"resources/{folder}/{js_rel}"
+            if source_path not in dedicated_scripts:
+                if not args.skip_syntax_check:
+                    check = subprocess.run(["node", "--check", js_path], capture_output=True, text=True)
+                    if check.returncode != 0:
+                        skipped_items.append((school_id, school_name, adapter_id, f"js syntax error: {check.stderr.strip()[:120]}"))
+                        continue
+                dedicated_scripts[source_path] = js_text
 
-            engine_counts[engine] += 1
+            engine = classify_engine(import_url, js_text, folder)
+            engine_counts[engine or "custom"] += 1
             matched_adapters.append({
                 "adapterId": adapter_id,
                 "name": adapter_name or "默认教务",
                 "category": map_category(a.get("category", "")),
                 "url": import_url,
                 "engine": engine,
+                "hasDedicatedScript": True,
                 "maintainer": maintainer,
-                "sourcePath": f"resources/{folder}/{js_rel}",
+                "sourcePath": source_path,
                 "description": description,
             })
 
@@ -322,7 +331,7 @@ def main() -> int:
 
     doc = {
         "metadata": {
-            "schemaVersion": 1,
+            "schemaVersion": 2,
             "sourceRepository": "https://github.com/ShiGuangSchedule/shiguang_warehouse",
             "sourceCommit": commit_sha,
             "sourceLicense": "MIT",
@@ -341,6 +350,21 @@ def main() -> int:
     with open(args.out_index, "wb") as out_f:
         out_f.write(compressed)
 
+    scripts_doc = {
+        "schemaVersion": 1,
+        "sourceRepository": "https://github.com/ShiGuangSchedule/shiguang_warehouse",
+        "sourceCommit": commit_sha,
+        "generatedAt": generated_at,
+        "scriptCount": len(dedicated_scripts),
+        "scripts": dedicated_scripts,
+    }
+    scripts_raw_json = json.dumps(scripts_doc, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    scripts_compressed = raw_deflate(scripts_raw_json)
+
+    os.makedirs(os.path.dirname(os.path.abspath(args.out_scripts)), exist_ok=True)
+    with open(args.out_scripts, "wb") as out_sf:
+        out_sf.write(scripts_compressed)
+
     os.makedirs(os.path.dirname(os.path.abspath(args.out_license)), exist_ok=True)
     shutil.copyfile(license_path, args.out_license)
 
@@ -351,11 +375,11 @@ def main() -> int:
 
 ## ShiGuangSchedule/shiguang_warehouse
 
-XATune 的高校教务入口索引及通用教务适配参考了开源项目 [ShiGuangSchedule/shiguang_warehouse](https://github.com/ShiGuangSchedule/shiguang_warehouse)（基于提交 `{commit_sha}`），并遵循其 **MIT License**：
+XATune 的高校教务入口索引、各高校专属适配脚本及通用教务适配参考了开源项目 [ShiGuangSchedule/shiguang_warehouse](https://github.com/ShiGuangSchedule/shiguang_warehouse)（基于提交 `{commit_sha}`），并遵循其 **MIT License**：
 
 - 原始仓库：<https://github.com/ShiGuangSchedule/shiguang_warehouse>
 - 协议全文备份：`XatuHelper/Resources/shiguang-warehouse-LICENSE.txt`
-- 每所高校适配条目的原始贡献者（`maintainer`）与来源路径（`sourcePath`）均完整保留于 `XatuHelper/Resources/school-index.json.zlib`，并在应用内的选校界面、导入菜单及「开源许可与致谢」页面中公开署名。
+- 每所高校适配条目的原始贡献者（`maintainer`）与来源路径（`sourcePath`）均完整保留于 `XatuHelper/Resources/school-index.json.zlib`，对应高校专属适配脚本完整打包于 `XatuHelper/Resources/school-scripts.json.zlib`，并在应用内的选校界面、导入菜单及「开源许可与致谢」页面中公开署名。
 
 ```text
 {license_text}
@@ -391,7 +415,9 @@ XATune 的高校教务入口索引及通用教务适配参考了开源项目 [Sh
     print(
         f"Built {args.out_index}: {len(schools_out)} schools, {total_included_adapters} adapters, "
         f"{len(generic_templates)} generic templates "
-        f"(raw={len(raw_json)}B, zlib={len(compressed)}B, excluded={len(skipped_items)})"
+        f"(raw={len(raw_json)}B, zlib={len(compressed)}B, excluded={len(skipped_items)})\n"
+        f"Built {args.out_scripts}: {len(dedicated_scripts)} unique scripts "
+        f"(raw={len(scripts_raw_json)}B, zlib={len(scripts_compressed)}B)"
     )
     return 0
 

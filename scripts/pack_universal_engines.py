@@ -36,13 +36,15 @@ def raw_deflate(data: bytes) -> bytes:
     return compressor.compress(data) + compressor.flush()
 
 
-def audit_js_file(path: str, text: str) -> None:
+def audit_js_file(path: str, text: str, allow_bridge_shim: bool = False) -> None:
     try:
         subprocess.run(["node", "--check", path], check=True, capture_output=True, text=True)
     except subprocess.CalledProcessError as exc:
         raise RuntimeError(f"Syntax check failed for {path}:\n{exc.stderr}") from exc
 
     for pattern, reason in FORBIDDEN_PATTERNS:
+        if allow_bridge_shim and "AndroidBridge" in reason:
+            continue
         m = pattern.search(text)
         if m:
             raise RuntimeError(f"Security audit failed for {path}: {reason} ({m.group(0)})")
@@ -64,6 +66,18 @@ def main() -> int:
         common_js = cf.read()
     audit_js_file(common_path, common_js)
 
+    shim_path = os.path.join(args.engines_dir, "shiguang_shim.js")
+    if not os.path.exists(shim_path):
+        print(f"ERROR: missing {shim_path}", file=sys.stderr)
+        return 1
+
+    with open(shim_path, "r", encoding="utf-8") as sf:
+        shiguang_shim_js = sf.read()
+    audit_js_file(shim_path, shiguang_shim_js, allow_bridge_shim=True)
+    if "__XATUNE_SHIGUANG_RUN__" not in shiguang_shim_js:
+        print(f"ERROR: {shim_path} does not define __XATUNE_SHIGUANG_RUN__", file=sys.stderr)
+        return 1
+
     engines = []
     for engine_id, display_name, short_name in ENGINE_SPECS:
         js_path = os.path.join(args.engines_dir, f"{engine_id}.js")
@@ -84,8 +98,9 @@ def main() -> int:
         })
 
     bundle = {
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "common": common_js,
+        "shiguangShim": shiguang_shim_js,
         "engines": engines,
     }
     raw_json = json.dumps(bundle, ensure_ascii=False, separators=(",", ":")).encode("utf-8")

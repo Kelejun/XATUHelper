@@ -8,14 +8,88 @@ struct UniversalImportTarget: Hashable, Identifiable {
     var displayTitle: String
     var adapterName: String
     var urlString: String
-    var engine: TimetableEngineID
+    var engine: TimetableEngineID?
+    var hasDedicatedScript: Bool = false
     var maintainer: String?
     var sourcePath: String?
+
+    var defaultMode: UniversalImportMode {
+        if hasDedicatedScript, let sourcePath, !sourcePath.isEmpty {
+            return .dedicated(sourcePath: sourcePath)
+        }
+        return .universal(engine ?? .zfNew)
+    }
+}
+
+struct BridgeAlertRequest: Identifiable {
+    let id = UUID()
+    let title: String
+    let content: String
+    let confirmText: String
+    private var replyHandler: ((Bool) -> Void)?
+
+    init(title: String, content: String, confirmText: String, reply: @escaping (Bool) -> Void) {
+        self.title = title
+        self.content = content
+        self.confirmText = confirmText
+        self.replyHandler = reply
+    }
+
+    mutating func resolve(_ confirmed: Bool) {
+        let handler = replyHandler
+        replyHandler = nil
+        handler?(confirmed)
+    }
+}
+
+struct BridgeSelectionRequest: Identifiable {
+    let id = UUID()
+    let title: String
+    let items: [String]
+    let defaultIndex: Int
+    private var replyHandler: ((Int?) -> Void)?
+
+    init(title: String, items: [String], defaultIndex: Int, reply: @escaping (Int?) -> Void) {
+        self.title = title
+        self.items = items
+        self.defaultIndex = defaultIndex
+        self.replyHandler = reply
+    }
+
+    mutating func resolve(_ index: Int?) {
+        let handler = replyHandler
+        replyHandler = nil
+        handler?(index)
+    }
+}
+
+struct BridgePromptRequest: Identifiable {
+    let id = UUID()
+    let title: String
+    let tip: String
+    let defaultText: String
+    let validatorFnName: String
+    private var replyHandler: ((String?) -> Void)?
+
+    init(title: String, tip: String, defaultText: String, validatorFnName: String, reply: @escaping (String?) -> Void) {
+        self.title = title
+        self.tip = tip
+        self.defaultText = defaultText
+        self.validatorFnName = validatorFnName
+        self.replyHandler = reply
+    }
+
+    mutating func resolve(_ text: String?) {
+        let handler = replyHandler
+        replyHandler = nil
+        handler?(text)
+    }
 }
 
 enum UniversalImportWebError: Error, LocalizedError {
     case webViewNotReady
     case engineNotFound
+    case dedicatedScriptNotFound
     case invalidResponse
 
     var errorDescription: String? {
@@ -24,6 +98,8 @@ enum UniversalImportWebError: Error, LocalizedError {
             return "网页尚未加载完成，请稍后再试。"
         case .engineNotFound:
             return "未找到对应的教务解析引擎。"
+        case .dedicatedScriptNotFound:
+            return "未找到该校的专属适配脚本，可在右上角菜单切换通用引擎重试。"
         case .invalidResponse:
             return "未能读取网页解析结果，请确认已打开个人课表页。"
         }
@@ -39,6 +115,10 @@ final class UniversalImportWebController: ObservableObject {
     @Published var canGoForward: Bool = false
     @Published var loadError: String?
     @Published var prefersDesktopUA: Bool = false
+    @Published var liveToastMessage: String?
+    @Published var pendingAlert: BridgeAlertRequest?
+    @Published var pendingSelection: BridgeSelectionRequest?
+    @Published var pendingPrompt: BridgePromptRequest?
 
     weak var webView: WKWebView?
     private var initialURL: URL?
@@ -87,14 +167,79 @@ final class UniversalImportWebController: ObservableObject {
     }
 
     func clearSessionData() {
+        cancelPendingInteractions()
+        liveToastMessage = nil
         let store = webView?.configuration.websiteDataStore
         store?.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {}
+    }
+
+    func cancelPendingInteractions() {
+        if var alert = pendingAlert {
+            pendingAlert = nil
+            alert.resolve(false)
+        }
+        if var selection = pendingSelection {
+            pendingSelection = nil
+            selection.resolve(nil)
+        }
+        if var prompt = pendingPrompt {
+            pendingPrompt = nil
+            prompt.resolve(nil)
+        }
+    }
+
+    func resolvePendingAlert(_ confirmed: Bool) {
+        if var alert = pendingAlert {
+            pendingAlert = nil
+            alert.resolve(confirmed)
+        }
+    }
+
+    func resolvePendingSelection(_ index: Int?) {
+        if var selection = pendingSelection {
+            pendingSelection = nil
+            selection.resolve(index)
+        }
+    }
+
+    func resolvePendingPrompt(_ text: String?) {
+        if var prompt = pendingPrompt {
+            pendingPrompt = nil
+            prompt.resolve(text)
+        }
+    }
+
+    func validatePromptInput(_ text: String, validatorFnName: String) async -> String? {
+        let trimmedFn = validatorFnName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedFn.isEmpty, let webView else { return nil }
+        let script = """
+        const fn = (window.__xatuneValidators && window.__xatuneValidators[fnName]) || window[fnName];
+        if (typeof fn !== 'function') return '';
+        const res = fn(inputText);
+        if (typeof res === 'string' && res.trim().length > 0) return res;
+        return '';
+        """
+        do {
+            let raw = try await webView.callAsyncJavaScript(
+                script,
+                arguments: ["fnName": trimmedFn, "inputText": text],
+                in: nil,
+                contentWorld: .page
+            )
+            if let message = raw as? String, !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return message
+            }
+        } catch {
+            return nil
+        }
+        return nil
     }
 
     func extract(engine: TimetableEngineID, termId: String? = nil) async throws -> UniversalImportResult {
         guard let webView else {
             throw UniversalImportWebError.webViewNotReady
         }
+        liveToastMessage = nil
         let bundle = try UniversalImportCatalog.loadBundledEngines()
         guard let script = UniversalImportCatalog.buildExtractionScript(
             bundle: bundle,
@@ -102,6 +247,34 @@ final class UniversalImportWebController: ObservableObject {
             termId: termId
         ) else {
             throw UniversalImportWebError.engineNotFound
+        }
+
+        let raw = try await webView.callAsyncJavaScript(
+            script,
+            arguments: [:],
+            in: nil,
+            contentWorld: .page
+        )
+        guard let jsonString = raw as? String,
+              let data = jsonString.data(using: .utf8) else {
+            throw UniversalImportWebError.invalidResponse
+        }
+        return try JSONDecoder().decode(UniversalImportResult.self, from: data)
+    }
+
+    func extractDedicated(sourcePath: String) async throws -> UniversalImportResult {
+        guard let webView else {
+            throw UniversalImportWebError.webViewNotReady
+        }
+        liveToastMessage = nil
+        let enginesBundle = try UniversalImportCatalog.loadBundledEngines()
+        let scriptsBundle = try UniversalImportCatalog.loadBundledScripts()
+        guard let schoolScript = scriptsBundle.scripts[sourcePath],
+              let script = UniversalImportCatalog.buildDedicatedExtractionScript(
+                  bundle: enginesBundle,
+                  schoolScript: schoolScript
+              ) else {
+            throw UniversalImportWebError.dedicatedScriptNotFound
         }
 
         let raw = try await webView.callAsyncJavaScript(
@@ -126,6 +299,11 @@ struct UniversalImportWebContainer: UIViewRepresentable {
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = true
         config.websiteDataStore = .nonPersistent()
+        config.userContentController.addScriptMessageHandler(
+            context.coordinator,
+            contentWorld: .page,
+            name: "xatuneBridge"
+        )
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
@@ -141,6 +319,11 @@ struct UniversalImportWebContainer: UIViewRepresentable {
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 
     static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        coordinator.cancelPending()
+        uiView.configuration.userContentController.removeScriptMessageHandler(
+            forName: "xatuneBridge",
+            contentWorld: .page
+        )
         uiView.stopLoading()
         uiView.navigationDelegate = nil
         uiView.uiDelegate = nil
@@ -154,11 +337,92 @@ struct UniversalImportWebContainer: UIViewRepresentable {
         Coordinator(controller: controller)
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply {
         private let controller: UniversalImportWebController
 
         init(controller: UniversalImportWebController) {
             self.controller = controller
+        }
+
+        func cancelPending() {
+            Task { @MainActor in
+                controller.cancelPendingInteractions()
+            }
+        }
+
+        func userContentController(
+            _ userContentController: WKUserContentController,
+            didReceive message: WKScriptMessage,
+            replyHandler: @escaping (Any?, String?) -> Void
+        ) {
+            guard message.name == "xatuneBridge",
+                  let payload = message.body as? [String: Any],
+                  let type = payload["type"] as? String else {
+                replyHandler(NSNull(), nil)
+                return
+            }
+
+            Task { @MainActor in
+                switch type {
+                case "toast":
+                    if let text = payload["message"] as? String, !text.isEmpty {
+                        controller.liveToastMessage = text
+                    }
+                    replyHandler(NSNull(), nil)
+
+                case "alert":
+                    let title = (payload["title"] as? String) ?? "提示"
+                    let content = (payload["content"] as? String) ?? ""
+                    let confirmText = (payload["confirmText"] as? String) ?? "确定"
+                    controller.cancelPendingInteractions()
+                    controller.pendingAlert = BridgeAlertRequest(
+                        title: title,
+                        content: content,
+                        confirmText: confirmText.isEmpty ? "确定" : confirmText
+                    ) { confirmed in
+                        replyHandler(confirmed, nil)
+                    }
+
+                case "singleSelection":
+                    let title = (payload["title"] as? String) ?? "请选择"
+                    let items = (payload["items"] as? [String]) ?? []
+                    let defaultIndex = (payload["defaultIndex"] as? Int) ?? 0
+                    controller.cancelPendingInteractions()
+                    controller.pendingSelection = BridgeSelectionRequest(
+                        title: title,
+                        items: items,
+                        defaultIndex: defaultIndex
+                    ) { index in
+                        if let index {
+                            replyHandler(index, nil)
+                        } else {
+                            replyHandler(NSNull(), nil)
+                        }
+                    }
+
+                case "prompt":
+                    let title = (payload["title"] as? String) ?? "请输入"
+                    let tip = (payload["tip"] as? String) ?? ""
+                    let defaultText = (payload["defaultText"] as? String) ?? ""
+                    let validatorFnName = (payload["validatorFnName"] as? String) ?? ""
+                    controller.cancelPendingInteractions()
+                    controller.pendingPrompt = BridgePromptRequest(
+                        title: title,
+                        tip: tip,
+                        defaultText: defaultText,
+                        validatorFnName: validatorFnName
+                    ) { text in
+                        if let text {
+                            replyHandler(text, nil)
+                        } else {
+                            replyHandler(NSNull(), nil)
+                        }
+                    }
+
+                default:
+                    replyHandler(NSNull(), nil)
+                }
+            }
         }
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {

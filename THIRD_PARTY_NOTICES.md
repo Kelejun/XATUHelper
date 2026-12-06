@@ -2,11 +2,11 @@
 
 ## ShiGuangSchedule/shiguang_warehouse
 
-XATune 的高校教务入口索引及通用教务适配参考了开源项目 [ShiGuangSchedule/shiguang_warehouse](https://github.com/ShiGuangSchedule/shiguang_warehouse)（基于提交 `a7d7dde8b8e853bae00b8488eabd5a56fe89a86e`），并遵循其 **MIT License**：
+XATune 的高校教务入口索引、各高校专属适配脚本及通用教务适配参考了开源项目 [ShiGuangSchedule/shiguang_warehouse](https://github.com/ShiGuangSchedule/shiguang_warehouse)（基于提交 `a7d7dde8b8e853bae00b8488eabd5a56fe89a86e`），并遵循其 **MIT License**：
 
 - 原始仓库：<https://github.com/ShiGuangSchedule/shiguang_warehouse>
 - 协议全文备份：`XatuHelper/Resources/shiguang-warehouse-LICENSE.txt`
-- 每所高校适配条目的原始贡献者（`maintainer`）与来源路径（`sourcePath`）均完整保留于 `XatuHelper/Resources/school-index.json.zlib`，并在应用内的选校界面、导入菜单及「开源许可与致谢」页面中公开署名。
+- 每所高校适配条目的原始贡献者（`maintainer`）与来源路径（`sourcePath`）均完整保留于 `XatuHelper/Resources/school-index.json.zlib`，对应高校专属适配脚本完整打包于 `XatuHelper/Resources/school-scripts.json.zlib`，并在应用内的选校界面、导入菜单及「开源许可与致谢」页面中公开署名。
 
 ```text
 MIT License

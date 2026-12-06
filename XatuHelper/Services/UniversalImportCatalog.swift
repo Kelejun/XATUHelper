@@ -15,6 +15,9 @@ enum UniversalImportCatalogError: Error, LocalizedError {
 }
 
 enum UniversalImportCatalog {
+    private static let scriptsCacheLock = NSLock()
+    private static var cachedBundledScripts: SchoolScriptsBundle?
+
     static func decompressRawDeflate(_ data: Data) throws -> Data {
         try (data as NSData).decompressed(using: .zlib) as Data
     }
@@ -43,6 +46,33 @@ enum UniversalImportCatalog {
             throw UniversalImportCatalogError.missingResource("universal-engines.json.zlib")
         }
         return try loadEngines(from: url)
+    }
+
+    static func loadScripts(from url: URL) throws -> SchoolScriptsBundle {
+        let compressed = try Data(contentsOf: url)
+        let raw = try decompressRawDeflate(compressed)
+        return try JSONDecoder().decode(SchoolScriptsBundle.self, from: raw)
+    }
+
+    static func loadBundledScripts(in bundle: Bundle = .main) throws -> SchoolScriptsBundle {
+        if bundle == .main {
+            scriptsCacheLock.lock()
+            let existing = cachedBundledScripts
+            scriptsCacheLock.unlock()
+            if let existing {
+                return existing
+            }
+        }
+        guard let url = bundle.url(forResource: "school-scripts.json", withExtension: "zlib") else {
+            throw UniversalImportCatalogError.missingResource("school-scripts.json.zlib")
+        }
+        let decoded = try loadScripts(from: url)
+        if bundle == .main {
+            scriptsCacheLock.lock()
+            cachedBundledScripts = decoded
+            scriptsCacheLock.unlock()
+        }
+        return decoded
     }
 
     static func loadUpstreamLicense(from url: URL) throws -> String {
@@ -177,6 +207,56 @@ enum UniversalImportCatalog {
             \(bundle.common)
             \(target.script)
             const result = await window.__XATUNE_EXTRACT__(\(optionsJSON));
+            return JSON.stringify(result);
+        })();
+        """
+    }
+
+    static func extractPromptValidatorNames(from schoolScript: String) -> [String] {
+        guard let regex = try? NSRegularExpression(
+            pattern: #"showPrompt\s*\([^;]*?,\s*["']([A-Za-z_$][A-Za-z0-9_$]*)["']\s*\)"#,
+            options: [.dotMatchesLineSeparators]
+        ) else {
+            return []
+        }
+        let nsRange = NSRange(schoolScript.startIndex..<schoolScript.endIndex, in: schoolScript)
+        var seen = Set<String>()
+        var names: [String] = []
+        for match in regex.matches(in: schoolScript, options: [], range: nsRange) {
+            if match.numberOfRanges >= 2,
+               let range = Range(match.range(at: 1), in: schoolScript) {
+                let name = String(schoolScript[range])
+                if seen.insert(name).inserted {
+                    names.append(name)
+                }
+            }
+        }
+        return names
+    }
+
+    static func buildDedicatedExtractionScript(
+        bundle: UniversalEngineBundle,
+        schoolScript: String
+    ) -> String? {
+        guard let shim = bundle.shiguangShim, !shim.isEmpty else {
+            return nil
+        }
+        let validatorNames = extractPromptValidatorNames(from: schoolScript)
+        let validatorExports = validatorNames.map { name in
+            "try { if (typeof \(name) === 'function') { window.__xatuneValidators['\(name)'] = \(name); } } catch (_) {}"
+        }.joined(separator: "\n")
+
+        return """
+        return await (async function() {
+            \(bundle.common)
+            \(shim)
+            window.__xatuneValidators = Object.create(null);
+            const result = await window.__XATUNE_SHIGUANG_RUN__(function() {
+                \(validatorExports)
+                \(schoolScript)
+                ;
+                \(validatorExports)
+            });
             return JSON.stringify(result);
         })();
         """

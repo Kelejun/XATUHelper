@@ -64,12 +64,60 @@ struct SchoolAdapterEntry: Codable, Hashable, Identifiable {
     var name: String
     var category: SchoolAdapterCategory
     var url: String
-    var engine: TimetableEngineID
+    var engine: TimetableEngineID?
+    var hasDedicatedScript: Bool?
     var maintainer: String
     var sourcePath: String
     var description: String
 
     var id: String { adapterId }
+
+    var hasDedicatedAdapter: Bool {
+        (hasDedicatedScript ?? !sourcePath.isEmpty) && !sourcePath.isEmpty
+    }
+
+    var summaryShortName: String {
+        if hasDedicatedAdapter {
+            if let engine {
+                return "专属适配（\(engine.shortName)）"
+            }
+            return "专属适配"
+        }
+        return engine?.shortName ?? "通用教务"
+    }
+
+    var summaryDisplayName: String {
+        if hasDedicatedAdapter {
+            if let engine {
+                return "本校专属适配 · \(engine.displayName)"
+            }
+            return "本校专属适配"
+        }
+        return engine?.displayName ?? "通用教务"
+    }
+}
+
+enum UniversalImportMode: Hashable {
+    case dedicated(sourcePath: String)
+    case universal(TimetableEngineID)
+
+    var shortName: String {
+        switch self {
+        case .dedicated:
+            return "专属适配"
+        case .universal(let engine):
+            return engine.shortName
+        }
+    }
+
+    var displayName: String {
+        switch self {
+        case .dedicated:
+            return "本校专属适配"
+        case .universal(let engine):
+            return engine.displayName
+        }
+    }
 }
 
 struct SchoolEntry: Codable, Hashable, Identifiable {
@@ -116,7 +164,17 @@ struct UniversalEngineEntry: Codable, Equatable, Identifiable {
 struct UniversalEngineBundle: Codable, Equatable {
     var schemaVersion: Int
     var common: String
+    var shiguangShim: String?
     var engines: [UniversalEngineEntry]
+}
+
+struct SchoolScriptsBundle: Codable, Equatable {
+    var schemaVersion: Int
+    var sourceRepository: String?
+    var sourceCommit: String?
+    var generatedAt: String?
+    var scriptCount: Int?
+    var scripts: [String: String]
 }
 
 struct ContributorAttribution: Hashable, Identifiable {

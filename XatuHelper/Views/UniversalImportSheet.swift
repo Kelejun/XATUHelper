@@ -185,7 +185,7 @@ struct UniversalImportSheet: View {
                         .font(.body)
                         .foregroundStyle(.primary)
                     if school.adapters.count == 1, let adapter = school.adapters.first {
-                        Text("\(adapter.engine.shortName) · 贡献者：\(adapter.maintainer)")
+                        Text("\(adapter.summaryShortName) · 贡献者：\(adapter.maintainer)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else {
@@ -218,6 +218,7 @@ struct UniversalImportSheet: View {
             adapterName: adapter.name,
             urlString: adapter.url,
             engine: adapter.engine,
+            hasDedicatedScript: adapter.hasDedicatedAdapter,
             maintainer: adapter.maintainer,
             sourcePath: adapter.sourcePath
         )
@@ -241,6 +242,7 @@ private struct SchoolAdapterPickerView: View {
                             adapterName: adapter.name,
                             urlString: adapter.url,
                             engine: adapter.engine,
+                            hasDedicatedScript: adapter.hasDedicatedAdapter,
                             maintainer: adapter.maintainer,
                             sourcePath: adapter.sourcePath
                         ))
@@ -258,7 +260,7 @@ private struct SchoolAdapterPickerView: View {
                                         .background(Color.accentColor.opacity(0.12), in: Capsule())
                                         .foregroundStyle(.tint)
                                 }
-                                Text("\(adapter.engine.displayName) · 贡献者：\(adapter.maintainer)")
+                                Text("\(adapter.summaryDisplayName) · 贡献者：\(adapter.maintainer)")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                 if !adapter.description.isEmpty {
@@ -376,7 +378,7 @@ private struct UniversalImportWebStepView: View {
     let onExtracted: (UniversalImportTarget, UniversalImportResult) -> Void
 
     @StateObject private var controller = UniversalImportWebController()
-    @State private var activeEngine: TimetableEngineID
+    @State private var activeMode: UniversalImportMode
     @State private var isExtracting = false
     @State private var statusMessage: String?
     @State private var statusIsError = false
@@ -390,7 +392,7 @@ private struct UniversalImportWebStepView: View {
     ) {
         self.target = target
         self.onExtracted = onExtracted
-        _activeEngine = State(initialValue: target.engine)
+        _activeMode = State(initialValue: target.defaultMode)
     }
 
     private var headerTitle: String {
@@ -450,12 +452,21 @@ private struct UniversalImportWebStepView: View {
                         Label("修改网址…", systemImage: "pencil")
                     }
 
-                    Menu("教务类型：\(activeEngine.shortName)") {
+                    Menu("解析方式：\(activeMode.shortName)") {
+                        if target.hasDedicatedScript, let sourcePath = target.sourcePath, !sourcePath.isEmpty {
+                            Toggle("本校专属适配（推荐）", isOn: Binding(
+                                get: { activeMode == .dedicated(sourcePath: sourcePath) },
+                                set: { on in
+                                    if on { activeMode = .dedicated(sourcePath: sourcePath) }
+                                }
+                            ))
+                            Divider()
+                        }
                         ForEach(TimetableEngineID.allCases) { engine in
                             Toggle(engine.displayName, isOn: Binding(
-                                get: { activeEngine == engine },
+                                get: { activeMode == .universal(engine) },
                                 set: { on in
-                                    if on { activeEngine = engine }
+                                    if on { activeMode = .universal(engine) }
                                 }
                             ))
                         }
@@ -464,7 +475,7 @@ private struct UniversalImportWebStepView: View {
                     Divider()
 
                     Section("适配来源") {
-                        Text("引擎：\(activeEngine.displayName)")
+                        Text("方式：\(activeMode.displayName)")
                         if let maintainer = target.maintainer, !maintainer.isEmpty {
                             Text("贡献者：\(maintainer)")
                         }
@@ -480,7 +491,7 @@ private struct UniversalImportWebStepView: View {
                 Divider()
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(activeEngine.displayName)
+                        Text(activeMode.displayName)
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.secondary)
                         Text(currentHintText)
@@ -521,6 +532,61 @@ private struct UniversalImportWebStepView: View {
             }
             Button("取消", role: .cancel) {}
         }
+        .alert(
+            controller.pendingAlert?.title ?? "提示",
+            isPresented: Binding(
+                get: { controller.pendingAlert != nil },
+                set: { presented in
+                    if !presented {
+                        controller.resolvePendingAlert(false)
+                    }
+                }
+            ),
+            presenting: controller.pendingAlert
+        ) { request in
+            Button(request.confirmText) {
+                controller.resolvePendingAlert(true)
+            }
+            Button("取消", role: .cancel) {
+                controller.resolvePendingAlert(false)
+            }
+        } message: { request in
+            Text(request.content)
+        }
+        .sheet(
+            item: Binding(
+                get: { controller.pendingSelection },
+                set: { newValue in
+                    if newValue == nil {
+                        controller.resolvePendingSelection(nil)
+                    }
+                }
+            )
+        ) { request in
+            BridgeSelectionSheet(request: request) { selectedIndex in
+                controller.resolvePendingSelection(selectedIndex)
+            }
+        }
+        .sheet(
+            item: Binding(
+                get: { controller.pendingPrompt },
+                set: { newValue in
+                    if newValue == nil {
+                        controller.resolvePendingPrompt(nil)
+                    }
+                }
+            )
+        ) { request in
+            BridgePromptSheet(
+                request: request,
+                validate: { text in
+                    await controller.validatePromptInput(text, validatorFnName: request.validatorFnName)
+                },
+                onFinish: { result in
+                    controller.resolvePendingPrompt(result)
+                }
+            )
+        }
         .sheet(isPresented: Binding(
             get: { pendingTerms != nil },
             set: { if !$0 { pendingTerms = nil } }
@@ -538,6 +604,9 @@ private struct UniversalImportWebStepView: View {
     }
 
     private var currentHintText: String {
+        if isExtracting, let liveToast = controller.liveToastMessage, !liveToast.isEmpty {
+            return liveToast
+        }
         if let statusMessage, !statusMessage.isEmpty {
             return statusMessage
         }
@@ -556,7 +625,13 @@ private struct UniversalImportWebStepView: View {
         Task {
             defer { isExtracting = false }
             do {
-                let result = try await controller.extract(engine: activeEngine, termId: termId)
+                let result: UniversalImportResult
+                switch activeMode {
+                case .dedicated(let sourcePath):
+                    result = try await controller.extractDedicated(sourcePath: sourcePath)
+                case .universal(let engine):
+                    result = try await controller.extract(engine: engine, termId: termId)
+                }
                 switch result.status {
                 case .ok:
                     let occurrences = result.toCourseOccurrences()
@@ -567,7 +642,9 @@ private struct UniversalImportWebStepView: View {
                         statusMessage = nil
                         statusIsError = false
                         var effective = target
-                        effective.engine = activeEngine
+                        if case .universal(let engine) = activeMode {
+                            effective.engine = engine
+                        }
                         onExtracted(effective, result)
                     }
                 case .needTerm:
@@ -581,13 +658,145 @@ private struct UniversalImportWebStepView: View {
                     }
                 case .error:
                     statusMessage = result.message.isEmpty
-                        ? "暂未识别到课表，请确认已在个人课表页或切换教务类型。"
+                        ? "暂未识别到课表，请确认已在个人课表页或在右上角菜单切换解析方式。"
                         : result.message
                     statusIsError = true
                 }
             } catch {
                 statusMessage = "解析失败：\(error.localizedDescription)"
                 statusIsError = true
+            }
+        }
+    }
+}
+
+private struct BridgeSelectionSheet: View {
+    let request: BridgeSelectionRequest
+    let onFinish: (Int?) -> Void
+
+    @State private var didResolve = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(Array(request.items.enumerated()), id: \.offset) { index, item in
+                    Button {
+                        guard !didResolve else { return }
+                        didResolve = true
+                        onFinish(index)
+                    } label: {
+                        HStack {
+                            Text(item)
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            if index == request.defaultIndex {
+                                Image(systemName: "checkmark")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tint)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle(request.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") {
+                        guard !didResolve else { return }
+                        didResolve = true
+                        onFinish(nil)
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+private struct BridgePromptSheet: View {
+    let request: BridgePromptRequest
+    let validate: (String) async -> String?
+    let onFinish: (String?) -> Void
+
+    @State private var text: String
+    @State private var errorMessage: String?
+    @State private var isValidating = false
+    @State private var didResolve = false
+
+    init(
+        request: BridgePromptRequest,
+        validate: @escaping (String) async -> String?,
+        onFinish: @escaping (String?) -> Void
+    ) {
+        self.request = request
+        self.validate = validate
+        self.onFinish = onFinish
+        _text = State(initialValue: request.defaultText)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if !request.tip.isEmpty {
+                    Section {
+                        Text(request.tip)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Section {
+                    TextField("请输入内容", text: $text)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+                if let errorMessage, !errorMessage.isEmpty {
+                    Section {
+                        Text(errorMessage)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
+                }
+            }
+            .navigationTitle(request.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") {
+                        guard !didResolve else { return }
+                        didResolve = true
+                        onFinish(nil)
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("确定") {
+                        submit()
+                    }
+                    .disabled(isValidating)
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+
+    private func submit() {
+        guard !didResolve, !isValidating else { return }
+        isValidating = true
+        errorMessage = nil
+        let candidate = text
+        Task {
+            let err = await validate(candidate)
+            await MainActor.run {
+                isValidating = false
+                if let err, !err.isEmpty {
+                    errorMessage = err
+                } else if !didResolve {
+                    didResolve = true
+                    onFinish(candidate)
+                }
             }
         }
     }
