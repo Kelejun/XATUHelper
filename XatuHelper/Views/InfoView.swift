@@ -143,7 +143,8 @@ struct InfoView: View {
                         VStack(alignment: .leading, spacing: 26) {
                             group("教务", entries: [.exam, .grade, .plan, .calendar], columns: columns(for: proxy.size.width))
                             group("生活", entries: [.bill, .netfee, .checkin, .leave], columns: columns(for: proxy.size.width))
-                            group("杂项", entries: [.ehall, .jwgl, .xgyj, .library], columns: columns(for: proxy.size.width))
+                            group("课外", entries: [.library, .xgyj], columns: columns(for: proxy.size.width))
+                            group("杂项", entries: [.ehall, .jwgl], columns: columns(for: proxy.size.width))
                         }
                         .padding(.horizontal, 20)
                         .padding(.top, 4)
@@ -194,14 +195,15 @@ struct InfoView: View {
         return VStack(alignment: .leading, spacing: 28) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("校园服务").font(.largeTitle.bold())
-                Text("教务查询、生活服务与常用网站")
+                Text("教务查询、生活服务、课外拓展与常用网站")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
 
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 24, alignment: .top), count: twoColumns ? 2 : 1), alignment: .leading, spacing: 28) {
                 group("教务查询", entries: [.exam, .grade, .plan, .calendar], columns: [GridItem(.flexible())])
                 group("生活服务", entries: [.bill, .netfee, .checkin, .leave], columns: [GridItem(.flexible())])
-                group("常用网站", entries: [.ehall, .jwgl, .xgyj, .library], columns: [GridItem(.flexible())])
+                group("课外拓展", entries: [.library, .xgyj], columns: [GridItem(.flexible())])
+                group("常用网站", entries: [.ehall, .jwgl], columns: [GridItem(.flexible())])
             }
         }
         .padding(width >= 600 ? 28 : 20)

@@ -232,11 +232,13 @@ struct MainTabView: View {
                         sidebarLink(.checkin)
                         sidebarLink(.leave)
                     }
+                    Section("课外") {
+                        sidebarLink(.library)
+                        sidebarLink(.xgyj)
+                    }
                     Section("杂项") {
                         sidebarLink(.ehall)
                         sidebarLink(.jwgl)
-                        sidebarLink(.xgyj)
-                        sidebarLink(.library)
                     }
                 }
             }
