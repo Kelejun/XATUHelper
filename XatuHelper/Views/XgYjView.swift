@@ -706,7 +706,7 @@ private struct XgYjLoginView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("登录西工印迹（第二课堂）")
                         .font(.headline)
-                    Text("默认已选定西安工业大学，仅保存第二课堂凭据用于自动登录与查询学分活动。")
+                    Text("西工印迹采用与统一身份验证不同的账号密码，请重新登录")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
