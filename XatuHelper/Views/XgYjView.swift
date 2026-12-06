@@ -177,18 +177,6 @@ struct XgYjView: View {
                                     .foregroundStyle(.secondary)
                             }
                         }
-                        Spacer()
-                        Button {
-                            selectedTab = .score
-                        } label: {
-                            Text("查学分")
-                                .font(.caption.weight(.medium))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(Color.teal.opacity(0.12), in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.teal)
                     }
                     .padding(.vertical, 2)
                 }

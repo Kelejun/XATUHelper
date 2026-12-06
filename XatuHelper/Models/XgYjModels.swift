@@ -138,15 +138,26 @@ struct XgYjAchievementSummary: Decodable {
     let requiredScore: String
     let modules: [XgYjAchievementModule]
 
+    private struct UserNode: Decodable {
+        let hours: Double?
+        let score: Double?
+        let hoursText: String?
+        let scoreText: String?
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: DynamicCodingKey.self)
+            hours = c.firstFlexDouble(["hours", "totalHours", "credit"])
+            score = c.firstFlexDouble(["score", "totalScore"])
+            hoursText = c.firstFlexString(["hours", "totalHours", "credit"])
+            scoreText = c.firstFlexString(["score", "totalScore"])
+        }
+    }
+
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: DynamicCodingKey.self)
-        self.totalScore = c.firstFlexString(["totalScore", "score", "credit", "allScore", "sumScore", "hours", "totalHours"]) ?? "0"
-        self.totalHours = c.firstFlexString(["totalHours", "hours", "allHours", "sumHours", "hour"]) ?? "0"
-        self.requiredScore = c.firstFlexString(["needScore", "requiredScore", "targetScore", "minScore", "standardScore"]) ?? ""
 
-        let arrayKeys = ["classifyList", "classifys", "modules", "list", "detailList", "itemList", "items"]
         var parsed: [XgYjAchievementModule] = []
-        for key in arrayKeys {
+        for key in ["tags", "classifyList", "classifys", "modules", "list", "detailList", "itemList", "items"] {
             if let k = DynamicCodingKey(stringValue: key),
                let items = try? c.decodeIfPresent([XgYjAchievementModule].self, forKey: k),
                !items.isEmpty {
@@ -155,6 +166,27 @@ struct XgYjAchievementSummary: Decodable {
             }
         }
         self.modules = parsed
+
+        let userNode: UserNode? = {
+            guard let k = DynamicCodingKey(stringValue: "user") else { return nil }
+            return try? c.decodeIfPresent(UserNode.self, forKey: k)
+        }()
+
+        let tagEarnedSum = parsed.reduce(0.0) { $0 + $1.earned }
+        let tagTargetSum = parsed.reduce(0.0) { $0 + $1.target }
+
+        let resolvedHours = userNode?.hoursText
+            ?? c.firstFlexString(["totalHours", "hours", "allHours", "sumHours", "hour"])
+            ?? (tagEarnedSum > 0 ? XgYjFormat.number(tagEarnedSum) : "0")
+        let resolvedScore = userNode?.hoursText
+            ?? userNode?.scoreText
+            ?? c.firstFlexString(["totalScore", "score", "credit", "allScore", "sumScore"])
+            ?? resolvedHours
+
+        self.totalHours = resolvedHours
+        self.totalScore = resolvedScore
+        self.requiredScore = c.firstFlexString(["needScore", "requiredScore", "targetScore", "minScore", "standardScore"])
+            ?? (tagTargetSum > 0 ? XgYjFormat.number(tagTargetSum) : "")
     }
 }
 
@@ -168,15 +200,15 @@ struct XgYjAchievementModule: Decodable, Identifiable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: DynamicCodingKey.self)
-        let rawName = c.firstFlexString(["classifyName", "name", "title", "moduleName"]) ?? "未分类"
+        let rawName = c.firstFlexString(["name", "classifyName", "title", "moduleName"]) ?? "未分类"
         let rawID = c.firstFlexString(["id", "classifyId"]) ?? rawName
         self.id = rawID
         self.name = rawName
-        let e = c.firstFlexDouble(["score", "hours", "credit", "hasScore", "getScore", "alreadyScore", "completeScore"]) ?? 0
-        let t = c.firstFlexDouble(["needScore", "targetScore", "standardScore", "minScore", "requireScore", "limitScore"]) ?? 0
+        let e = c.firstFlexDouble(["userValue", "score", "hours", "credit", "hasScore", "getScore", "alreadyScore", "completeScore"]) ?? 0
+        let t = c.firstFlexDouble(["minHours", "needScore", "targetScore", "standardScore", "minScore", "requireScore", "limitScore"]) ?? 0
         self.earned = e
         self.target = t
-        self.earnedText = c.firstFlexString(["score", "hours", "credit", "hasScore", "getScore"]) ?? XgYjFormat.number(e)
+        self.earnedText = c.firstFlexString(["userValue", "score", "hours", "credit", "hasScore", "getScore"]) ?? XgYjFormat.number(e)
         self.targetText = t > 0 ? XgYjFormat.number(t) : ""
     }
 }
