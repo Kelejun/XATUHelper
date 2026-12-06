@@ -1,0 +1,217 @@
+import SwiftUI
+
+struct CampusNoticesView: View {
+    @ObservedObject private var service = CampusNoticeService.shared
+    @State private var selectedFilter: Filter = .all
+    @State private var searchText = ""
+    @State private var showsSubscriptions = false
+    @State private var initialSubscriptionsSnapshot: Set<String> = []
+
+    private enum Filter: Hashable {
+        case all
+        case unread
+        case source(String)
+    }
+
+    private var filteredItems: [CampusNoticeItem] {
+        service.items.filter { item in
+            switch selectedFilter {
+            case .all:
+                break
+            case .unread:
+                if service.isRead(item.id) { return false }
+            case .source(let id):
+                if item.sourceID != id { return false }
+            }
+
+            let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !q.isEmpty {
+                return item.title.localizedCaseInsensitiveContains(q)
+                    || item.sourceName.localizedCaseInsensitiveContains(q)
+                    || item.sourceShortName.localizedCaseInsensitiveContains(q)
+            }
+            return true
+        }
+    }
+
+    private var unreadCount: Int {
+        service.items.reduce(0) { $0 + (service.isRead($1.id) ? 0 : 1) }
+    }
+
+    var body: some View {
+        Group {
+            if service.subscribedSourceIDs.isEmpty {
+                ContentUnavailableView {
+                    Label("还没有订阅通知源", systemImage: "newspaper")
+                } description: {
+                    Text("选择你关注的学院或校级部门，通知会按时间聚合在这里。")
+                } actions: {
+                    Button("选择订阅") {
+                        openSubscriptions()
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            } else if filteredItems.isEmpty && !service.isRefreshing {
+                ContentUnavailableView {
+                    Label(searchText.isEmpty ? "暂无通知" : "没有匹配的通知", systemImage: "tray")
+                } description: {
+                    Text(searchText.isEmpty ? "下拉刷新试试，或调整筛选条件。" : "换个关键词试试。")
+                } actions: {
+                    if selectedFilter != .all {
+                        Button("查看全部") {
+                            selectedFilter = .all
+                        }
+                    } else {
+                        Button("刷新") {
+                            Task { await service.refresh() }
+                        }
+                    }
+                }
+            } else {
+                List {
+                    filterStripSection
+
+                    if !service.failures.isEmpty {
+                        failureBannerSection
+                    }
+
+                    Section {
+                        ForEach(filteredItems) { item in
+                            NavigationLink {
+                                CampusNoticeDetailView(item: item)
+                            } label: {
+                                noticeRow(item)
+                            }
+                        }
+                    }
+                }
+                .listStyle(.insetGrouped)
+            }
+        }
+        .navigationTitle("院部通知")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $searchText, prompt: "搜索标题或发布单位")
+        .refreshable {
+            await service.refresh()
+        }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    openSubscriptions()
+                } label: {
+                    Label("订阅", systemImage: "slider.horizontal.3")
+                }
+            }
+        }
+        .sheet(isPresented: $showsSubscriptions, onDismiss: {
+            if service.subscribedSourceIDs != initialSubscriptionsSnapshot {
+                if case .source(let id) = selectedFilter, !service.isSubscribed(id) {
+                    selectedFilter = .all
+                }
+                Task { await service.refresh() }
+            }
+        }) {
+            CampusNoticeSubscriptionsSheet()
+        }
+        .task {
+            await service.refreshIfNeeded()
+        }
+    }
+
+    private var filterStripSection: some View {
+        Section {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    filterChip(title: "全部", isSelected: selectedFilter == .all) {
+                        selectedFilter = .all
+                    }
+                    filterChip(
+                        title: unreadCount > 0 ? "未读 \(unreadCount)" : "未读",
+                        isSelected: selectedFilter == .unread
+                    ) {
+                        selectedFilter = .unread
+                    }
+                    ForEach(service.subscribedSources) { source in
+                        filterChip(
+                            title: source.shortName,
+                            isSelected: selectedFilter == .source(source.id)
+                        ) {
+                            selectedFilter = .source(source.id)
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+            .listRowBackground(Color.clear)
+        }
+    }
+
+    private var failureBannerSection: some View {
+        Section {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "wifi.exclamationmark")
+                    .foregroundStyle(.orange)
+                    .font(.subheadline)
+                    .padding(.top, 2)
+                Text("部分源本次未获取到最新内容：" + service.failures.map { "\($0.sourceName)(\($0.message))" }.joined(separator: "、"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    private func filterChip(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(isSelected ? Color.accentColor : Color(.secondarySystemGroupedBackground))
+                .foregroundStyle(isSelected ? Color.white : Color.primary)
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func noticeRow(_ item: CampusNoticeItem) -> some View {
+        let isRead = service.isRead(item.id)
+        return HStack(alignment: .top, spacing: 10) {
+            Circle()
+                .fill(isRead ? Color.clear : Color.accentColor)
+                .frame(width: 7, height: 7)
+                .padding(.top, 7)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(item.title)
+                    .font(.subheadline.weight(isRead ? .regular : .medium))
+                    .foregroundStyle(isRead ? .secondary : .primary)
+                    .lineLimit(3)
+
+                HStack(spacing: 8) {
+                    Text(item.sourceShortName)
+                        .font(.caption2.weight(.medium))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Color.accentColor.opacity(0.12))
+                        .foregroundStyle(Color.accentColor)
+                        .clipShape(Capsule())
+
+                    Text(item.publishedDate)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+
+                    Spacer()
+                }
+            }
+        }
+        .padding(.vertical, 3)
+    }
+
+    private func openSubscriptions() {
+        initialSubscriptionsSnapshot = service.subscribedSourceIDs
+        showsSubscriptions = true
+    }
+}

@@ -85,4 +85,10 @@ swiftc -module-cache-path "$build_dir/modules" \
   tests/UniversalImportTests.swift \
   -o "$build_dir/universal-import"
 "$build_dir/universal-import"
+swiftc -module-cache-path "$build_dir/modules" \
+  XatuHelper/Models/CampusNoticeModels.swift \
+  XatuHelper/Services/CampusNoticeParser.swift \
+  tests/CampusNoticeParserTests.swift \
+  -o "$build_dir/campus-notice-parser"
+"$build_dir/campus-notice-parser"
 node tests/universal-engines.test.mjs
