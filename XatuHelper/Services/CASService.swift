@@ -240,7 +240,8 @@ struct CASService {
     }
 
     /// 借已有的统一身份认证会话换取本科教务系统（jwgl2018）会话。
-    /// 若 CAS 本身失效抛 `.sessionExpired`；若 CAS 有效但本科教务拒绝或无权限，抛 `.academicUnsupported`。
+    /// 只有统一认证明确提示「无权限访问该应用」时才抛 `.academicUnsupported`（研究生账号的表现）；
+    /// 重定向循环、被弹回登录页等都按会话失效抛 `.sessionExpired`，交给上层清 cookie 重试。
     func establishEamsSession() async throws {
         let url = Self.eamsEntryURL()
         let data: Data
@@ -249,10 +250,7 @@ struct CASService {
             (data, response) = try await Net.session.data(from: url)
         } catch {
             if EamsService.isRedirectLoop(error) {
-                if await Self.silentRenew() {
-                    EamsService.lastError = "本科教务换票发生重定向循环（CAS 会话有效）"
-                    throw AppError.academicUnsupported
-                }
+                EamsService.lastError = "本科教务换票发生重定向循环\(Net.redirectTrail)"
                 throw AppError.sessionExpired
             }
             throw AppError.network(Net.describe(error))
@@ -260,6 +258,12 @@ struct CASService {
 
         let host = (response.url?.host ?? "").lowercased()
         let html = String(data: data, encoding: .utf8) ?? ""
+
+        if Self.isApplicationAccessDenied(html: html) {
+            EamsService.lastError = "统一认证提示无权限访问本科教务（\(host)）"
+            throw AppError.academicUnsupported
+        }
+
         if host.contains("authserver") || html.contains("id=\"pwdEncryptSalt\"") {
             throw AppError.sessionExpired
         }
@@ -267,29 +271,30 @@ struct CASService {
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 200
         if statusCode >= 400 {
             EamsService.lastError = "本科教务返回 HTTP \(statusCode)"
-            throw AppError.academicUnsupported
+            throw AppError.network("本科教务返回 HTTP \(statusCode)")
         }
 
-        if Self.looksLikeUnsupportedEamsLanding(host: host, html: html) {
-            EamsService.lastError = "本科教务未返回有效学生主页"
-            throw AppError.academicUnsupported
+        if !host.contains("jwgl2018") || html.contains("loginExt.action") && html.contains("name=\"password\"") {
+            EamsService.lastError = "本科教务换票后落在 \(host)"
+            throw AppError.sessionExpired
         }
     }
 
-    static func looksLikeUnsupportedEamsLanding(host: String, html: String) -> Bool {
-        if !host.contains("jwgl2018") {
-            return true
-        }
-        if html.contains("loginExt.action") || html.contains("name=\"password\"") {
-            return true
-        }
-        let deniedHints = [
-            "没有权限", "无权访问", "无权限", "用户不存在", "非本科", "未找到该用户", "账号不存在", "访问受限"
+    /// 统一认证对没有本科教务应用权限的账号（如研究生）给出的提示，措辞可能有出入，按关键词匹配
+    static func isApplicationAccessDenied(html: String) -> Bool {
+        let text = html.strippingTags
+        let hints = [
+            "无权限访问该应用", "无权限访问此应用", "无权访问该应用", "无权访问此应用",
+            "没有权限访问该应用", "没有访问该应用的权限", "无权限访问该服务", "无权访问该服务",
+            "未被授权访问该应用", "应用未授权", "您没有访问权限", "无访问权限"
         ]
-        if deniedHints.contains(where: { html.contains($0) }) {
+        if hints.contains(where: { text.contains($0) || html.contains($0) }) {
             return true
         }
-        return false
+        // 兜底：同时出现「权限」与「应用/服务」且带否定词
+        let mentionsTarget = text.contains("应用") || text.contains("服务")
+        let mentionsDenied = text.contains("无权") || text.contains("没有权限") || text.contains("未授权")
+        return mentionsTarget && mentionsDenied && text.contains("访问")
     }
 
     private func fetch(_ url: URL) async throws -> (Data, URLResponse) {

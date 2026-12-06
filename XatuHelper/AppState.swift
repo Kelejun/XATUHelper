@@ -276,9 +276,10 @@ final class AppState: ObservableObject {
             if let raw = snapshot.kind, let parsed = TableKind(rawValue: raw) {
                 kind = parsed
             }
-            if academicSupportStatus == .unknown,
-               !snapshot.semesterID.isEmpty,
-               snapshot.semesterID != Self.localDefaultSemesterID {
+            if academicSupportStatus != .supported,
+               (snapshot.semesters ?? []).contains(where: { !$0.id.hasPrefix("local-") })
+                || (!snapshot.semesterID.isEmpty && !snapshot.semesterID.hasPrefix("local-")) {
+                // 有本科教务同步过的课表，说明是本科账号；顺带修正旧版本误标的未适配状态
                 academicSupportStatus = .supported
                 Preferences.academicSupportStatus = .supported
             }
@@ -859,7 +860,7 @@ final class AppState: ObservableObject {
         }
         do {
             try await withEamsReloginValue {
-                try await self.cas.establishEamsSession()
+                try await self.renewEamsSession()
                 try await self.bootstrap()
                 if self.selectedSemesterID.isEmpty {
                     self.selectedSemesterID = self.currentSemesterID
@@ -879,7 +880,11 @@ final class AppState: ObservableObject {
             markAcademicUnsupported(notify: notifyIfUnsupported)
         } catch AppError.parseFailed {
             guard expectedGeneration == sessionGeneration else { return }
-            markAcademicUnsupported(notify: notifyIfUnsupported)
+            if hasOfficialAcademicData {
+                handle(AppError.parseFailed)
+            } else {
+                markAcademicUnsupported(notify: notifyIfUnsupported)
+            }
         } catch {
             guard expectedGeneration == sessionGeneration, !Task.isCancelled else { return }
             // 网络波动等非教务拒绝错误不误判为未适配，保留 .unknown 供后续刷新重试
@@ -889,7 +894,45 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// 当前账号是否已经成功同步过本科教务数据（教务学期 ID 不是本地生成的 local-*）
+    private var hasOfficialAcademicData: Bool {
+        semesters.contains { !$0.id.hasPrefix("local-") }
+    }
+
+    private func clearEamsCookies() {
+        for cookie in HTTPCookieStorage.shared.cookies ?? [] where cookie.domain.lowercased().contains("jwgl2018") {
+            HTTPCookieStorage.shared.deleteCookie(cookie)
+        }
+    }
+
+    /// 换取本科教务会话。先清掉教务域的旧 cookie 再换票；仍失败则走一次清空全部 cookie 的完整重登后重试，
+    /// 只有干净会话下仍被拒绝才把 `.academicUnsupported` 抛给上层。
+    private func renewEamsSession() async throws {
+        clearEamsCookies()
+        let firstError: Error
+        do {
+            try await cas.establishEamsSession()
+            return
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            firstError = error
+        }
+        if case AppError.network = firstError { throw firstError }
+        if case AppError.academicUnsupported = firstError { throw firstError }
+        guard let saved = Preferences.studentID,
+              let password = Keychain.loadPassword(account: saved), !password.isEmpty else {
+            throw firstError
+        }
+        try Task.checkCancellation()
+        try await rawRelogin()
+        try await cas.establishEamsSession()
+    }
+
     private func markAcademicUnsupported(notify: Bool) {
+        // 成功同步过本科教务的账号不自动降级，避免临时故障把本科生误判为研究生
+        guard !hasOfficialAcademicData else { return }
+        let wasUnsupported = academicSupportStatus == .unsupported
         academicSupportStatus = .unsupported
         Preferences.academicSupportStatus = .unsupported
         errorMessage = nil
@@ -899,7 +942,7 @@ final class AppState: ObservableObject {
         ensureLocalDefaultSemesterIfNeeded()
         rebuildTimetable()
         publishWidgetSnapshot()
-        if notify {
+        if notify && !wasUnsupported {
             showNotice(InAppNotice(
                 kind: .academicUnsupported,
                 message: "课表、考试和成绩暂未适配研究生教务，电费、图书馆等功能可正常使用"
@@ -1167,8 +1210,7 @@ final class AppState: ObservableObject {
             do {
                 return try await checkedOperation()
             } catch AppError.academicUnsupported {
-                markAcademicUnsupported(notify: true)
-                throw AppError.academicUnsupported
+                // 落到下方的干净会话重试
             } catch let error as AppError {
                 guard isRecoverable(error) else { throw error }
             } catch {
@@ -1176,16 +1218,16 @@ final class AppState: ObservableObject {
             }
             guard generation == sessionGeneration else { throw CancellationError() }
             try await performRelogin()
-            do {
-                try await cas.establishEamsSession()
-            } catch AppError.academicUnsupported {
-                guard generation == sessionGeneration else { throw CancellationError() }
-                markAcademicUnsupported(notify: true)
-                throw AppError.academicUnsupported
-            }
+            guard generation == sessionGeneration else { throw CancellationError() }
+            try await renewEamsSession()
             return try await checkedOperation()
         } catch AppError.academicUnsupported {
             guard generation == sessionGeneration else { throw CancellationError() }
+            if hasOfficialAcademicData {
+                let error = AppError.loginFailed("本科教务暂时无法访问，请稍后下拉重试")
+                _ = contentErrorDescription(error)
+                throw error
+            }
             markAcademicUnsupported(notify: true)
             throw AppError.academicUnsupported
         } catch {

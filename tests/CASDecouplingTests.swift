@@ -69,24 +69,33 @@ struct CASDecouplingTests {
             "已跳转到非 authserver 校园业务页且无登录表单应判定为登录成功"
         )
 
-        // 3. 本科教务未适配落地页判定
+        // 3. 统一认证「无权限访问该应用」判定（研究生访问本科教务）
         expect(
-            CASService.looksLikeUnsupportedEamsLanding(
-                host: "jwgl2018.xatu.edu.cn",
-                html: "<html><body>很抱歉，您没有权限访问该系统</body></html>"
+            CASService.isApplicationAccessDenied(
+                html: "<html><body><div>很抱歉，您无权限访问该应用</div></body></html>"
             ),
-            "包含无权限提示的教务页应识别为未适配"
+            "包含「无权限访问该应用」应识别为未适配"
         )
         expect(
-            CASService.looksLikeUnsupportedEamsLanding(
-                host: "jwgl2018.xatu.edu.cn",
+            CASService.isApplicationAccessDenied(
+                html: "<html><body><p>您没有访问该应用的权限，请联系管理员</p></body></html>"
+            ),
+            "包含「没有访问该应用的权限」应识别为未适配"
+        )
+        expect(
+            CASService.isApplicationAccessDenied(
+                html: "<html><body>当前账号未授权访问此服务</body></html>"
+            ),
+            "包含否定词+访问+服务应识别为未适配"
+        )
+        expect(
+            !CASService.isApplicationAccessDenied(
                 html: "<form action=\"loginExt.action\"><input name=\"password\"></form>"
             ),
-            "被弹回树维本地登录页应识别为未适配"
+            "树维本地登录页不应误判为无权限访问该应用"
         )
         expect(
-            !CASService.looksLikeUnsupportedEamsLanding(
-                host: "jwgl2018.xatu.edu.cn",
+            !CASService.isApplicationAccessDenied(
                 html: "<html><body>树维教务系统首页 欢迎同学</body></html>"
             ),
             "正常本科教务主页不应误判为未适配"
