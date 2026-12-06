@@ -20,8 +20,16 @@ struct UniversalImportSheet: View {
         case licenses
     }
 
+    private func isSelfSchool(_ school: SchoolEntry) -> Bool {
+        school.id.caseInsensitiveCompare("XATU") == .orderedSame
+    }
+
     private var schools: [SchoolEntry] {
-        Self.cachedIndex?.schools ?? []
+        let all = Self.cachedIndex?.schools ?? []
+        if app.isStandaloneMode {
+            return all
+        }
+        return all.filter { !isSelfSchool($0) }
     }
 
     private var filteredSchools: [SchoolEntry] {
@@ -221,7 +229,13 @@ struct UniversalImportSheet: View {
 
     @ViewBuilder
     private func schoolRow(_ school: SchoolEntry) -> some View {
+        let selfSchool = isSelfSchool(school)
         Button {
+            if selfSchool {
+                dismiss()
+                app.leaveStandaloneMode()
+                return
+            }
             rememberSchoolSelection(school.id)
             if school.adapters.count == 1, let adapter = school.adapters.first {
                 path.append(.web(makeTarget(school: school, adapter: adapter)))
@@ -234,7 +248,11 @@ struct UniversalImportSheet: View {
                     Text(school.name)
                         .font(.body)
                         .foregroundStyle(.primary)
-                    if school.adapters.count == 1, let adapter = school.adapters.first {
+                    if selfSchool {
+                        Text("本校账号 · 前往 App 登录页")
+                            .font(.caption)
+                            .foregroundStyle(.tint)
+                    } else if school.adapters.count == 1, let adapter = school.adapters.first {
                         Text("\(adapter.summaryShortName) · 贡献者：\(adapter.maintainer)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -1168,9 +1186,11 @@ private struct UniversalImportPreviewView: View {
 
             Section("导入设置") {
                 TextField("学期名称", text: $semesterName)
-                Picker("导入方式", selection: $importMode) {
-                    Text("新建本地学期").tag(StandaloneImportMode.newSemester)
-                    Text("覆盖当前学期").tag(StandaloneImportMode.overwriteCurrent)
+                if app.isStandaloneMode {
+                    Picker("导入方式", selection: $importMode) {
+                        Text("新建本地学期").tag(StandaloneImportMode.newSemester)
+                        Text("覆盖当前学期").tag(StandaloneImportMode.overwriteCurrent)
+                    }
                 }
                 DatePicker("第 1 周周一", selection: $weekOneDate, displayedComponents: .date)
                 Text("将对齐为周一：\(StandaloneSemester.formatDayKey(alignedMonday))")
@@ -1245,7 +1265,7 @@ private struct UniversalImportPreviewView: View {
             .background(.bar)
         }
         .onAppear {
-            if app.occurrences.isEmpty {
+            if !app.isStandaloneMode || app.occurrences.isEmpty {
                 importMode = .overwriteCurrent
             }
         }

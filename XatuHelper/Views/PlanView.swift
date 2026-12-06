@@ -11,35 +11,51 @@ struct PlanView: View {
 
     var body: some View {
         List {
-            if app.planLoading && app.plan.sections.isEmpty {
+            if app.isAcademicUnsupported {
                 Section {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text("正在读学业完成情况…").foregroundStyle(.secondary)
+                    ContentUnavailableView {
+                        Label("暂未适配研究生教务", systemImage: "graduationcap")
+                    } description: {
+                        Text("当前账号暂不支持同步学业完成情况，电费、图书馆、通知公告等校园服务可正常使用。")
+                    } actions: {
+                        Button("重新检测") {
+                            Task { await app.retryAcademicDetection() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(app.isProbingAcademic)
                     }
                 }
-            }
-
-            if let error = app.planError, !app.planLoading {
-                Section {
-                    Text(error).font(.footnote).foregroundStyle(.secondary)
-                    Button("重新读一次") { Task { await app.refreshPlan() } }
-                    Button("在网页里打开") { showWebPage = true }
-                } header: {
-                    Text("没读出来")
-                }
-            }
-
-            if !app.plan.sections.isEmpty {
-                if searchText.isEmpty {
-                    overview
-                    Section("各板块完成情况") {
-                        ForEach(filteredSections) { section in
-                            moduleRow(section)
+            } else {
+                if app.planLoading && app.plan.sections.isEmpty {
+                    Section {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("正在读学业完成情况…").foregroundStyle(.secondary)
                         }
                     }
-                } else {
-                    searchResults
+                }
+
+                if let error = app.planError, !app.planLoading {
+                    Section {
+                        Text(error).font(.footnote).foregroundStyle(.secondary)
+                        Button("重新读一次") { Task { await app.refreshPlan() } }
+                        Button("在网页里打开") { showWebPage = true }
+                    } header: {
+                        Text("没读出来")
+                    }
+                }
+
+                if !app.plan.sections.isEmpty {
+                    if searchText.isEmpty {
+                        overview
+                        Section("各板块完成情况") {
+                            ForEach(filteredSections) { section in
+                                moduleRow(section)
+                            }
+                        }
+                    } else {
+                        searchResults
+                    }
                 }
             }
         }

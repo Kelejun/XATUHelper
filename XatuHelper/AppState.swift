@@ -10,6 +10,7 @@ enum InAppNoticeKind: String, Identifiable {
     case grade
     case loginFailure
     case sessionExpired
+    case academicUnsupported
     case tipThankYou
 
     var id: String { rawValue }
@@ -20,6 +21,7 @@ enum InAppNoticeKind: String, Identifiable {
         case .grade: return "有新的成绩公布"
         case .loginFailure: return "登录失败"
         case .sessionExpired: return "登录已过期"
+        case .academicUnsupported: return "暂未适配研究生教务"
         case .tipThankYou: return "感谢你的赞助支持"
         }
     }
@@ -45,8 +47,13 @@ final class AppState: ObservableObject {
     static let standaloneAccountID = "__standalone__"
 
     @Published private(set) var appMode: AppMode = .unauthenticated
+    @Published private(set) var academicSupportStatus: AcademicSupportStatus = .unknown
+    @Published private(set) var isProbingAcademic = false
     var isStandaloneMode: Bool { appMode == .standalone }
     var isCampusMode: Bool { appMode == .campus }
+    var isAcademicUnsupported: Bool { isCampusMode && !isDemoMode && academicSupportStatus == .unsupported }
+    var canUseLocalTimetableImport: Bool { isStandaloneMode || isAcademicUnsupported }
+    private static let localDefaultSemesterID = "local-default"
 
     @Published private(set) var periodSchedule: PeriodScheduleConfig = .xatuDefault
     @Published private(set) var standaloneSemesters: [StandaloneSemester] = []
@@ -186,6 +193,7 @@ final class AppState: ObservableObject {
 
     /// 正在进行的自动登录任务，多个请求共用
     private var reloginTask: Task<Void, Error>?
+    private var academicProbeTask: Task<Void, Never>?
     private let examStore = ExamStore()
     private let gradeStore = GradeStore()
     private let planStore = PlanStore()
@@ -228,6 +236,7 @@ final class AppState: ObservableObject {
         // 先把上次存的登录 cookie 塞回来，再读缓存
         CookieVault.restore()
         studentID = Preferences.studentID ?? ""
+        academicSupportStatus = Preferences.academicSupportStatus
         dorm = Preferences.dorm
         electricityBalance = Preferences.electricityBalance
         electricityCheckedAt = Preferences.electricityCheckedAt
@@ -267,8 +276,24 @@ final class AppState: ObservableObject {
             if let raw = snapshot.kind, let parsed = TableKind(rawValue: raw) {
                 kind = parsed
             }
+            if academicSupportStatus == .unknown,
+               !snapshot.semesterID.isEmpty,
+               snapshot.semesterID != Self.localDefaultSemesterID {
+                academicSupportStatus = .supported
+                Preferences.academicSupportStatus = .supported
+            }
             rebuildTimetable()
             if isCurrentSemester && kind == .student { currentTable = snapshot }
+            isLoggedIn = true
+        } else if Preferences.appMode == .campus,
+                  !studentID.isEmpty,
+                  (Keychain.loadPassword(account: studentID) != nil
+                   || CASService.hasActiveSessionCookie()
+                   || academicSupportStatus == .unsupported) {
+            if academicSupportStatus == .unsupported {
+                ensureLocalDefaultSemesterIfNeeded()
+            }
+            rebuildTimetable()
             isLoggedIn = true
         }
         if currentExamStore.load()?.context != currentSemesterID {
@@ -284,6 +309,10 @@ final class AppState: ObservableObject {
     }
 
     private func clearCampusMemoryState() {
+        academicProbeTask?.cancel()
+        academicProbeTask = nil
+        isProbingAcademic = false
+        academicSupportStatus = .unknown
         exams = []
         currentExams = []
         grades = []
@@ -479,23 +508,68 @@ final class AppState: ObservableObject {
         occurrences: [CourseOccurrence],
         periodSchedule: PeriodScheduleConfig?
     ) {
-        guard isStandaloneMode, var workspace = standaloneWorkspace else { return }
-        let targetSemesterID = workspace.applyImport(
-            schoolName: schoolName,
-            semesterName: semesterName,
-            mode: mode,
-            weekOneMonday: weekOneMonday,
-            occurrences: occurrences,
-            periodSchedule: periodSchedule
-        )
-        workspace.normalize()
-        standaloneStore.save(workspace)
-        if mode == .overwriteCurrent,
-           var accounts = try? editStore.load() {
-            accounts[Self.standaloneAccountID]?[targetSemesterID] = nil
-            try? editStore.save(accounts)
+        if isStandaloneMode, var workspace = standaloneWorkspace {
+            let targetSemesterID = workspace.applyImport(
+                schoolName: schoolName,
+                semesterName: semesterName,
+                mode: mode,
+                weekOneMonday: weekOneMonday,
+                occurrences: occurrences,
+                periodSchedule: periodSchedule
+            )
+            workspace.normalize()
+            standaloneStore.save(workspace)
+            if mode == .overwriteCurrent,
+               var accounts = try? editStore.load() {
+                accounts[Self.standaloneAccountID]?[targetSemesterID] = nil
+                try? editStore.save(accounts)
+            }
+            syncFromStandaloneWorkspace(workspace)
+            publishWidgetSnapshot()
+            PhoneWatchBridge.shared.publish(force: true)
+            Task {
+                await rescheduleNotifications()
+                await syncCalendarIfNeeded()
+            }
+            return
         }
-        syncFromStandaloneWorkspace(workspace)
+
+        guard isAcademicUnsupported else { return }
+        ensureLocalDefaultSemesterIfNeeded()
+        let trimmedName = semesterName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let displayName = trimmedName.isEmpty ? "当前学期" : trimmedName
+        let alignedMonday = Self.mondayOfWeek(containing: weekOneMonday) ?? weekOneMonday
+        let targetID: String
+        if mode == .newSemester {
+            targetID = "local-\(UUID().uuidString.prefix(8))"
+            semesters.insert(Semester(id: targetID, name: displayName), at: 0)
+            currentSemesterID = targetID
+            selectedSemesterID = targetID
+        } else {
+            let currentID = timetableSemesterID.isEmpty ? Self.localDefaultSemesterID : timetableSemesterID
+            targetID = currentID
+            if let index = semesters.firstIndex(where: { $0.id == currentID }) {
+                semesters[index] = Semester(id: currentID, name: displayName, startDate: semesters[index].startDate)
+            } else {
+                semesters = [Semester(id: currentID, name: displayName)]
+            }
+            currentSemesterID = currentID
+            selectedSemesterID = currentID
+            if var accounts = try? editStore.load() {
+                accounts[studentID]?[targetID] = nil
+                try? editStore.save(accounts)
+            }
+        }
+        kind = .student
+        officialOccurrences = occurrences
+        hasHiddenCoursesInSnapshot = true
+        self.weekOneMonday = alignedMonday
+        manualWeekAnchor = .init(semesterID: targetID, monday: alignedMonday)
+        let maxPeriod = occurrences.map(\.period).max() ?? 0
+        unitCount = max(PeriodSchedule.periodCount, maxPeriod)
+        fetchedAt = Date()
+        rebuildTimetable()
+        persist()
         publishWidgetSnapshot()
         PhoneWatchBridge.shared.publish(force: true)
         Task {
@@ -508,7 +582,7 @@ final class AppState: ObservableObject {
 
     /// 某类数据是否已经过期（没数据也算过期）
     func isStale(_ kind: CacheKind) -> Bool {
-        guard !isDemoMode, !isStandaloneMode else { return false }
+        guard !isDemoMode, !isStandaloneMode, !isAcademicUnsupported else { return false }
         if !AcademicRefreshSettings.reduced {
             let now = Date()
             switch kind {
@@ -653,7 +727,7 @@ final class AppState: ObservableObject {
 
     /// 登录后先问一次教务首页，别按自己猜的校历算
     func calibrateFromServer() async {
-        guard !isDemoMode, !isStandaloneMode else { return }
+        guard !isDemoMode, !isStandaloneMode, !isAcademicUnsupported else { return }
         let generation = sessionGeneration
         guard let week = await eams.fetchOfficialWeek(), generation == sessionGeneration, !Task.isCancelled else { return }
         applyOfficialWeek(week)
@@ -666,6 +740,8 @@ final class AppState: ObservableObject {
         guard !isLoading, !isDemoMode else { return }
         sessionGeneration = UUID()
         reloginTask?.cancel()
+        academicProbeTask?.cancel()
+        academicProbeTask = nil
         let generation = sessionGeneration
         pendingPasswordVerified = false
         isLoading = true
@@ -680,10 +756,8 @@ final class AppState: ObservableObject {
             applyPeriodSchedule(.xatuDefault)
             restoreCampusPreferencesIfNeeded()
             setTimetableAccount(student)
-            try await bootstrap()
-            selectedSemesterID = currentSemesterID
-            await calibrateFromServer()
-            try await loadTable()
+            academicSupportStatus = .unknown
+            Preferences.academicSupportStatus = .unknown
             CookieVault.pinAndSave()
             showsWebLogin = false
             dismissNotice()
@@ -691,6 +765,9 @@ final class AppState: ObservableObject {
             Preferences.appMode = .campus
             isLoggedIn = true
             pendingCredentials = nil
+            isLoading = false
+            startAcademicProbeAfterLogin(notifyIfUnsupported: true)
+            return
         } catch {
             if generation == sessionGeneration, !Task.isCancelled {
                 if (error as NSError).domain == NSOSStatusErrorDomain {
@@ -703,50 +780,142 @@ final class AppState: ObservableObject {
         isLoading = false
     }
 
-    /// 网页登录成功后，cookie 已经落进共享存储，这里把该拉的都拉一遍
+    /// 网页登录成功后，cookie 已经落进共享存储，先进入主界面再异步探测本科教务系统
     func completeWebLogin() async {
         guard !isLoading, !isDemoMode else { return }
         isLoading = true
         let session = webLoginSessionID
-        defer { isLoading = false }
         errorMessage = nil
         do {
             applyPeriodSchedule(.xatuDefault)
             restoreCampusPreferencesIfNeeded()
-            if let credentials = pendingCredentials { setTimetableAccount(credentials.student) }
-            try await bootstrap()
-            try Task.checkCancellation()
-            guard session == webLoginSessionID else { return }
-            if selectedSemesterID.isEmpty {
-                selectedSemesterID = currentSemesterID
-            }
-            await calibrateFromServer()
-            try await loadTable()
-
-            try Task.checkCancellation()
-            guard session == webLoginSessionID else { return }
-            CookieVault.pinAndSave()
             if let credentials = pendingCredentials {
+                setTimetableAccount(credentials.student)
                 if pendingPasswordVerified {
                     try Keychain.savePassword(credentials.password, account: credentials.student)
                 }
                 Preferences.studentID = credentials.student
                 pendingCredentials = nil
             }
+            try Task.checkCancellation()
+            guard session == webLoginSessionID else {
+                isLoading = false
+                return
+            }
+            academicSupportStatus = .unknown
+            Preferences.academicSupportStatus = .unknown
+            CookieVault.pinAndSave()
             showsWebLogin = false
             dismissNotice()
             appMode = .campus
             Preferences.appMode = .campus
             isLoggedIn = true
-            await rescheduleNotifications()
-            await syncCalendarIfNeeded()
+            isLoading = false
+            startAcademicProbeAfterLogin(notifyIfUnsupported: true)
+            return
         } catch {
-            guard !Task.isCancelled, session == webLoginSessionID else { return }
+            guard !Task.isCancelled, session == webLoginSessionID else {
+                isLoading = false
+                return
+            }
             if case AppError.parseFailed = error {
                 presentPostAuthFailure(error)
             } else {
                 presentLoginFailure()
             }
+        }
+        isLoading = false
+    }
+
+    private func startAcademicProbeAfterLogin(notifyIfUnsupported: Bool) {
+        academicProbeTask?.cancel()
+        let generation = sessionGeneration
+        academicProbeTask = Task { [weak self] in
+            guard let self else { return }
+            await self.probeAcademicSupport(expectedGeneration: generation, notifyIfUnsupported: notifyIfUnsupported)
+        }
+    }
+
+    /// 手动重新检测当前账号是否支持本科教务系统
+    func retryAcademicDetection() async {
+        guard !isDemoMode, isCampusMode, isLoggedIn, !isProbingAcademic else { return }
+        academicSupportStatus = .unknown
+        Preferences.academicSupportStatus = .unknown
+        let generation = sessionGeneration
+        await probeAcademicSupport(expectedGeneration: generation, notifyIfUnsupported: true)
+    }
+
+    private func probeAcademicSupport(expectedGeneration: UUID, notifyIfUnsupported: Bool) async {
+        guard !isDemoMode, isCampusMode, isLoggedIn, expectedGeneration == sessionGeneration else { return }
+        guard !isProbingAcademic else { return }
+        isProbingAcademic = true
+        isLoading = true
+        errorMessage = nil
+        defer {
+            if expectedGeneration == sessionGeneration {
+                isProbingAcademic = false
+                isLoading = false
+            }
+        }
+        do {
+            try await withEamsReloginValue {
+                try await self.cas.establishEamsSession()
+                try await self.bootstrap()
+                if self.selectedSemesterID.isEmpty {
+                    self.selectedSemesterID = self.currentSemesterID
+                }
+                await self.calibrateFromServer()
+                try await self.loadTable()
+            }
+            guard expectedGeneration == sessionGeneration, !Task.isCancelled else { return }
+            academicSupportStatus = .supported
+            Preferences.academicSupportStatus = .supported
+            CookieVault.pinAndSave()
+            publishWidgetSnapshot()
+            await rescheduleNotifications()
+            await syncCalendarIfNeeded()
+        } catch AppError.academicUnsupported {
+            guard expectedGeneration == sessionGeneration else { return }
+            markAcademicUnsupported(notify: notifyIfUnsupported)
+        } catch AppError.parseFailed {
+            guard expectedGeneration == sessionGeneration else { return }
+            markAcademicUnsupported(notify: notifyIfUnsupported)
+        } catch {
+            guard expectedGeneration == sessionGeneration, !Task.isCancelled else { return }
+            // 网络波动等非教务拒绝错误不误判为未适配，保留 .unknown 供后续刷新重试
+            if !isAcademicUnsupported {
+                handle(error)
+            }
+        }
+    }
+
+    private func markAcademicUnsupported(notify: Bool) {
+        academicSupportStatus = .unsupported
+        Preferences.academicSupportStatus = .unsupported
+        errorMessage = nil
+        examsError = nil
+        gradesError = nil
+        planError = nil
+        ensureLocalDefaultSemesterIfNeeded()
+        rebuildTimetable()
+        publishWidgetSnapshot()
+        if notify {
+            showNotice(InAppNotice(
+                kind: .academicUnsupported,
+                message: "课表、考试和成绩暂未适配研究生教务，电费、图书馆等功能可正常使用"
+            ))
+        }
+    }
+
+    private func ensureLocalDefaultSemesterIfNeeded() {
+        if semesters.isEmpty {
+            semesters = [Semester(id: Self.localDefaultSemesterID, name: "当前学期")]
+        }
+        if currentSemesterID.isEmpty {
+            currentSemesterID = semesters.first?.id ?? Self.localDefaultSemesterID
+        }
+        if selectedSemesterID.isEmpty {
+            selectedSemesterID = currentSemesterID
         }
     }
 
@@ -780,12 +949,12 @@ final class AppState: ObservableObject {
     }
 
     func refresh() async {
-        guard !isDemoMode, !isStandaloneMode else { return }
+        guard !isDemoMode, !isStandaloneMode, !isAcademicUnsupported else { return }
         guard !isLoading else { return }
         isLoading = true
         errorMessage = nil
         do {
-            try await withRelogin {
+            try await withEamsRelogin {
                 if self.studentTableID == nil || self.semesters.isEmpty {
                     try await self.bootstrap()
                     if self.selectedSemesterID.isEmpty {
@@ -794,12 +963,18 @@ final class AppState: ObservableObject {
                 }
                 try await self.loadTable()
             }
+            if academicSupportStatus == .unknown {
+                academicSupportStatus = .supported
+                Preferences.academicSupportStatus = .supported
+            }
             isLoggedIn = true
             publishWidgetSnapshot()
             if isCurrentSemester && kind == .student {
                 await rescheduleNotifications()
                 await syncCalendarIfNeeded()
             }
+        } catch AppError.academicUnsupported {
+            // 状态已在 withEamsRelogin 中切换为未适配
         } catch {
             handle(error)
         }
@@ -843,6 +1018,9 @@ final class AppState: ObservableObject {
         sessionGeneration = UUID()
         reloginTask?.cancel()
         reloginTask = nil
+        academicProbeTask?.cancel()
+        academicProbeTask = nil
+        isProbingAcademic = false
         webLoginSessionID = UUID()
         if isDemoMode {
             isLoggedIn = false
@@ -864,6 +1042,8 @@ final class AppState: ObservableObject {
         XgYjService.shared.clearSession()
         LibraryService.shared.clearSession()
         Preferences.studentID = nil
+        Preferences.academicSupportStatus = .unknown
+        academicSupportStatus = .unknown
         CookieVault.clear()
         HTTPCookieStorage.shared.cookies?.forEach { HTTPCookieStorage.shared.deleteCookie($0) }
         store.clear()
@@ -946,15 +1126,18 @@ final class AppState: ObservableObject {
     // MARK: - 内部
 
     private func reloadTable() async {
+        guard !isAcademicUnsupported else { return }
         isLoading = true
         errorMessage = nil
         do {
-            try await withRelogin { try await self.loadTable() }
+            try await withEamsRelogin { try await self.loadTable() }
             publishWidgetSnapshot()
             if isCurrentSemester && kind == .student {
                 await rescheduleNotifications()
                 await syncCalendarIfNeeded()
             }
+        } catch AppError.academicUnsupported {
+            // 已切换为未适配状态
         } catch {
             handle(error)
         }
@@ -963,6 +1146,53 @@ final class AppState: ObservableObject {
 
     private func withRelogin(_ operation: () async throws -> Void) async throws {
         try await withReloginValue(operation)
+    }
+
+    private func withEamsRelogin(_ operation: () async throws -> Void) async throws {
+        try await withEamsReloginValue(operation)
+    }
+
+    /// 教务专用重登包装：在恢复 CAS 会话后顺带换取本科教务票据；若本科教务明确拒绝该账号，标记为未适配且不退出登录。
+    private func withEamsReloginValue<T>(_ operation: () async throws -> T) async throws -> T {
+        let generation = sessionGeneration
+        func checkedOperation() async throws -> T {
+            try Task.checkCancellation()
+            guard generation == sessionGeneration else { throw CancellationError() }
+            let result = try await operation()
+            try Task.checkCancellation()
+            guard generation == sessionGeneration else { throw CancellationError() }
+            return result
+        }
+        do {
+            do {
+                return try await checkedOperation()
+            } catch AppError.academicUnsupported {
+                markAcademicUnsupported(notify: true)
+                throw AppError.academicUnsupported
+            } catch let error as AppError {
+                guard isRecoverable(error) else { throw error }
+            } catch {
+                guard Net.isTransportProblem(error) else { throw error }
+            }
+            guard generation == sessionGeneration else { throw CancellationError() }
+            try await performRelogin()
+            do {
+                try await cas.establishEamsSession()
+            } catch AppError.academicUnsupported {
+                guard generation == sessionGeneration else { throw CancellationError() }
+                markAcademicUnsupported(notify: true)
+                throw AppError.academicUnsupported
+            }
+            return try await checkedOperation()
+        } catch AppError.academicUnsupported {
+            guard generation == sessionGeneration else { throw CancellationError() }
+            markAcademicUnsupported(notify: true)
+            throw AppError.academicUnsupported
+        } catch {
+            guard generation == sessionGeneration else { throw CancellationError() }
+            _ = contentErrorDescription(error)
+            throw error
+        }
     }
 
     /// 会话过期、或者网络层被 ATS 之类挡住，都是"清掉 cookie 重登一次"能救回来的
@@ -1086,6 +1316,8 @@ final class AppState: ObservableObject {
                                            message: "自动重新登录未成功，请手动重新登录"))
                 }
                 return nil
+            case .academicUnsupported:
+                return nil
             default:
                 return appError.errorDescription
             }
@@ -1096,7 +1328,7 @@ final class AppState: ObservableObject {
     // MARK: - 考试
 
     func refreshExams(semesterID: String? = nil) async {
-        guard !isDemoMode, isCampusMode else { return }
+        guard !isDemoMode, isCampusMode, !isAcademicUnsupported else { return }
         guard !examsLoading else { return }
         examsLoading = true
         examsError = nil
@@ -1104,7 +1336,7 @@ final class AppState: ObservableObject {
             let fallback = selectedSemesterID.isEmpty ? currentSemesterID : selectedSemesterID
             let target = semesterID ?? fallback
             let previous = examContext == target ? exams : []
-            exams = try await withReloginValue { try await self.eams.fetchExams(semesterID: target) }
+            exams = try await withEamsReloginValue { try await self.eams.fetchExams(semesterID: target) }
             examsFetchedAt = Date()
             examContext = target
             examStore.save(exams, at: examsFetchedAt ?? Date(), account: studentID, context: target)
@@ -1128,7 +1360,7 @@ final class AppState: ObservableObject {
     // MARK: - 成绩
 
     func refreshGrades(semesterID: String? = nil, scope: GradeScope? = nil) async {
-        guard !isDemoMode, isCampusMode else { return }
+        guard !isDemoMode, isCampusMode, !isAcademicUnsupported else { return }
         guard !gradesLoading else { return }
         gradesLoading = true
         gradesError = nil
@@ -1138,11 +1370,11 @@ final class AppState: ObservableObject {
             let targetContext = gradeScope == .all ? "all" : (semesterID ?? (selectedSemesterID.isEmpty ? currentSemesterID : selectedSemesterID))
             let previous = gradeContext == targetContext ? grades : []
             if gradeScope == .all {
-                grades = try await withReloginValue { try await self.eams.fetchAllGrades() }
+                grades = try await withEamsReloginValue { try await self.eams.fetchAllGrades() }
             } else {
                 let fallback = selectedSemesterID.isEmpty ? currentSemesterID : selectedSemesterID
                 let target = semesterID ?? fallback
-                grades = try await withReloginValue { try await self.eams.fetchGrades(semesterID: target) }
+                grades = try await withEamsReloginValue { try await self.eams.fetchGrades(semesterID: target) }
             }
             notifyIfNewGrades(previous: previous, current: grades)
             gradeSummary = EamsService.lastGradeSummary
@@ -1216,13 +1448,13 @@ final class AppState: ObservableObject {
     // MARK: - 培养计划
 
     func refreshPlan() async {
-        guard !isDemoMode, isCampusMode else { return }
+        guard !isDemoMode, isCampusMode, !isAcademicUnsupported else { return }
         guard !planLoading else { return }
         planLoading = true
         planError = nil
         let generation = sessionGeneration
         do {
-            plan = try await withReloginValue { try await self.eams.fetchPlan() }
+            plan = try await withEamsReloginValue { try await self.eams.fetchPlan() }
             planFetchedAt = Date()
             planStore.save(plan, at: planFetchedAt ?? Date(), account: studentID, context: "plan")
             await refreshPlanCatalogIfNeeded()
@@ -1239,10 +1471,10 @@ final class AppState: ObservableObject {
 
     /// 教学计划里的课程信息（开课学期 / 学时 / 是否必修）取到一次就存本地
     func refreshPlanCatalogIfNeeded(force: Bool = false) async {
-        guard !isDemoMode, isCampusMode else { return }
+        guard !isDemoMode, isCampusMode, !isAcademicUnsupported else { return }
         guard force || planCatalog.courses.isEmpty else { return }
         do {
-            let courses = try await withReloginValue { try await self.eams.fetchPlanCatalog() }
+            let courses = try await withEamsReloginValue { try await self.eams.fetchPlanCatalog() }
             guard !courses.isEmpty else { return }
             planCatalog = PlanCatalog(updatedAt: Date(), courses: courses)
             PlanCatalogStore.save(planCatalog)
@@ -1363,6 +1595,19 @@ final class AppState: ObservableObject {
         guard isCampusMode else { return }
 
         await refreshElectricityIfNeeded()
+
+        if isAcademicUnsupported {
+            await refreshCalendarIfNeeded()
+            return
+        }
+
+        if academicSupportStatus == .unknown, fetchedAt == nil, !isProbingAcademic {
+            await probeAcademicSupport(expectedGeneration: sessionGeneration, notifyIfUnsupported: true)
+            if isAcademicUnsupported {
+                await refreshCalendarIfNeeded()
+                return
+            }
+        }
 
         if AcademicRefreshSettings.reduced {
             let overdue = [CacheKind.timetable, .grades, .exams].filter { isStale($0) }
@@ -1703,7 +1948,7 @@ final class AppState: ObservableObject {
 
     /// 冷启动后补一次外壳信息：学生/班级记录 ID、学期 tagId，顺便刷新学期列表
     func ensureShell() async {
-        guard !isDemoMode, isCampusMode else { return }
+        guard !isDemoMode, isCampusMode, !isAcademicUnsupported else { return }
         guard studentTableID == nil || semesters.isEmpty else { return }
         do {
             try await bootstrap()
@@ -1772,7 +2017,7 @@ final class AppState: ObservableObject {
     }
 
     var needsRefreshForHiddenCourses: Bool {
-        isLoggedIn && !isDemoMode && isCampusMode && !hasHiddenCoursesInSnapshot
+        isLoggedIn && !isDemoMode && isCampusMode && !isAcademicUnsupported && !hasHiddenCoursesInSnapshot
     }
 
     func refreshHiddenCoursesIfNeeded() async {
@@ -1790,12 +2035,12 @@ final class AppState: ObservableObject {
             }
             return
         }
-        guard let fetchedAt else { return }
+        guard let snapshotDate = fetchedAt ?? (isAcademicUnsupported ? Date() : nil) else { return }
         let snapshot = TimetableSnapshot(
             occurrences: officialOccurrences,
             studentID: studentID,
             semesterID: selectedSemesterID.isEmpty ? currentSemesterID : selectedSemesterID,
-            fetchedAt: fetchedAt,
+            fetchedAt: snapshotDate,
             weekOneMonday: weekOneMonday,
             unitCount: unitCount,
             semesters: semesters,

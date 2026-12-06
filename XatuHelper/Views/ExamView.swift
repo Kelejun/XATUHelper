@@ -71,79 +71,95 @@ struct ExamView: View {
 
     var body: some View {
         List {
-            if let error = app.examsError {
+            if app.isAcademicUnsupported {
                 Section {
-                    Label(error, systemImage: "exclamationmark.circle")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-
-            if app.exams.isEmpty {
-                if app.examsLoading {
-                    Section {
-                        HStack {
-                            ProgressView()
-                            Text("正在查考试安排…").foregroundStyle(.secondary)
+                    ContentUnavailableView {
+                        Label("暂未适配研究生教务", systemImage: "graduationcap")
+                    } description: {
+                        Text("当前账号暂不支持同步考试安排，电费、图书馆、通知公告等校园服务可正常使用。")
+                    } actions: {
+                        Button("重新检测") {
+                            Task { await app.retryAcademicDetection() }
                         }
-                    }
-                } else if app.examsError == nil {
-                    Section {
-                        ContentUnavailableView(
-                            "还没有考试安排", systemImage: "calendar.badge.clock",
-                            description: Text("学校排考后会出现在这里")
-                        )
+                        .buttonStyle(.borderedProminent)
+                        .disabled(app.isProbingAcademic)
                     }
                 }
-                debugSection
             } else {
-                if let exam = nextExam {
+                if let error = app.examsError {
                     Section {
-                        nextExamCard(exam)
-                            .listRowBackground(
-                                LinearGradient(
-                                    colors: [CampusFeatureColors.exam.opacity(0.09), Color(uiColor: .secondarySystemGroupedBackground)],
-                                    startPoint: .topLeading, endPoint: .bottomTrailing
-                                )
+                        Label(error, systemImage: "exclamationmark.circle")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+
+                if app.exams.isEmpty {
+                    if app.examsLoading {
+                        Section {
+                            HStack {
+                                ProgressView()
+                                Text("正在查考试安排…").foregroundStyle(.secondary)
+                            }
+                        }
+                    } else if app.examsError == nil {
+                        Section {
+                            ContentUnavailableView(
+                                "还没有考试安排", systemImage: "calendar.badge.clock",
+                                description: Text("学校排考后会出现在这里")
                             )
-                    }
-                }
-                if !laterGroups.isEmpty {
-                    Section {
-                        ForEach(laterGroups, id: \.key) { group in
-                            dateGroup(group.key, exams: group.items)
                         }
-                    } header: {
-                        sectionHeading("后续考试", count: laterGroups.reduce(0) { $0 + $1.items.count })
                     }
-                }
-                if !pendingExams.isEmpty {
-                    Section {
-                        ForEach(pendingExams) { exam in
-                            examDetails(exam, pending: true)
+                    debugSection
+                } else {
+                    if let exam = nextExam {
+                        Section {
+                            nextExamCard(exam)
+                                .listRowBackground(
+                                    LinearGradient(
+                                        colors: [CampusFeatureColors.exam.opacity(0.09), Color(uiColor: .secondarySystemGroupedBackground)],
+                                        startPoint: .topLeading, endPoint: .bottomTrailing
+                                    )
+                                )
                         }
-                    } header: {
-                        sectionHeading("时间待定", count: pendingExams.count)
                     }
-                }
-                if !completedExams.isEmpty {
-                    Section {
-                        DisclosureGroup(isExpanded: $showsCompleted) {
-                            ForEach(completedExams) { exam in
-                                VStack(alignment: .leading, spacing: 5) {
-                                    Text(dateText(exam.dateKey, format: "M月d日 EEEE"))
-                                        .font(.caption).foregroundStyle(.secondary)
-                                    examDetails(exam)
+                    if !laterGroups.isEmpty {
+                        Section {
+                            ForEach(laterGroups, id: \.key) { group in
+                                dateGroup(group.key, exams: group.items)
+                            }
+                        } header: {
+                            sectionHeading("后续考试", count: laterGroups.reduce(0) { $0 + $1.items.count })
+                        }
+                    }
+                    if !pendingExams.isEmpty {
+                        Section {
+                            ForEach(pendingExams) { exam in
+                                examDetails(exam, pending: true)
+                            }
+                        } header: {
+                            sectionHeading("时间待定", count: pendingExams.count)
+                        }
+                    }
+                    if !completedExams.isEmpty {
+                        Section {
+                            DisclosureGroup(isExpanded: $showsCompleted) {
+                                ForEach(completedExams) { exam in
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text(dateText(exam.dateKey, format: "M月d日 EEEE"))
+                                            .font(.caption).foregroundStyle(.secondary)
+                                        examDetails(exam)
+                                    }
+                                    .padding(.vertical, 5)
                                 }
-                                .padding(.vertical, 5)
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Text("已结束").foregroundStyle(.primary)
+                                    Text("\(completedExams.count) 场")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
                             }
-                        } label: {
-                            HStack(spacing: 8) {
-                                Text("已结束").foregroundStyle(.primary)
-                                Text("\(completedExams.count) 场")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
+                            .tint(.secondary)
                         }
-                        .tint(.secondary)
                     }
                 }
             }

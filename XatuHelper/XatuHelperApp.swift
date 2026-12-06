@@ -195,7 +195,7 @@ struct ContentView: View {
                     switch notice.kind {
                     case .exam: app.deepLink = .exam
                     case .grade: app.deepLink = .grade
-                    case .loginFailure, .sessionExpired, .tipThankYou: break
+                    case .loginFailure, .sessionExpired, .academicUnsupported, .tipThankYou: break
                     }
                     app.dismissNotice()
                 },

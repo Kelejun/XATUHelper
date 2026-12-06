@@ -283,8 +283,12 @@ struct HomeView: View {
                             .transition(.offset(y: 40).combined(with: .opacity))
                     } else {
                         layout {
-                            overviewButton(.timetable, fillHeight: wide) {
-                                scheduleOverview
+                            if app.isAcademicUnsupported && app.occurrences.isEmpty {
+                                academicUnsupportedScheduleCard
+                            } else {
+                                overviewButton(.timetable, fillHeight: wide) {
+                                    scheduleOverview
+                                }
                             }
 
                             supportingCards(fillHeight: wide)
@@ -354,6 +358,37 @@ struct HomeView: View {
         }
     }
 
+    private var academicUnsupportedScheduleCard: some View {
+        let shape = RoundedRectangle(cornerRadius: 20)
+        return VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("暂未适配研究生教务")
+                    .font(.title3.weight(.semibold))
+                Text("课表、考试和成绩暂不支持自动同步；可导入或手动添加课程，电费、图书馆等功能正常可用。")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            Button {
+                showsUniversalImport = true
+            } label: {
+                Label("导入课表", systemImage: "square.and.arrow.down")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+
+            Button {
+                showsAddCourse = true
+            } label: {
+                Label("手动添加课程", systemImage: "plus")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground), in: shape)
+    }
+
     private func supportingCards(fillHeight: Bool) -> some View {
         VStack(alignment: .leading, spacing: 20) {
             if !usesWorkspace && !dynamicTypeSize.isAccessibilitySize {
@@ -377,7 +412,12 @@ struct HomeView: View {
 
     private func examOverview(fillHeight: Bool) -> some View {
         overviewButton(.exam, fillHeight: fillHeight) {
-            if let exam = nextExam {
+            if app.isAcademicUnsupported {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("考试安排").font(.headline)
+                    Text("暂未适配研究生教务").font(.subheadline).foregroundStyle(.secondary)
+                }
+            } else if let exam = nextExam {
                 examCard(exam)
             } else {
                 VStack(alignment: .leading, spacing: 12) {
@@ -522,6 +562,9 @@ struct HomeView: View {
 
     /// 第 N 周 · 今天还有 2 节课 · 下次考试还有 6 天
     private var statusLine: String {
+        if app.isAcademicUnsupported && app.occurrences.isEmpty {
+            return "暂未适配研究生教务 · 校园服务可正常使用"
+        }
         var parts: [String] = []
         if app.isCurrentSemester, app.currentWeek > 0 {
             parts.append("第 \(app.currentWeek) 周")
