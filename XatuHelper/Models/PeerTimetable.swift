@@ -36,6 +36,8 @@ struct PeerTimetable: Identifiable, Codable, Hashable {
     var weekOffset: Int? = nil
     /// 对方学期的第 1 周周一日期（yyyy-MM-dd），用于跨校自动对齐周次与后续提示
     var weekOneMonday: String? = nil
+    /// 对方学期的节次作息时间表（v2 二维码携带，可选）
+    var periodSchedule: PeriodScheduleConfig? = nil
 
     var isManualPeer: Bool { isManual == true }
     var effectiveWeekOffset: Int { weekOffset ?? 0 }

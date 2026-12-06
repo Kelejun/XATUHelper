@@ -279,6 +279,7 @@ do {
 // 7. 跨校二维码携带 weekOneMonday / schoolName、16 节支持、旧版兼容与周次自动对齐
 do {
     let extCourses = makeCourse(id: "p15", key: "kp15", name: "晚间实验", teacher: "陈老师", room: "实验楼402", day: 4, periods: [13, 14, 15, 16], weeks: [1, 2, 3])
+    let customSchedule = PeriodScheduleConfig.standaloneDefault.resized(to: 16)
     let encodedWithMeta = try TimetableShareCodec.encode(
         memberID: "ext12345",
         nickname: "松田同学",
@@ -287,19 +288,53 @@ do {
         occurrences: extCourses,
         options: .full,
         weekOneMonday: "2026-09-02",
-        schoolName: "  广州松田职业学院  "
+        schoolName: "  广州松田职业学院  ",
+        periodSchedule: customSchedule
     )
     let decodedWithMeta = try TimetableShareCodec.decode(encodedWithMeta.text)
+    expect(decodedWithMeta.version == 2, "1.2.0+ QR code encodes as v2")
     expect(decodedWithMeta.weekOneMonday == "2026-08-31", "mid-week weekOneMonday normalizes to Monday 2026-08-31")
     expect(decodedWithMeta.schoolName == "广州松田职业学院", "schoolName round-trips trimmed")
+    expect(decodedWithMeta.periodSchedule?.periodCount == 16, "v2 QR code round-trips 16-period schedule")
+    expect(decodedWithMeta.periodSchedule?.slots.first?.start == "08:00", "v2 QR code preserves period start time")
+    expect(decodedWithMeta.periodSchedule?.allowsJiaoSanEarly == false, "external school schedule does not enable JiaoSan early")
     let decodedBlocks = decodedWithMeta.occurrences.courseBlocks()
     expect(decodedBlocks.count == 1 && decodedBlocks[0].startPeriod == 13 && decodedBlocks[0].endPeriod == 16,
            "periods 13-16 round-trip in QR codec")
 
+    let xatuEncoded = try TimetableShareCodec.encode(
+        memberID: "xatu0001",
+        nickname: "本校同学",
+        semesterID: "2026-2027-1",
+        semesterName: "2026-2027-1",
+        occurrences: makeCourse(id: "x1", key: "kx1", name: "高等数学", teacher: "张老师", room: "教3-201", day: 1, periods: [1, 2], weeks: [1, 2, 3]),
+        options: .full,
+        weekOneMonday: "2026-08-31",
+        schoolName: "西安工业大学",
+        periodSchedule: .xatuDefault
+    )
+    let xatuDecoded = try TimetableShareCodec.decode(xatuEncoded.text)
+    expect(xatuDecoded.version == 2, "campus QR code also encodes as v2")
+    expect(xatuDecoded.schoolName == "西安工业大学", "campus QR code includes schoolName")
+    expect(xatuDecoded.weekOneMonday == "2026-08-31", "campus QR code includes weekOneMonday")
+    expect(xatuDecoded.periodSchedule?.periodCount == 12, "campus QR code includes 12-period schedule")
+    expect(xatuDecoded.periodSchedule?.allowsJiaoSanEarly == true, "campus schedule enables JiaoSan early")
+
     let legacyJson = #"{"v":1,"id":"legacy01","n":"旧版同学","sid":"2026-2027-1","sn":"2026秋","m":1,"b":[[1,1,2,3]]}"#
     let legacyCode = TimetableShareCodec.prefix + Base45.encode(TimetableShareCodec.rawDeflate(Data(legacyJson.utf8))!)
     let decodedLegacy = try TimetableShareCodec.decode(legacyCode)
-    expect(decodedLegacy.weekOneMonday == nil && decodedLegacy.schoolName == nil, "legacy v1 payload decodes with nil weekOneMonday and schoolName")
+    expect(decodedLegacy.version == 1, "legacy v1 payload still decodes cleanly")
+    expect(decodedLegacy.weekOneMonday == nil && decodedLegacy.schoolName == nil && decodedLegacy.periodSchedule == nil,
+           "legacy v1 payload decodes with nil weekOneMonday, schoolName, and periodSchedule")
+
+    let futureJson = #"{"v":3,"id":"future01","n":"未来同学","sid":"2026-2027-1","sn":"2026秋","m":1,"b":[[1,1,2,3]]}"#
+    let futureCode = TimetableShareCodec.prefix + Base45.encode(TimetableShareCodec.rawDeflate(Data(futureJson.utf8))!)
+    do {
+        _ = try TimetableShareCodec.decode(futureCode)
+        expect(false, "v3 QR code should throw unsupportedVersion")
+    } catch let error as TimetableShareCodec.ShareError {
+        expect(error == .unsupportedVersion(3), "v3 QR code throws unsupportedVersion(3)")
+    }
 
     expect(PeerTimetable.alignedWeekOffset(localWeekOneMonday: "2026-09-07", peerWeekOneMonday: "2026-09-07") == 0, "same monday -> offset 0")
     expect(PeerTimetable.alignedWeekOffset(localWeekOneMonday: "2026-09-07", peerWeekOneMonday: "2026-08-31") == 1, "peer started 1w earlier -> +1")

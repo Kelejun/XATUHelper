@@ -95,7 +95,7 @@ enum TimetableQRCodeService {
             cg.interpolationQuality = .none
             qrImage.draw(in: qrRect)
 
-            let footer = "使用 XATune（iOS 1.1.10 / Android 1.1.14 及以上）扫码或从相册导入" as NSString
+            let footer = "对方需更新至 App 1.2.0 或以上才能扫码导入此课表" as NSString
             footer.draw(
                 in: CGRect(x: 92, y: 1120, width: cardWidth - 184, height: 48),
                 withAttributes: [

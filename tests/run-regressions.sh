@@ -77,9 +77,11 @@ swiftc -module-cache-path "$build_dir/modules" \
 "$build_dir/standalone-mode"
 swiftc -module-cache-path "$build_dir/modules" \
   XatuHelper/Models/Course.swift XatuHelper/Models/PeriodSchedule.swift \
+  XatuHelper/Models/PeerTimetable.swift \
   XatuHelper/Models/StandaloneTimetable.swift \
   XatuHelper/Models/UniversalImportModels.swift \
   XatuHelper/Services/UniversalImportCatalog.swift \
+  XatuHelper/Services/AITimetableImportParser.swift \
   tests/UniversalImportTests.swift \
   -o "$build_dir/universal-import"
 "$build_dir/universal-import"

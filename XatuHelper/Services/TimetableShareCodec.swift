@@ -6,7 +6,8 @@ import Foundation
 /// 所有输出字符均落在 QR Alphanumeric 字符集中，iOS 与 Android 双端字节级互通。
 enum TimetableShareCodec {
     static let prefix = "XATUNE1:"
-    static let currentVersion = 1
+    static let currentVersion = 2
+    static let supportedVersions: ClosedRange<Int> = 1...2
     /// QR Version 22 (ECC L) 附近，手机屏幕扫起来轻松迅速
     static let recommendedQRMaxCharacters = 1400
     /// 单个二维码上限保护
@@ -24,6 +25,7 @@ enum TimetableShareCodec {
         var occurrences: [CourseOccurrence]
         var weekOneMonday: String? = nil
         var schoolName: String? = nil
+        var periodSchedule: PeriodScheduleConfig? = nil
     }
 
     struct EncodedResult: Equatable {
@@ -77,10 +79,12 @@ enum TimetableShareCodec {
         /// 完整模式：[[courseIdx, day, start, end, weeksMask]]
         /// 仅忙闲模式：[[day, start, end, weeksMask]]
         var b: [[Int]]
-        /// 第 1 周周一日期（yyyy-MM-dd，可选，v1 向下兼容）
+        /// 第 1 周周一日期（yyyy-MM-dd，可选）
         var w: String? = nil
-        /// 学校名称（可选，v1 向下兼容）
+        /// 学校名称（可选）
         var sc: String? = nil
+        /// 作息时间表（v2，每项为 [start, end]，格式 HH:mm，按节次顺序排列）
+        var ts: [[String]]? = nil
     }
 
     private struct CourseMetaKey: Hashable {
@@ -127,7 +131,8 @@ enum TimetableShareCodec {
         options: ShareContentOptions = .full,
         excludeHiddenCourses: Bool = true,
         weekOneMonday: String? = nil,
-        schoolName: String? = nil
+        schoolName: String? = nil,
+        periodSchedule: PeriodScheduleConfig? = nil
     ) throws -> EncodedResult {
         let maxPeriod = PeriodScheduleConfig.maxPeriodCount
         let filtered = occurrences.filter { item in
@@ -145,6 +150,7 @@ enum TimetableShareCodec {
         let cleanSemesterName = sanitizeText(semesterName, maxLength: 40)
         let normalizedWeekOneMonday = PeerTimetable.normalizeWeekOneMonday(weekOneMonday)
         let cleanSchoolName = schoolName.map { sanitizeText($0, maxLength: 24) }.flatMap { $0.isEmpty ? nil : $0 }
+        let encodedTimeSlots = encodePeriodSchedule(periodSchedule)
 
         let envelope: WireEnvelope
         if options.isBusyOnly {
@@ -180,7 +186,8 @@ enum TimetableShareCodec {
                 c: nil,
                 b: wireBlocks,
                 w: normalizedWeekOneMonday,
-                sc: cleanSchoolName
+                sc: cleanSchoolName,
+                ts: encodedTimeSlots
             )
         } else {
             let blocks = filtered.courseBlocks()
@@ -218,7 +225,8 @@ enum TimetableShareCodec {
                 c: dict,
                 b: wireBlocks,
                 w: normalizedWeekOneMonday,
-                sc: cleanSchoolName
+                sc: cleanSchoolName,
+                ts: encodedTimeSlots
             )
         }
 
@@ -248,7 +256,8 @@ enum TimetableShareCodec {
         includeTeachers: Bool = true,
         excludeHiddenCourses: Bool = true,
         weekOneMonday: String? = nil,
-        schoolName: String? = nil
+        schoolName: String? = nil,
+        periodSchedule: PeriodScheduleConfig? = nil
     ) throws -> EncodedResult {
         let options: ShareContentOptions = mode == .busyOnly
             ? .busyOnly
@@ -262,7 +271,8 @@ enum TimetableShareCodec {
             options: options,
             excludeHiddenCourses: excludeHiddenCourses,
             weekOneMonday: weekOneMonday,
-            schoolName: schoolName
+            schoolName: schoolName,
+            periodSchedule: periodSchedule
         )
     }
 
@@ -284,7 +294,7 @@ enum TimetableShareCodec {
         guard let envelope = try? JSONDecoder().decode(WireEnvelope.self, from: jsonData) else {
             throw ShareError.corruptedPayload
         }
-        guard envelope.v == currentVersion else {
+        guard supportedVersions.contains(envelope.v) else {
             throw ShareError.unsupportedVersion(envelope.v)
         }
         guard let mode = PeerShareMode(rawValue: envelope.m) else {
@@ -379,6 +389,7 @@ enum TimetableShareCodec {
         guard !occurrences.isEmpty else { throw ShareError.emptySchedule }
         let decodedWeekOneMonday = PeerTimetable.normalizeWeekOneMonday(envelope.w)
         let decodedSchoolName = envelope.sc.map { sanitizeText($0, maxLength: 24) }.flatMap { $0.isEmpty ? nil : $0 }
+        let decodedPeriodSchedule = decodePeriodSchedule(envelope.ts, schoolName: decodedSchoolName)
         return Payload(
             version: envelope.v,
             memberID: cleanMemberID,
@@ -388,7 +399,56 @@ enum TimetableShareCodec {
             mode: mode,
             occurrences: occurrences,
             weekOneMonday: decodedWeekOneMonday,
-            schoolName: decodedSchoolName
+            schoolName: decodedSchoolName,
+            periodSchedule: decodedPeriodSchedule
+        )
+    }
+
+    private static func encodePeriodSchedule(_ config: PeriodScheduleConfig?) -> [[String]]? {
+        guard let config else { return nil }
+        let sorted = config.slots.sorted { $0.period < $1.period }
+        guard (PeriodScheduleConfig.minPeriodCount...PeriodScheduleConfig.maxPeriodCount).contains(sorted.count) else {
+            return nil
+        }
+        var rows: [[String]] = []
+        rows.reserveCapacity(sorted.count)
+        for slot in sorted {
+            guard let startMin = PeriodScheduleConfig.parseMinutes(slot.start),
+                  let endMin = PeriodScheduleConfig.parseMinutes(slot.end),
+                  endMin > startMin else {
+                return nil
+            }
+            rows.append([
+                PeriodScheduleConfig.formatMinutes(startMin),
+                PeriodScheduleConfig.formatMinutes(endMin)
+            ])
+        }
+        return rows
+    }
+
+    private static func decodePeriodSchedule(_ raw: [[String]]?, schoolName: String?) -> PeriodScheduleConfig? {
+        guard let raw,
+              (PeriodScheduleConfig.minPeriodCount...PeriodScheduleConfig.maxPeriodCount).contains(raw.count) else {
+            return nil
+        }
+        var slots: [PeriodSlot] = []
+        slots.reserveCapacity(raw.count)
+        for (index, row) in raw.enumerated() {
+            guard row.count == 2,
+                  let startMin = PeriodScheduleConfig.parseMinutes(row[0]),
+                  let endMin = PeriodScheduleConfig.parseMinutes(row[1]),
+                  endMin > startMin else {
+                return nil
+            }
+            slots.append(PeriodSlot(
+                period: index + 1,
+                start: PeriodScheduleConfig.formatMinutes(startMin),
+                end: PeriodScheduleConfig.formatMinutes(endMin)
+            ))
+        }
+        return PeriodScheduleConfig(
+            slots: slots,
+            allowsJiaoSanEarly: schoolName == "西安工业大学"
         )
     }
 

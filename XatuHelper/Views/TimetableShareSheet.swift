@@ -39,7 +39,8 @@ struct TimetableShareSheet: View {
                 options: contentOptions,
                 excludeHiddenCourses: true,
                 weekOneMonday: PeerTimetable.formatWeekOneMonday(app.weekOneMonday),
-                schoolName: app.shareSchoolName
+                schoolName: app.shareSchoolName,
+                periodSchedule: app.periodSchedule
             )
         }
     }
@@ -162,7 +163,7 @@ struct TimetableShareSheet: View {
                     .padding(.top, 4)
                 }
 
-                Text("对方需更新至 iOS 1.1.10 / Android 1.1.14 或以上版本才能扫码导入")
+                Text("对方需更新至 App 1.2.0 或以上才能扫码导入此课表")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)

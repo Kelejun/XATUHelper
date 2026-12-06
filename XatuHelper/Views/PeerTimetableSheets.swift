@@ -387,6 +387,11 @@ struct PeerImportConfirmSheet: View {
                     if let monday = payload.weekOneMonday {
                         LabeledContent("第 1 周周一", value: monday)
                     }
+                    if let schedule = payload.periodSchedule,
+                       let first = schedule.slots.first,
+                       let last = schedule.slots.last {
+                        LabeledContent("作息时间", value: "\(schedule.periodCount) 节（\(first.start)–\(last.end)）")
+                    }
                     LabeledContent("内容", value: PeerTimetable.describeContent(mode: payload.mode, occurrences: payload.occurrences))
                     LabeledContent("课时块", value: "\(blockCount) 项")
                 }
@@ -456,7 +461,8 @@ struct PeerImportConfirmSheet: View {
                             isManual: targetExistingPeer?.isManual,
                             schoolName: cleanSchool.isEmpty ? nil : cleanSchool,
                             weekOffset: clampedOffset == 0 ? nil : clampedOffset,
-                            weekOneMonday: payload.weekOneMonday
+                            weekOneMonday: payload.weekOneMonday,
+                            periodSchedule: payload.periodSchedule
                         )
                         app.savePeerTimetable(peer, replacingPeerID: targetExistingPeer?.id)
                         onSaved(peer, isDifferentLocalSemester)

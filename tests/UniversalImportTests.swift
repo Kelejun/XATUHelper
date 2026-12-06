@@ -17,7 +17,7 @@ struct UniversalImportTests {
         let indexURL = resourcesURL.appendingPathComponent("school-index.json.zlib")
         let indexDoc = try UniversalImportCatalog.loadIndex(from: indexURL)
 
-        check(indexDoc.metadata.schemaVersion == 1, "index schemaVersion == 1")
+        check(indexDoc.metadata.schemaVersion == 2, "index schemaVersion == 2")
         check(indexDoc.metadata.sourceLicense == "MIT", "index sourceLicense == MIT")
         check(indexDoc.metadata.schoolCount >= 180, "expected >= 180 schools, got \(indexDoc.metadata.schoolCount)")
         check(indexDoc.metadata.adapterCount >= 200, "expected >= 200 adapters, got \(indexDoc.metadata.adapterCount)")
@@ -69,7 +69,7 @@ struct UniversalImportTests {
         // 5. Universal engines bundle verification
         let enginesURL = resourcesURL.appendingPathComponent("universal-engines.json.zlib")
         let engineBundle = try UniversalImportCatalog.loadEngines(from: enginesURL)
-        check(engineBundle.schemaVersion == 1, "engine bundle schemaVersion == 1")
+        check(engineBundle.schemaVersion == 2, "engine bundle schemaVersion == 2")
         check(engineBundle.engines.count == TimetableEngineID.allCases.count, "all 10 engines packed")
 
         for engineID in TimetableEngineID.allCases {
@@ -178,6 +178,51 @@ struct UniversalImportTests {
             fallbackSchoolName: "不存在的学校"
         )
         check(resolvedNone == nil, "returns nil when neither matches")
+
+        // 9. AI timetable import parser (xatune-ai-v1, markdown fence, trailing comma, compact fallback)
+        let aiJSON = """
+        好的，这是为您识别的课表：
+        ```json
+        {
+          "schema": "xatune-ai-v1",
+          "school": "示例理工大学",
+          "semester": "2026-2027学年第一学期",
+          "weekOneMonday": "2026-09-02",
+          "timeSlots": [
+            {"period": 1, "start": "8:00", "end": "8:45"},
+            {"period": 2, "start": "08:55", "end": "09:40"},
+            {"period": 3, "start": "10:00", "end": "10:45"},
+            {"period": 4, "start": "10:55", "end": "11:40"},
+            {"period": 5, "start": "14:00", "end": "14:45"},
+            {"period": 6, "start": "14:55", "end": "15:40"},
+          ],
+          "courses": [
+            {"name": "高等数学(上)", "day": 1, "startPeriod": 1, "endPeriod": 2, "weeks": "1-8,10-16", "room": "教A101", "teacher": "张三"},
+            {"name": "物理实验", "day": 2, "startPeriod": 5, "endPeriod": 6, "weeks": "1-6单", "room": "实验楼201"},
+          ],
+        }
+        ```
+        """
+        let aiParsed = try AITimetableImport.parse(aiJSON)
+        check(aiParsed.schoolName == "示例理工大学", "AI parser extracts schoolName")
+        check(aiParsed.result.semesterName == "2026-2027学年第一学期", "AI parser extracts semesterName")
+        check(aiParsed.result.weekOneMonday == "2026-08-31", "AI parser normalizes weekOneMonday to Monday")
+        check(aiParsed.result.toPeriodScheduleConfig()?.periodCount == 6, "AI parser parses valid timeSlots into PeriodScheduleConfig")
+        check(aiParsed.result.courses.count == 2, "AI parser extracts 2 courses")
+        check(aiParsed.result.courses[0].weeks == [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16], "AI parser parses mixed week ranges")
+        check(aiParsed.result.courses[1].weeks == [1, 3, 5], "AI parser parses odd weeks")
+
+        let compactFallback = #"[{"n":"大学英语","d":3,"s":3,"e":4,"w":"2-6双","l":"B202","t":"李四"}]"#
+        let compactParsed = try AITimetableImport.parse(compactFallback)
+        check(compactParsed.result.courses.count == 1 && compactParsed.result.courses[0].weeks == [2, 4, 6],
+              "AI parser supports compact array fallback")
+
+        do {
+            _ = try AITimetableImport.parse(#"{"schema":"xatune-ai-v1","courses":[]}"#)
+            check(false, "empty courses should throw")
+        } catch let error as AITimetableImport.ParseError {
+            check(error == .emptyCourses, "empty courses throws .emptyCourses")
+        }
 
         print("UniversalImportTests passed")
     }

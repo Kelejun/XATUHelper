@@ -14,6 +14,7 @@ struct UniversalImportSheet: View {
     private enum Route: Hashable {
         case adapters(SchoolEntry)
         case customPortal
+        case aiImport
         case web(UniversalImportTarget)
         case preview(UniversalImportTarget, UniversalImportResult)
         case licenses
@@ -77,6 +78,31 @@ struct UniversalImportSheet: View {
                         .padding(.vertical, 2)
                     }
                     .buttonStyle(.plain)
+
+                    Button {
+                        path.append(.aiImport)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "sparkles")
+                                .font(.title3)
+                                .foregroundStyle(.tint)
+                                .frame(width: 28)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("AI 识图导入课表")
+                                    .font(.body.weight(.medium))
+                                    .foregroundStyle(.primary)
+                                Text("教务未适配时，截图课表交给任意 AI 后粘贴导入")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    .buttonStyle(.plain)
                 }
 
                 if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -94,10 +120,17 @@ struct UniversalImportSheet: View {
                         } description: {
                             Text("可以尝试学校简称、拼音首字母，或按教务系统类型手动输入网址。")
                         } actions: {
-                            Button("按教务类型输入网址") {
-                                path.append(.customPortal)
+                            HStack(spacing: 10) {
+                                Button("按教务类型输入网址") {
+                                    path.append(.customPortal)
+                                }
+                                .buttonStyle(.borderedProminent)
+
+                                Button("AI 识图导入") {
+                                    path.append(.aiImport)
+                                }
+                                .buttonStyle(.bordered)
                             }
-                            .buttonStyle(.borderedProminent)
                         }
                     }
                 } else {
@@ -150,18 +183,35 @@ struct UniversalImportSheet: View {
                         path.append(.web(target))
                     }
                 case .customPortal:
-                    CustomPortalSetupView(genericTemplates: Self.cachedIndex?.genericTemplates ?? []) { target in
-                        path.append(.web(target))
+                    CustomPortalSetupView(
+                        genericTemplates: Self.cachedIndex?.genericTemplates ?? [],
+                        onOpen: { target in
+                            path.append(.web(target))
+                        },
+                        onOpenAIImport: {
+                            path.append(.aiImport)
+                        }
+                    )
+                case .aiImport:
+                    AIImportSetupView { target, result in
+                        path.append(.preview(target, result))
                     }
                 case .web(let target):
                     UniversalImportWebStepView(target: target) { effectiveTarget, result in
                         path.append(.preview(effectiveTarget, result))
                     }
                 case .preview(let target, let result):
-                    UniversalImportPreviewView(target: target, result: result) {
-                        onImported?()
-                        dismiss()
-                    }
+                    UniversalImportPreviewView(
+                        target: target,
+                        result: result,
+                        onTryAIImport: target.id == "ai-import" ? nil : {
+                            path.append(.aiImport)
+                        },
+                        onConfirmed: {
+                            onImported?()
+                            dismiss()
+                        }
+                    )
                 case .licenses:
                     OpenSourceLicensesView()
                 }
@@ -291,6 +341,7 @@ private struct SchoolAdapterPickerView: View {
 private struct CustomPortalSetupView: View {
     let genericTemplates: [GenericTemplateEntry]
     let onOpen: (UniversalImportTarget) -> Void
+    let onOpenAIImport: () -> Void
 
     @State private var selectedEngine: TimetableEngineID = .zfNew
     @State private var urlText = ""
@@ -346,6 +397,30 @@ private struct CustomPortalSetupView: View {
                 .controlSize(.large)
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
+            }
+
+            Section {
+                Button {
+                    onOpenAIImport()
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "sparkles")
+                            .foregroundStyle(.tint)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("教务系统不兼容？改用 AI 识图导入")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.primary)
+                            Text("截图完整课表交给任意 AI，粘贴结果即可导入")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .buttonStyle(.plain)
             }
         }
         .navigationTitle("自定义教务导入")
@@ -845,9 +920,193 @@ private struct UniversalTermPickerSheet: View {
     }
 }
 
+private struct AIImportSetupView: View {
+    let onParsed: (UniversalImportTarget, UniversalImportResult) -> Void
+
+    @State private var responseText = ""
+    @State private var parseError: String?
+    @State private var copiedPrompt = false
+    @State private var showPromptPreview = false
+
+    var body: some View {
+        Form {
+            Section("导入步骤") {
+                aiStepRow(
+                    number: "1",
+                    title: "截图学期完整课表",
+                    detail: "在教务系统截取整学期的完整课表（不要只截单周课表）；若页面带有校名、作息时间或开学日期，一并截入可自动识别。"
+                )
+                aiStepRow(
+                    number: "2",
+                    title: "将提示词与截图发给 AI",
+                    detail: "复制下方专用提示词，连同课表截图发给任意支持识图的 AI（建议开启「深度思考」或「专家模式」提升识别准确率）。"
+                )
+                aiStepRow(
+                    number: "3",
+                    title: "粘贴 AI 回复并解析",
+                    detail: "将 AI 返回的完整 JSON 内容粘贴到下方输入框，点击底部「解析并预览课表」即可核对并导入。"
+                )
+            }
+
+            Section("专用提示词") {
+                Button {
+                    UIPasteboard.general.string = AITimetableImport.prompt
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    copiedPrompt = true
+                    Task {
+                        try? await Task.sleep(for: .seconds(2))
+                        copiedPrompt = false
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: copiedPrompt ? "checkmark.circle.fill" : "doc.on.doc")
+                        Text(copiedPrompt ? "已复制提示词，去发给 AI 吧" : "一键复制 AI 提示词")
+                            .fontWeight(.semibold)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.roundedRectangle(radius: 12))
+                .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
+
+                DisclosureGroup("查看提示词全文", isExpanded: $showPromptPreview) {
+                    Text(AITimetableImport.prompt)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .padding(.vertical, 4)
+                }
+            }
+
+            Section {
+                ZStack(alignment: .topLeading) {
+                    if responseText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text("在此粘贴 AI 返回的 JSON 内容…")
+                            .font(.subheadline)
+                            .foregroundStyle(.tertiary)
+                            .padding(.top, 8)
+                            .padding(.leading, 4)
+                            .allowsHitTesting(false)
+                    }
+                    TextEditor(text: $responseText)
+                        .font(.footnote.monospaced())
+                        .frame(minHeight: 150)
+                        .scrollContentBackground(.hidden)
+                        .onChange(of: responseText) { _, _ in
+                            if parseError != nil { parseError = nil }
+                        }
+                }
+
+                HStack(spacing: 12) {
+                    Button {
+                        if let text = UIPasteboard.general.string, !text.isEmpty {
+                            responseText = text
+                            parseError = nil
+                        }
+                    } label: {
+                        Label("从剪贴板粘贴", systemImage: "doc.on.clipboard")
+                            .font(.subheadline)
+                    }
+                    .buttonStyle(.borderless)
+
+                    Spacer()
+
+                    if !responseText.isEmpty {
+                        Button(role: .destructive) {
+                            responseText = ""
+                            parseError = nil
+                        } label: {
+                            Text("清空")
+                                .font(.subheadline)
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+            } header: {
+                Text("粘贴 AI 返回结果")
+            }
+
+            if let parseError {
+                Section {
+                    Label(parseError, systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 0) {
+                Divider()
+                Button {
+                    parseAndContinue()
+                } label: {
+                    Text("解析并预览课表")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.roundedRectangle(radius: 16))
+                .controlSize(.large)
+                .disabled(responseText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 10)
+            }
+            .background(.bar)
+        }
+        .navigationTitle("AI 识图导入")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder
+    private func aiStepRow(number: String, title: String, detail: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text(number)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.white)
+                .frame(width: 22, height: 22)
+                .background(Color.accentColor, in: Circle())
+                .padding(.top, 1)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func parseAndContinue() {
+        do {
+            let parsed = try AITimetableImport.parse(responseText)
+            parseError = nil
+            let target = UniversalImportTarget(
+                id: "ai-import",
+                schoolID: nil,
+                schoolName: parsed.schoolName,
+                displayTitle: parsed.schoolName ?? "AI 识图导入",
+                adapterName: "AI 识图导入",
+                urlString: "",
+                engine: nil,
+                hasDedicatedScript: false,
+                maintainer: nil,
+                sourcePath: nil
+            )
+            onParsed(target, parsed.result)
+        } catch {
+            parseError = error.localizedDescription
+        }
+    }
+}
+
 private struct UniversalImportPreviewView: View {
     let target: UniversalImportTarget
     let result: UniversalImportResult
+    let onTryAIImport: (() -> Void)?
     let onConfirmed: () -> Void
 
     @EnvironmentObject private var app: AppState
@@ -863,10 +1122,12 @@ private struct UniversalImportPreviewView: View {
     init(
         target: UniversalImportTarget,
         result: UniversalImportResult,
+        onTryAIImport: (() -> Void)? = nil,
         onConfirmed: @escaping () -> Void
     ) {
         self.target = target
         self.result = result
+        self.onTryAIImport = onTryAIImport
         self.onConfirmed = onConfirmed
 
         let occurrences = result.toCourseOccurrences()
@@ -938,33 +1199,50 @@ private struct UniversalImportPreviewView: View {
                     .padding(.vertical, 2)
                 }
             }
-
-            Section {
-                Button {
-                    if let schoolID = target.schoolID {
-                        Preferences.lastImportedSchoolID = schoolID
+        }
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 0) {
+                Divider()
+                VStack(spacing: 8) {
+                    if let onTryAIImport {
+                        Button {
+                            onTryAIImport()
+                        } label: {
+                            Label("识别不正确？试试 AI 导入", systemImage: "sparkles")
+                                .font(.footnote.weight(.medium))
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.tint)
                     }
-                    app.applyStandaloneImport(
-                        schoolName: target.schoolName,
-                        semesterName: semesterName,
-                        mode: importMode,
-                        weekOneMonday: alignedMonday,
-                        occurrences: occurrences,
-                        periodSchedule: applyDetectedSchedule ? detectedSchedule : nil
-                    )
-                    onConfirmed()
-                } label: {
-                    Text("确认导入课表")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 4)
+
+                    Button {
+                        if let schoolID = target.schoolID {
+                            Preferences.lastImportedSchoolID = schoolID
+                        }
+                        app.applyStandaloneImport(
+                            schoolName: target.schoolName,
+                            semesterName: semesterName,
+                            mode: importMode,
+                            weekOneMonday: alignedMonday,
+                            occurrences: occurrences,
+                            periodSchedule: applyDetectedSchedule ? detectedSchedule : nil
+                        )
+                        onConfirmed()
+                    } label: {
+                        Text("确认导入课表")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.roundedRectangle(radius: 16))
+                    .controlSize(.large)
                 }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.roundedRectangle(radius: 16))
-                .controlSize(.large)
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+                .padding(.bottom, 10)
             }
+            .background(.bar)
         }
         .onAppear {
             if app.occurrences.isEmpty {
