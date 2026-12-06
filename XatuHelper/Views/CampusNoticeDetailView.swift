@@ -241,7 +241,7 @@ struct CampusNoticeDetailView: View {
                 Button {
                     showsOriginalWeb = true
                 } label: {
-                    Label("查看原文网页", systemImage: "safari")
+                    Label("查看原文", systemImage: "safari")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
