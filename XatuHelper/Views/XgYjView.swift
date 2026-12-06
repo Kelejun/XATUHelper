@@ -285,6 +285,19 @@ struct XgYjView: View {
                 errorBanner(errorText)
             }
 
+            Section {
+                Label {
+                    Text("毕业必修要求的是教务系统的「第二课堂（创新创业）学分」，而非西工印迹里的学分/学时。「西工印迹」是校团委用于记录二课活动、生成第二课堂成绩单及统计综测分的平台。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "info.circle.fill")
+                        .foregroundStyle(.teal)
+                }
+                .padding(.vertical, 2)
+            }
+
             if let info = service.userInfo {
                 Section {
                     HStack(spacing: 12) {
@@ -307,11 +320,11 @@ struct XgYjView: View {
             }
 
             if let summary {
-                let unit = service.userInfo?.scoreUnit ?? "学分"
+                let unit = service.userInfo?.effectiveHourUnit ?? "学时"
                 Section("学分概览") {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("已获\(unit)")
+                            Text("已获总\(unit)")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             Text(summary.totalScore)
@@ -321,7 +334,7 @@ struct XgYjView: View {
                         Spacer()
                         if !summary.requiredScore.isEmpty {
                             VStack(alignment: .trailing, spacing: 4) {
-                                Text("目标\(unit)")
+                                Text("各分类累计最低")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                 Text(summary.requiredScore)
@@ -331,22 +344,47 @@ struct XgYjView: View {
                     }
                     .padding(.vertical, 4)
 
-                    ForEach(summary.modules) { module in
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(module.name)
-                                    .font(.subheadline.weight(.medium))
-                                Spacer()
-                                Text(module.targetText.isEmpty ? module.earnedText : "\(module.earnedText) / \(module.targetText)")
-                                    .font(.subheadline.monospacedDigit())
-                                    .foregroundStyle(.secondary)
+                    if !transcript.isEmpty {
+                        ForEach(transcript) { item in
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text(item.classifyName)
+                                        .font(.subheadline.weight(.medium))
+                                    Spacer()
+                                    if !item.statusText.isEmpty {
+                                        Text(item.statusText)
+                                            .font(.caption)
+                                            .foregroundStyle(item.isQualified ? .green : .secondary)
+                                    }
+                                    Text(item.targetText.isEmpty ? item.earnedText : "\(item.earnedText) / \(item.targetText)")
+                                        .font(.subheadline.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                                if item.target > 0 {
+                                    ProgressView(value: min(1.0, max(0.0, item.earned / item.target)))
+                                        .tint(item.isQualified ? .green : .teal)
+                                }
                             }
-                            if module.target > 0 {
-                                ProgressView(value: min(1.0, max(0.0, module.earned / module.target)))
-                                    .tint(module.earned >= module.target ? .green : .teal)
-                            }
+                            .padding(.vertical, 2)
                         }
-                        .padding(.vertical, 2)
+                    } else {
+                        ForEach(summary.modules) { module in
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text(module.name)
+                                        .font(.subheadline.weight(.medium))
+                                    Spacer()
+                                    Text(module.targetText.isEmpty ? module.earnedText : "\(module.earnedText) / \(module.targetText)")
+                                        .font(.subheadline.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                                if module.target > 0 {
+                                    ProgressView(value: min(1.0, max(0.0, module.earned / module.target)))
+                                        .tint(module.earned >= module.target ? .green : .teal)
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
                     }
                 }
             } else if isLoading {
@@ -358,33 +396,16 @@ struct XgYjView: View {
                 }
             }
 
-            Section("学分明细") {
-                if transcript.isEmpty && !isLoading {
-                    Text("暂无学分记录")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(transcript) { item in
-                        HStack(alignment: .top, spacing: 12) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(item.title)
-                                    .font(.subheadline.weight(.medium))
-                                    .lineLimit(2)
-                                let meta = [item.classifyName, item.timeText].filter { !$0.isEmpty }.joined(separator: " · ")
-                                if !meta.isEmpty {
-                                    Text(meta)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            Spacer()
-                            if !item.scoreText.isEmpty {
-                                Text("+\(item.scoreText)")
-                                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                                    .foregroundStyle(.teal)
-                            }
-                        }
-                        .padding(.vertical, 2)
+            Section {
+                Button {
+                    webRoute = WebDestination(title: "二课成绩单", url: "https://win.9xueqi.com/#/scoreReport")
+                } label: {
+                    HStack {
+                        Label("在网页中查看完整成绩单", systemImage: "safari")
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
                     }
                 }
             }

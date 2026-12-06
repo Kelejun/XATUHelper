@@ -215,23 +215,37 @@ struct XgYjAchievementModule: Decodable, Identifiable {
 
 struct XgYjTranscriptItem: Decodable, Identifiable {
     let id: String
-    let title: String
     let classifyName: String
-    let scoreText: String
-    let timeText: String
-    let statusText: String
+    let earned: Double
+    let target: Double
+    let earnedText: String
+    let targetText: String
+    let isQualified: Bool
+
+    var statusText: String {
+        if isQualified || (target > 0 && earned >= target) {
+            return "已修满"
+        }
+        if target > 0 {
+            return "还差 \(XgYjFormat.number(max(0, target - earned)))"
+        }
+        return ""
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: DynamicCodingKey.self)
-        let title = c.firstFlexString(["activityName", "name", "title", "projectName", "itemName"]) ?? "未命名项目"
-        let time = c.firstFlexString(["ctime", "createTime", "awardTime", "grantTime", "activityStartTime", "startTime", "endTime"]) ?? ""
-        let rawID = c.firstFlexString(["id", "activityId", "transcriptId"]) ?? "\(title)-\(time)"
+        let name = c.firstFlexString(["classifyName", "classify", "typeName", "moduleName", "name"]) ?? "未分类"
+        let rawID = c.firstFlexString(["id", "classifyId"]) ?? name
         self.id = rawID
-        self.title = title
-        self.classifyName = c.firstFlexString(["classifyName", "classify", "typeName", "moduleName"]) ?? ""
-        self.scoreText = c.firstFlexString(["hours", "score", "credit", "getScore", "grantScore"]) ?? ""
-        self.timeText = XgYjFormat.dateText(time)
-        self.statusText = c.firstFlexString(["statusName", "scoreStatusName", "stateName"]) ?? ""
+        self.classifyName = name
+        let e = c.firstFlexDouble(["rtHours", "hours", "score", "credit", "getScore", "grantScore"]) ?? 0
+        let t = c.firstFlexDouble(["minHours", "needScore", "targetScore", "standardScore"]) ?? 0
+        self.earned = e
+        self.target = t
+        self.earnedText = c.firstFlexString(["rtHours", "hours", "score", "credit"]) ?? XgYjFormat.number(e)
+        self.targetText = t > 0 ? XgYjFormat.number(t) : ""
+        let qualInt = c.firstFlexInt(["isQualified"]) ?? 0
+        self.isQualified = qualInt == 1 || (t > 0 && e >= t)
     }
 }
 
