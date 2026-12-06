@@ -57,9 +57,35 @@ struct CampusNoticesView: View {
                     .buttonStyle(.borderedProminent)
                 }
             } else {
-                VStack(spacing: 0) {
-                    filterStrip
+                List {
+                    if !service.failures.isEmpty {
+                        failureBannerSection
+                    }
 
+                    if !filteredItems.isEmpty {
+                        Section {
+                            ForEach(filteredItems) { item in
+                                NavigationLink {
+                                    CampusNoticeDetailView(item: item)
+                                } label: {
+                                    noticeRow(item)
+                                }
+                            }
+                        }
+
+                        if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                           selectedFilter != .unread,
+                           service.canLoadMore(forSourceID: activeSourceID) {
+                            loadMoreSection
+                        }
+                    }
+                }
+                .listStyle(.insetGrouped)
+                .contentMargins(.top, 8, for: .scrollContent)
+                .refreshable {
+                    await service.refresh()
+                }
+                .overlay {
                     if filteredItems.isEmpty && !service.isRefreshing {
                         ContentUnavailableView {
                             Label(searchText.isEmpty ? "暂无通知" : "没有匹配的通知", systemImage: "tray")
@@ -76,42 +102,16 @@ struct CampusNoticesView: View {
                                 }
                             }
                         }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        List {
-                            if !service.failures.isEmpty {
-                                failureBannerSection
-                            }
-
-                            Section {
-                                ForEach(filteredItems) { item in
-                                    NavigationLink {
-                                        CampusNoticeDetailView(item: item)
-                                    } label: {
-                                        noticeRow(item)
-                                    }
-                                }
-                            }
-
-                            if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                               selectedFilter != .unread,
-                               service.canLoadMore(forSourceID: activeSourceID) {
-                                loadMoreSection
-                            }
-                        }
-                        .listStyle(.insetGrouped)
-                        .contentMargins(.top, 8, for: .scrollContent)
                     }
                 }
-                .background(Color(.systemGroupedBackground))
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    filterStrip
+                }
             }
         }
         .navigationTitle("院部通知")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, prompt: "搜索标题或发布单位")
-        .refreshable {
-            await service.refresh()
-        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -165,6 +165,8 @@ struct CampusNoticesView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
         }
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Color(.systemGroupedBackground))
     }
 
     private var failureBannerSection: some View {
