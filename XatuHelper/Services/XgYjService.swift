@@ -197,11 +197,11 @@ final class XgYjService: ObservableObject {
         try await request(
             method: "GET",
             path: "/student/user/transcript",
-            params: ["pageNum": page, "pageSize": pageSize, "scoreStatus": ""]
+            params: ["pageNum": page, "pageSize": pageSize, "scoreStatus": 0]
         )
     }
 
-    func fetchActivities(search: String = "", page: Int = 1, pageSize: Int = 20) async throws -> XgYjPageData<XgYjActivityItem> {
+    func fetchActivities(search: String = "", page: Int = 1, pageSize: Int = 10) async throws -> XgYjPageData<XgYjActivityItem> {
         try await request(
             method: "GET",
             path: "/page/activity/list",
@@ -209,11 +209,11 @@ final class XgYjService: ObservableObject {
                 "search": search,
                 "pageNum": page,
                 "pageSize": pageSize,
-                "sortType": "",
+                "sortType": 1,
                 "activityTime": "",
-                "classifyId": "",
+                "classifyId": 0,
                 "status": "4,5,6,7",
-                "level": "",
+                "level": 0,
                 "organizationName": "",
                 "fieldType": "activity_iseErollment",
                 "keyWord": "switch"
@@ -221,7 +221,7 @@ final class XgYjService: ObservableObject {
         )
     }
 
-    func fetchMyActivities(page: Int = 1, pageSize: Int = 30) async throws -> XgYjPageData<XgYjActivityItem> {
+    func fetchMyActivities(page: Int = 1, pageSize: Int = 20) async throws -> XgYjPageData<XgYjActivityItem> {
         try await request(
             method: "GET",
             path: "/activity/my-list",
@@ -229,7 +229,7 @@ final class XgYjService: ObservableObject {
                 "pageNum": page,
                 "pageSize": pageSize,
                 "applyStatus": "",
-                "status": "",
+                "status": "1,3,4,5,6,7,8,9,10,11,12",
                 "queryType": ""
             ]
         )

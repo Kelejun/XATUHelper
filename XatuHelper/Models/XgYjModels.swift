@@ -198,7 +198,7 @@ struct XgYjTranscriptItem: Decodable, Identifiable {
         self.title = title
         self.classifyName = c.firstFlexString(["classifyName", "classify", "typeName", "moduleName"]) ?? ""
         self.scoreText = c.firstFlexString(["hours", "score", "credit", "getScore", "grantScore"]) ?? ""
-        self.timeText = time
+        self.timeText = XgYjFormat.dateText(time)
         self.statusText = c.firstFlexString(["statusName", "scoreStatusName", "stateName"]) ?? ""
     }
 }
@@ -240,10 +240,10 @@ struct XgYjActivityItem: Decodable, Identifiable, Hashable {
         self.classifyName = c.firstFlexString(["classifyName", "classify", "typeName"]) ?? ""
         self.organizerName = c.firstFlexString(["organizationName", "organizerName", "sponsorName"]) ?? ""
         self.address = c.firstFlexString(["address", "place", "location", "activityAddress"]) ?? ""
-        self.startTime = c.firstFlexString(["startTime", "activityStartTime", "beginTime"]) ?? ""
-        self.endTime = c.firstFlexString(["endTime", "activityEndTime"]) ?? ""
-        self.enrollStartTime = c.firstFlexString(["enrollStartTime"]) ?? ""
-        self.enrollEndTime = c.firstFlexString(["enrollEndTime"]) ?? ""
+        self.startTime = XgYjFormat.dateText(c.firstFlexString(["startTime", "activityStartTime", "beginTime"]) ?? "")
+        self.endTime = XgYjFormat.dateText(c.firstFlexString(["endTime", "activityEndTime"]) ?? "")
+        self.enrollStartTime = XgYjFormat.dateText(c.firstFlexString(["enrollStartTime"]) ?? "")
+        self.enrollEndTime = XgYjFormat.dateText(c.firstFlexString(["enrollEndTime"]) ?? "")
         self.hoursText = c.firstFlexString(["hours", "hour", "score", "credit", "giveHours"]) ?? ""
         self.statusCode = c.firstFlexInt(["status", "activityStatus"])
         self.applyStatusCode = c.firstFlexInt(["applyStatus"])
@@ -292,10 +292,10 @@ struct XgYjActivityDetail: Decodable {
         self.logo = c.firstFlexString(["logo", "cover", "img"]) ?? ""
         self.introduceHTML = c.firstFlexString(["introduce", "content", "description", "detail"]) ?? ""
         self.address = c.firstFlexString(["address", "place", "location", "activityAddress"]) ?? ""
-        self.startTime = c.firstFlexString(["startTime", "activityStartTime", "beginTime"]) ?? ""
-        self.endTime = c.firstFlexString(["endTime", "activityEndTime"]) ?? ""
-        self.enrollStartTime = c.firstFlexString(["enrollStartTime"]) ?? ""
-        self.enrollEndTime = c.firstFlexString(["enrollEndTime"]) ?? ""
+        self.startTime = XgYjFormat.dateText(c.firstFlexString(["startTime", "activityStartTime", "beginTime"]) ?? "")
+        self.endTime = XgYjFormat.dateText(c.firstFlexString(["endTime", "activityEndTime"]) ?? "")
+        self.enrollStartTime = XgYjFormat.dateText(c.firstFlexString(["enrollStartTime"]) ?? "")
+        self.enrollEndTime = XgYjFormat.dateText(c.firstFlexString(["enrollEndTime"]) ?? "")
         self.classifyName = c.firstFlexString(["classifyName", "classify", "typeName"]) ?? ""
         self.hoursText = c.firstFlexString(["hours", "hour", "score", "credit", "giveHours"]) ?? ""
         self.contact = c.firstFlexString(["contact", "phone", "tel"]) ?? ""
@@ -326,8 +326,8 @@ struct XgYjSignItem: Decodable, Identifiable, Hashable {
         self.id = c.firstFlexString(["id", "activityId"]) ?? UUID().uuidString
         self.name = c.firstFlexString(["name", "activityName", "title"]) ?? "待签到活动"
         self.address = c.firstFlexString(["address", "place", "location"]) ?? ""
-        self.startTime = c.firstFlexString(["startTime", "activityStartTime", "signStartTime"]) ?? ""
-        self.endTime = c.firstFlexString(["endTime", "activityEndTime", "signEndTime"]) ?? ""
+        self.startTime = XgYjFormat.dateText(c.firstFlexString(["startTime", "activityStartTime", "signStartTime"]) ?? "")
+        self.endTime = XgYjFormat.dateText(c.firstFlexString(["endTime", "activityEndTime", "signEndTime"]) ?? "")
         self.signStatusText = c.firstFlexString(["signStatusName", "statusName", "typeName"]) ?? "待签到"
     }
 }
@@ -335,6 +335,25 @@ struct XgYjSignItem: Decodable, Identifiable, Hashable {
 // MARK: - 格式化与解码辅助
 
 enum XgYjFormat {
+    private static let dateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "yyyy.MM.dd HH:mm"
+        return f
+    }()
+
+    static func dateText(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        if let value = Double(trimmed), value > 0 {
+            let seconds = value >= 1_000_000_000_000 ? value / 1000.0 : value
+            if seconds >= 1_000_000_000 {
+                return dateFormatter.string(from: Date(timeIntervalSince1970: seconds))
+            }
+        }
+        return trimmed
+    }
+
     static func number(_ value: Double) -> String {
         if value.rounded() == value {
             return String(Int(value))
