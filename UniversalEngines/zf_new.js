@@ -2,25 +2,35 @@
     "use strict";
 
     function detectBasePath(docs) {
-        const path = (globalScope.location && globalScope.location.pathname) || "";
-        const idx = path.indexOf("/jwglxt");
-        if (idx >= 0) return path.slice(0, idx) + "/jwglxt";
-        for (const doc of docs) {
-            const form = doc.querySelector && doc.querySelector('form[action*="jwglxt"], script[src*="jwglxt"]');
-            const ref = form ? (form.getAttribute("action") || form.getAttribute("src") || "") : "";
-            const m = ref.match(/^(.*?\/jwglxt)/);
-            if (m) return m[1];
+        if (typeof globalScope._path === "string") {
+            const trimmed = globalScope._path.trim().replace(/\/+$/, "");
+            if (!trimmed || trimmed.startsWith("/")) return trimmed;
         }
-        // 支持无 /jwglxt 前缀、直接挂载在站点根路径的正方教务部署（如珠海科技学院 /xtgl/login_slogin.html）
+        const path = (globalScope.location && globalScope.location.pathname) || "";
+        const idx = path.indexOf("/jwglxt/");
+        if (idx >= 0) return path.slice(0, idx) + "/jwglxt";
+        if (path.endsWith("/jwglxt")) return path;
+        // 优先识别无 /jwglxt 前缀、直接挂载在站点根路径的正方模块路径，避免被 /js/.../jwglxt-common.js 静态脚本路径误伤
         const rootModuleMatch = path.match(/^(.*?)\/(?:kbcx|xtgl|cjcx|kwgl|xsxxxggl|jxzxjhgl)\//i);
         if (rootModuleMatch) return rootModuleMatch[1];
         for (const doc of docs) {
-            const el = doc.querySelector && doc.querySelector(
-                'form[action*="/kbcx/"], form[action*="/xtgl/"], script[src*="/kbcx/"], script[src*="/xtgl/"]'
+            const form = doc.querySelector && doc.querySelector(
+                'form[action*="/jwglxt/"], form[action*="/kbcx/"], form[action*="/xtgl/"]'
             );
-            const ref = el ? (el.getAttribute("action") || el.getAttribute("src") || "") : "";
-            const m = ref.match(/^(.*?)\/(?:kbcx|xtgl)\//i);
-            if (m) return m[1];
+            const action = form ? (form.getAttribute("action") || "") : "";
+            const mJw = action.match(/^(.*?\/jwglxt)(?:\/|$)/);
+            if (mJw) return mJw[1];
+            const mRoot = action.match(/^(.*?)\/(?:kbcx|xtgl)\//i);
+            if (mRoot) return mRoot[1];
+        }
+        for (const doc of docs) {
+            const scripts = doc.querySelectorAll ? Array.from(doc.querySelectorAll('script[src*="/jwglxt/"]')) : [];
+            for (const s of scripts) {
+                const ref = s.getAttribute("src") || "";
+                if (/^\/js\//i.test(ref) || /\/js\/comp\/jwglxt\//i.test(ref)) continue;
+                const m = ref.match(/^(.*?\/jwglxt)(?:\/|$)/);
+                if (m) return m[1];
+            }
         }
         return "/jwglxt";
     }
@@ -112,7 +122,7 @@
     function looksLikeStrictWeeks(text) {
         const cleaned = stripWeekPrefix(text);
         if (!cleaned || !/周/.test(cleaned)) return false;
-        let body = cleaned.replace(/第/g, "");
+        let body = cleaned.replace(/[－—–~～至]/g, "-").replace(/第/g, "").replace(/^\d{1,2}(?:\s*-\s*\d{1,2})?\s*节\s*/, "");
         for (let i = 0; i < 8; i++) {
             const open = body.search(/[（(]/);
             if (open < 0) break;
@@ -140,7 +150,7 @@
 
     function parseGridTable(doc, C) {
         const courses = [];
-        const cells = doc.querySelectorAll ? doc.querySelectorAll("#kbgrid_table_0 td") : [];
+        const cells = doc.querySelectorAll ? doc.querySelectorAll('table[id^="kbgrid_table_"] td') : [];
         for (const td of cells) {
             const id = td.getAttribute ? (td.getAttribute("id") || "") : "";
             const idParts = id.split("-");
@@ -373,8 +383,8 @@
     }
 
     async function fetchScheduleJson(basePath, xnm, xqm, gnmkdm) {
-        const prefixes = basePath === "/jwglxt" ? ["/jwglxt", ""] : [basePath, "/jwglxt"];
-        const gnmkdmList = gnmkdm && gnmkdm !== "N2151" ? [gnmkdm, "N2151"] : ["N2151"];
+        const prefixes = Array.from(new Set([basePath, "", "/jwglxt"]));
+        const gnmkdmList = Array.from(new Set([gnmkdm, "N2151", "N253508"].filter(Boolean)));
         const endpoints = [];
         const seen = new Set();
         for (const p of prefixes) {
@@ -391,7 +401,7 @@
                 }
             }
         }
-        const body = `xnm=${encodeURIComponent(xnm)}&xqm=${encodeURIComponent(xqm)}&kzlx=ck&xsdm=`;
+        const body = `xnm=${encodeURIComponent(xnm)}&xqm=${encodeURIComponent(xqm)}&kzlx=ck&xsdm=&kclbdm=&kclxdm=`;
         for (const url of endpoints) {
             try {
                 const res = await globalScope.fetch(url, {
@@ -445,7 +455,7 @@
         let bestDomCourses = [];
         let hasScheduleTable = false;
         for (const doc of docs) {
-            if (doc.querySelector && doc.querySelector("#kbgrid_table_0, #kblist_table")) {
+            if (doc.querySelector && doc.querySelector('table[id^="kbgrid_table_"], #kblist_table')) {
                 hasScheduleTable = true;
             }
             const gridCourses = parseGridTable(doc, C);

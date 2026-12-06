@@ -790,4 +790,46 @@ for (const eng of ["zf_new", "qiangzhi", "wisedu", "eams_old", "eams_new", "ly",
     assert.ok(res.message.length > 0, `${eng} should return helpful error message`);
 }
 
+// 14. zf_new root-path detection must ignore /js/.../jwglxt-common_zh_CN.js static script
+{
+    const requestedUrls = [];
+    const htmlWithStaticJwglxt = `
+    <html>
+      <head>
+        <script src="/js/globalweb/comp/i18n/jwglxt-common_zh_CN.js"></script>
+      </head>
+      <body>
+        <form id="ajaxForm" action="/kbcx/xskbcx_cxXskbcxIndex.html">
+          <select id="xnm"><option value="2026" selected>2026-2027</option></select>
+          <select id="xqm"><option value="3" selected>1</option></select>
+        </form>
+        <table id="kbgrid_table_1"></table>
+      </body>
+    </html>`;
+    const sb = createSandbox({
+        html: htmlWithStaticJwglxt,
+        pathname: "/xtgl/index_initMenu.html",
+        fetchHandler: async (url) => {
+            requestedUrls.push(url);
+            if (url.startsWith("/kbcx/xskbcx_cxXsgrkb.html")) {
+                return {
+                    status: 200,
+                    body: {
+                        kbList: [
+                            { kcmc: "数字信号处理", xm: "陈老师", cdmc: "明德楼B107", xqj: "2", jcs: "3-4", zcd: "1-16周" }
+                        ]
+                    }
+                };
+            }
+            return { status: 404, body: "" };
+        }
+    });
+    sb._path = "";
+    const res = await runEngine("zf_new", sb);
+    assert.equal(res.status, "ok");
+    assert.equal(res.courses.length, 1);
+    assert.equal(res.courses[0].name, "数字信号处理");
+    assert.ok(requestedUrls[0].startsWith("/kbcx/xskbcx_cxXsgrkb.html"), `expected root-path request, got ${requestedUrls[0]}`);
+}
+
 console.log("universal-engines JS tests passed (all 10 engines + common)");

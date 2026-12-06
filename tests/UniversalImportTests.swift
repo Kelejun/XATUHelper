@@ -87,6 +87,37 @@ struct UniversalImportTests {
             }
         }
 
+        // 5b. Dedicated school scripts bundle & ZCST verification
+        let scriptsURL = resourcesURL.appendingPathComponent("school-scripts.json.zlib")
+        let scriptsBundle = try UniversalImportCatalog.loadScripts(from: scriptsURL)
+        check(scriptsBundle.schemaVersion == 1, "scriptsBundle schemaVersion == 1")
+        check(scriptsBundle.scripts.count == 300, "expected 300 bundled school scripts, got \(scriptsBundle.scripts.count)")
+        for school in indexDoc.schools {
+            for adapter in school.adapters where adapter.hasDedicatedScript == true {
+                check(scriptsBundle.scripts[adapter.sourcePath] != nil, "missing script for \(adapter.sourcePath)")
+            }
+        }
+
+        let zcst = indexDoc.schools.first(where: { $0.id == "ZCST" })
+        check(zcst != nil, "ZCST should be included in school index")
+        if let zcstAdapter = zcst?.adapters.first {
+            check(zcstAdapter.engine == .zfNew, "ZCST adapter uses zf_new engine")
+            check(zcstAdapter.hasDedicatedScript == true, "ZCST adapter enables dedicated script")
+            check(zcstAdapter.sourcePath == "resources/ZCST/zcst.js", "ZCST sourcePath matches")
+            let zcstScript = scriptsBundle.scripts[zcstAdapter.sourcePath]
+            check(zcstScript != nil, "ZCST dedicated script must be bundled")
+            if let zcstScript {
+                check(!zcstScript.contains("AndroidBridge"), "ZCST script must not reference AndroidBridge")
+                check(!zcstScript.contains("eval("), "ZCST script must not call eval(")
+                check(!zcstScript.contains("new Function"), "ZCST script must not use new Function")
+                let wrapped = UniversalImportCatalog.buildDedicatedExtractionScript(
+                    bundle: engineBundle,
+                    schoolScript: zcstScript
+                )
+                check(wrapped != nil, "buildDedicatedExtractionScript succeeds for ZCST")
+            }
+        }
+
         // 6. UniversalImportResult conversion & StandaloneWorkspace.applyImport integration
         let sampleJSON = """
         {
