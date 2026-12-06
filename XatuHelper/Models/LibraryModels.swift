@@ -1,14 +1,14 @@
 import Foundation
 
 enum LibraryConstants {
-    static let homeURL = "https://space.xatu.edu.cn/mspace/#/index"
+    static let homeURL = "https://space.xatu.edu.cn/mspace/index"
     static let baseAPIURL = "https://space.xatu.edu.cn/meta-local"
     static let casEntryURL = "https://authserver.xatu.edu.cn/authserver/login?service=https%3A%2F%2Fspace.xatu.edu.cn%2Fmeta-local%2Fopac%2Fcas%2Frosetta"
     static let spaceHost = "space.xatu.edu.cn"
 
     static func webURL(hashPath: String) -> String {
         let normalized = hashPath.hasPrefix("/") ? hashPath : "/\(hashPath)"
-        return "https://space.xatu.edu.cn/mspace/#\(normalized)"
+        return "https://space.xatu.edu.cn/mspace\(normalized)"
     }
 }
 
