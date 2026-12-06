@@ -57,61 +57,63 @@ struct CampusNoticesView: View {
                     .buttonStyle(.borderedProminent)
                 }
             } else {
-                List {
-                    if !service.failures.isEmpty {
-                        failureBannerSection
-                    }
-
-                    if !filteredItems.isEmpty {
-                        Section {
-                            ForEach(filteredItems) { item in
-                                NavigationLink {
-                                    CampusNoticeDetailView(item: item)
-                                } label: {
-                                    noticeRow(item)
-                                }
-                            }
-                        }
-
-                        if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                           selectedFilter != .unread,
-                           service.canLoadMore(forSourceID: activeSourceID) {
-                            loadMoreSection
-                        }
-                    }
-                }
-                .listStyle(.insetGrouped)
-                .contentMargins(.top, 8, for: .scrollContent)
-                .refreshable {
-                    await service.refresh()
-                }
-                .overlay {
-                    if filteredItems.isEmpty && !service.isRefreshing {
-                        ContentUnavailableView {
-                            Label(searchText.isEmpty ? "暂无通知" : "没有匹配的通知", systemImage: "tray")
-                        } description: {
-                            Text(searchText.isEmpty ? "下拉刷新试试，或调整筛选条件。" : "换个关键词试试。")
-                        } actions: {
-                            if selectedFilter != .all {
-                                Button("查看全部") {
-                                    selectedFilter = .all
-                                }
-                            } else {
-                                Button("刷新") {
-                                    Task { await service.refresh() }
-                                }
-                            }
-                        }
-                    }
-                }
-                .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    searchBar
                     filterStrip
+
+                    List {
+                        if !service.failures.isEmpty {
+                            failureBannerSection
+                        }
+
+                        if !filteredItems.isEmpty {
+                            Section {
+                                ForEach(filteredItems) { item in
+                                    NavigationLink {
+                                        CampusNoticeDetailView(item: item)
+                                    } label: {
+                                        noticeRow(item)
+                                    }
+                                }
+                            }
+
+                            if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                               selectedFilter != .unread,
+                               service.canLoadMore(forSourceID: activeSourceID) {
+                                loadMoreSection
+                            }
+                        }
+                    }
+                    .listStyle(.insetGrouped)
+                    .contentMargins(.top, 8, for: .scrollContent)
+                    .refreshable {
+                        await service.refresh()
+                    }
+                    .overlay {
+                        if filteredItems.isEmpty && !service.isRefreshing {
+                            ContentUnavailableView {
+                                Label(searchText.isEmpty ? "暂无通知" : "没有匹配的通知", systemImage: "tray")
+                            } description: {
+                                Text(searchText.isEmpty ? "下拉刷新试试，或调整筛选条件。" : "换个关键词试试。")
+                            } actions: {
+                                if selectedFilter != .all {
+                                    Button("查看全部") {
+                                        selectedFilter = .all
+                                    }
+                                } else {
+                                    Button("刷新") {
+                                        Task { await service.refresh() }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
+                .background(Color(.systemGroupedBackground))
             }
         }
         .navigationTitle("通知公告")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $searchText, prompt: "搜索标题或发布单位")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -139,6 +141,34 @@ struct CampusNoticesView: View {
                 await service.refreshIfNeeded()
             }
         }
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .font(.subheadline)
+            TextField("搜索标题或发布单位", text: $searchText)
+                .textFieldStyle(.plain)
+                .submitLabel(.search)
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .font(.subheadline)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 4)
+        .background(Color(.systemGroupedBackground))
     }
 
     private var filterStrip: some View {
