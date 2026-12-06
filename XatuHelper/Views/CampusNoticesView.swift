@@ -56,47 +56,54 @@ struct CampusNoticesView: View {
                     }
                     .buttonStyle(.borderedProminent)
                 }
-            } else if filteredItems.isEmpty && !service.isRefreshing {
-                ContentUnavailableView {
-                    Label(searchText.isEmpty ? "暂无通知" : "没有匹配的通知", systemImage: "tray")
-                } description: {
-                    Text(searchText.isEmpty ? "下拉刷新试试，或调整筛选条件。" : "换个关键词试试。")
-                } actions: {
-                    if selectedFilter != .all {
-                        Button("查看全部") {
-                            selectedFilter = .all
-                        }
-                    } else {
-                        Button("刷新") {
-                            Task { await service.refresh() }
-                        }
-                    }
-                }
             } else {
-                List {
-                    filterStripSection
+                VStack(spacing: 0) {
+                    filterStrip
 
-                    if !service.failures.isEmpty {
-                        failureBannerSection
-                    }
-
-                    Section {
-                        ForEach(filteredItems) { item in
-                            NavigationLink {
-                                CampusNoticeDetailView(item: item)
-                            } label: {
-                                noticeRow(item)
+                    if filteredItems.isEmpty && !service.isRefreshing {
+                        ContentUnavailableView {
+                            Label(searchText.isEmpty ? "暂无通知" : "没有匹配的通知", systemImage: "tray")
+                        } description: {
+                            Text(searchText.isEmpty ? "下拉刷新试试，或调整筛选条件。" : "换个关键词试试。")
+                        } actions: {
+                            if selectedFilter != .all {
+                                Button("查看全部") {
+                                    selectedFilter = .all
+                                }
+                            } else {
+                                Button("刷新") {
+                                    Task { await service.refresh() }
+                                }
                             }
                         }
-                    }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        List {
+                            if !service.failures.isEmpty {
+                                failureBannerSection
+                            }
 
-                    if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                       selectedFilter != .unread,
-                       service.canLoadMore(forSourceID: activeSourceID) {
-                        loadMoreSection
+                            Section {
+                                ForEach(filteredItems) { item in
+                                    NavigationLink {
+                                        CampusNoticeDetailView(item: item)
+                                    } label: {
+                                        noticeRow(item)
+                                    }
+                                }
+                            }
+
+                            if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                               selectedFilter != .unread,
+                               service.canLoadMore(forSourceID: activeSourceID) {
+                                loadMoreSection
+                            }
+                        }
+                        .listStyle(.insetGrouped)
+                        .contentMargins(.top, 8, for: .scrollContent)
                     }
                 }
-                .listStyle(.insetGrouped)
+                .background(Color(.systemGroupedBackground))
             }
         }
         .navigationTitle("院部通知")
@@ -134,32 +141,29 @@ struct CampusNoticesView: View {
         }
     }
 
-    private var filterStripSection: some View {
-        Section {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    filterChip(title: "全部", isSelected: selectedFilter == .all) {
-                        selectedFilter = .all
-                    }
+    private var filterStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                filterChip(title: "全部", isSelected: selectedFilter == .all) {
+                    selectedFilter = .all
+                }
+                filterChip(
+                    title: unreadCount > 0 ? "未读 \(unreadCount)" : "未读",
+                    isSelected: selectedFilter == .unread
+                ) {
+                    selectedFilter = .unread
+                }
+                ForEach(service.subscribedSources) { source in
                     filterChip(
-                        title: unreadCount > 0 ? "未读 \(unreadCount)" : "未读",
-                        isSelected: selectedFilter == .unread
+                        title: source.shortName,
+                        isSelected: selectedFilter == .source(source.id)
                     ) {
-                        selectedFilter = .unread
-                    }
-                    ForEach(service.subscribedSources) { source in
-                        filterChip(
-                            title: source.shortName,
-                            isSelected: selectedFilter == .source(source.id)
-                        ) {
-                            selectedFilter = .source(source.id)
-                        }
+                        selectedFilter = .source(source.id)
                     }
                 }
-                .padding(.vertical, 4)
             }
-            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-            .listRowBackground(Color.clear)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
         }
     }
 
