@@ -45,12 +45,17 @@ struct WeekGrid: View {
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
                     if axisWidth > 0 {
-                        Text("节次").font(.caption2).foregroundStyle(.secondary)
+                        TimetableHeaderCorner(monday: monday, isPadLayout: navigate != nil)
                             .frame(width: axisWidth, height: headerHeight)
                     }
                     headerRow(dayWidth: dayWidth)
                 }
                 .background(Color(.systemBackground))
+                .overlay(alignment: .bottom) {
+                    Rectangle()
+                        .fill(Color(.separator).opacity(0.6))
+                        .frame(height: 0.5)
+                }
 
                 ScrollView(.vertical) {
                     HStack(alignment: .top, spacing: 0) {
@@ -96,7 +101,8 @@ struct WeekGrid: View {
     // MARK: - 表头
 
     private func headerRow(dayWidth: CGFloat) -> some View {
-        HStack(spacing: 0) {
+        let mondayMonth = monday.map { Calendar.current.component(.month, from: $0) }
+        return HStack(spacing: 0) {
             ForEach(0..<dayCount, id: \.self) { index in
                 let day = date(at: index)
                 let isToday = day.map { Calendar.current.isDateInToday($0) } ?? false
@@ -106,18 +112,16 @@ struct WeekGrid: View {
                         .font(.system(size: navigate == nil ? 11 : 13, weight: isToday ? .semibold : .regular))
                         .foregroundStyle(isToday ? Color.accentColor : Color.secondary)
                     if let day {
-                        Text("\(Calendar.current.component(.day, from: day))")
-                            .font(.system(size: navigate == nil ? 15 : 20, weight: isToday ? .bold : .regular))
-                            .foregroundStyle(isToday ? Color.accentColor : Color.primary)
+                        TimetableHeaderDateText(
+                            day: day,
+                            mondayMonth: mondayMonth,
+                            isToday: isToday,
+                            isPadLayout: navigate != nil
+                        )
                     }
                 }
                 .frame(width: dayWidth, height: headerHeight)
             }
-        }
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Color(.separator).opacity(0.6))
-                .frame(height: 0.5)
         }
     }
 
@@ -270,5 +274,57 @@ struct WeekGrid: View {
 
     private func color(for block: CourseBlock) -> Color {
         CoursePalette.color(for: block)
+    }
+}
+
+struct TimetableHeaderCorner: View {
+    let monday: Date?
+    let isPadLayout: Bool
+
+    var body: some View {
+        if let monday {
+            let month = Calendar.current.component(.month, from: monday)
+            HStack(alignment: .lastTextBaseline, spacing: 1) {
+                Text("\(month)")
+                    .font(.system(size: isPadLayout ? 20 : 16, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(.primary)
+                Text("月")
+                    .font(.system(size: isPadLayout ? 12 : 10, weight: .regular))
+                    .foregroundStyle(.secondary)
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(month)月")
+        } else {
+            Text("节次")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct TimetableHeaderDateText: View {
+    let day: Date
+    let mondayMonth: Int?
+    let isToday: Bool
+    let isPadLayout: Bool
+
+    var body: some View {
+        let dayNumber = Calendar.current.component(.day, from: day)
+        let month = Calendar.current.component(.month, from: day)
+        let isCrossMonthFirstDay = dayNumber == 1 && mondayMonth != nil && month != mondayMonth
+
+        Text(isCrossMonthFirstDay ? "\(month)月" : "\(dayNumber)")
+            .font(.system(
+                size: isCrossMonthFirstDay ? (isPadLayout ? 16 : 12) : (isPadLayout ? 20 : 15),
+                weight: isToday ? .bold : (isCrossMonthFirstDay ? .semibold : .regular)
+            ))
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .foregroundStyle(isToday ? Color.accentColor : Color.primary)
+            .accessibilityLabel(isCrossMonthFirstDay ? "\(month)月1日" : "\(dayNumber)日")
     }
 }

@@ -48,7 +48,7 @@ struct DualWeekGrid: View {
 
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
-                    Text("节次").font(.caption2).foregroundStyle(.secondary)
+                    TimetableHeaderCorner(monday: monday, isPadLayout: navigate != nil)
                         .frame(width: axisWidth, height: headerHeight)
                     MultiGridHeaderRow(
                         dayLabels: dayLabels,
@@ -60,6 +60,11 @@ struct DualWeekGrid: View {
                     )
                 }
                 .background(Color(.systemBackground))
+                .overlay(alignment: .bottom) {
+                    Rectangle()
+                        .fill(Color(.separator).opacity(0.6))
+                        .frame(height: 0.5)
+                }
 
                 ScrollView(.vertical) {
                     HStack(alignment: .top, spacing: 0) {
@@ -268,7 +273,7 @@ struct GroupWeekGrid: View {
 
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
-                    Text("节次").font(.caption2).foregroundStyle(.secondary)
+                    TimetableHeaderCorner(monday: monday, isPadLayout: navigate != nil)
                         .frame(width: axisWidth, height: headerHeight)
                     MultiGridHeaderRow(
                         dayLabels: dayLabels,
@@ -280,6 +285,11 @@ struct GroupWeekGrid: View {
                     )
                 }
                 .background(Color(.systemBackground))
+                .overlay(alignment: .bottom) {
+                    Rectangle()
+                        .fill(Color(.separator).opacity(0.6))
+                        .frame(height: 0.5)
+                }
 
                 ScrollView(.vertical) {
                     HStack(alignment: .top, spacing: 0) {
@@ -368,7 +378,8 @@ private struct MultiGridHeaderRow: View {
     let isPadLayout: Bool
 
     var body: some View {
-        HStack(spacing: 0) {
+        let mondayMonth = monday.map { Calendar.current.component(.month, from: $0) }
+        return HStack(spacing: 0) {
             ForEach(0..<dayCount, id: \.self) { index in
                 let day = monday.flatMap { Calendar.current.date(byAdding: .day, value: index, to: $0) }
                 let isToday = day.map { Calendar.current.isDateInToday($0) } ?? false
@@ -378,18 +389,16 @@ private struct MultiGridHeaderRow: View {
                         .font(.system(size: isPadLayout ? 13 : 11, weight: isToday ? .semibold : .regular))
                         .foregroundStyle(isToday ? Color.accentColor : Color.secondary)
                     if let day {
-                        Text("\(Calendar.current.component(.day, from: day))")
-                            .font(.system(size: isPadLayout ? 20 : 15, weight: isToday ? .bold : .regular))
-                            .foregroundStyle(isToday ? Color.accentColor : Color.primary)
+                        TimetableHeaderDateText(
+                            day: day,
+                            mondayMonth: mondayMonth,
+                            isToday: isToday,
+                            isPadLayout: isPadLayout
+                        )
                     }
                 }
                 .frame(width: dayWidth, height: headerHeight)
             }
-        }
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Color(.separator).opacity(0.6))
-                .frame(height: 0.5)
         }
     }
 }
