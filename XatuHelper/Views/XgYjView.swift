@@ -50,7 +50,7 @@ struct XgYjView: View {
                     Button {
                         webRoute = WebDestination(title: "西工印迹", url: XgYjConstants.homeURL)
                     } label: {
-                        Text("完整版")
+                        Text("原网页")
                             .font(.subheadline)
                     }
 
@@ -113,16 +113,42 @@ struct XgYjView: View {
         case .score:
             scoreList
         case .activities:
-            activityList
-                .searchable(text: $searchText, prompt: "搜索二课活动")
-                .onSubmit(of: .search) {
-                    Task { await loadActivities() }
-                }
-                .onChange(of: searchText) { _, newValue in
-                    if newValue.isEmpty {
-                        Task { await loadActivities() }
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                        .font(.subheadline)
+                    TextField("搜索二课活动", text: $searchText)
+                        .textFieldStyle(.plain)
+                        .submitLabel(.search)
+                        .onSubmit {
+                            Task { await loadActivities() }
+                        }
+                    if !searchText.isEmpty {
+                        Button {
+                            searchText = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                                .font(.subheadline)
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+                .background(Color(.systemGroupedBackground))
+
+                activityList
+            }
+            .onChange(of: searchText) { _, newValue in
+                if newValue.isEmpty {
+                    Task { await loadActivities() }
+                }
+            }
         case .mine:
             myActivityList
         case .waitSign:
@@ -285,19 +311,6 @@ struct XgYjView: View {
                 errorBanner(errorText)
             }
 
-            Section {
-                Label {
-                    Text("毕业必修要求的是教务系统的「第二课堂（创新创业）学分」，而非西工印迹里的学分/学时。「西工印迹」是校团委用于记录二课活动、生成第二课堂成绩单及统计综测分的平台。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: "info.circle.fill")
-                        .foregroundStyle(.teal)
-                }
-                .padding(.vertical, 2)
-            }
-
             if let info = service.userInfo {
                 Section {
                     HStack(spacing: 12) {
@@ -317,6 +330,19 @@ struct XgYjView: View {
                     }
                     .padding(.vertical, 2)
                 }
+            }
+
+            Section {
+                Label {
+                    Text("毕业必修要求的是教务系统的「第二课堂（创新创业）学分」，而非西工印迹里的学分/学时。「西工印迹」是校团委用于记录二课活动、生成第二课堂成绩单及统计综测分的平台。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "info.circle.fill")
+                        .foregroundStyle(.teal)
+                }
+                .padding(.vertical, 2)
             }
 
             if let summary {

@@ -100,7 +100,7 @@ struct LibraryView: View {
                 Button {
                     openWeb(title: "图书馆", hashPath: "/index")
                 } label: {
-                    Text("完整版")
+                    Text("原网页")
                         .font(.subheadline)
                 }
 
