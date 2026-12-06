@@ -7,6 +7,7 @@ struct WebSheet: View {
     let urlString: String
     /// 换票落地后要整页跳到的地址（用真正的 navigation，不是改 hash）
     var followUpURL: String? = nil
+    var localStorageSeed: [String: String]? = nil
     var showsCloseButton = true
     var showsSidebarToggle = false
     var onClose: (() -> Void)? = nil
@@ -51,6 +52,7 @@ struct WebSheet: View {
                 } else if let url = Self.makeURL(urlString) {
                     WebPage(app: app, url: url, isLoading: $isLoading, errorText: $errorText,
                             paymentError: $paymentError, followUpURL: followUpURL,
+                            localStorageSeed: localStorageSeed,
                             usesFreshSession: usesFreshSession, hasRedirectLoop: $hasRedirectLoop,
                             diagnosticText: $diagnosticText)
                         .id(reloadToken)
@@ -106,6 +108,7 @@ private struct WebPage: UIViewRepresentable {
     @Binding var errorText: String?
     @Binding var paymentError: String?
     let followUpURL: String?
+    let localStorageSeed: [String: String]?
     let usesFreshSession: Bool
     @Binding var hasRedirectLoop: Bool
     @Binding var diagnosticText: String
@@ -126,6 +129,14 @@ private struct WebPage: UIViewRepresentable {
             injectionTime: .atDocumentStart,
             forMainFrameOnly: false
         ))
+        if let seed = localStorageSeed, !seed.isEmpty,
+           let scriptSource = Self.makeLocalStorageSeedScript(seed: seed, targetURL: url) {
+            controller.addUserScript(WKUserScript(
+                source: scriptSource,
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: true
+            ))
+        }
         config.userContentController = controller
 
         let web = WKWebView(frame: .zero, configuration: config)
@@ -183,6 +194,29 @@ private struct WebPage: UIViewRepresentable {
                     hasRedirectLoop: $hasRedirectLoop, diagnosticText: $diagnosticText,
                     allowsCustomLocation: url.host == "ehall.xatu.edu.cn"
                         && url.path.hasPrefix("/xsfw/sys/swmqdzsapp/"))
+    }
+
+    private static func makeLocalStorageSeedScript(seed: [String: String], targetURL: URL) -> String? {
+        guard let scheme = targetURL.scheme, let host = targetURL.host,
+              let jsonData = try? JSONSerialization.data(withJSONObject: seed),
+              let json = String(data: jsonData, encoding: .utf8) else {
+            return nil
+        }
+        let portPart = targetURL.port.map { ":\($0)" } ?? ""
+        let origin = "\(scheme)://\(host)\(portPart)"
+        return """
+        (function() {
+            try {
+                if (location.origin !== \(String(reflecting: origin))) return;
+                if (sessionStorage.getItem("__xatu_seeded")) return;
+                var data = \(json);
+                Object.keys(data).forEach(function(k) {
+                    localStorage.setItem(k, data[k]);
+                });
+                sessionStorage.setItem("__xatu_seeded", "1");
+            } catch (e) {}
+        })();
+        """
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {

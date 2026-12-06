@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 宽屏侧边栏与窄屏校园页共用的目的地。
 enum CampusPage: String, Identifiable, Hashable {
-    case home, timetable, exam, grade, plan, info, electricity, calendar, netfee, checkin, leave, ehall, jwgl, settings
+    case home, timetable, exam, grade, plan, info, electricity, calendar, netfee, checkin, leave, ehall, jwgl, xgyj, settings
 
     var id: String { rawValue }
 
@@ -21,6 +21,7 @@ enum CampusPage: String, Identifiable, Hashable {
         case .leave: return "请销假"
         case .ehall: return "一网通办"
         case .jwgl: return "教务系统"
+        case .xgyj: return "西工印迹"
         case .settings: return "设置"
         }
     }
@@ -40,6 +41,7 @@ enum CampusPage: String, Identifiable, Hashable {
         case .leave: return "doc.text"
         case .ehall: return "square.grid.2x2"
         case .jwgl: return "graduationcap"
+        case .xgyj: return "rosette"
         case .settings: return "gearshape"
         }
     }
@@ -231,6 +233,7 @@ struct MainTabView: View {
                     Section("杂项") {
                         sidebarLink(.ehall)
                         sidebarLink(.jwgl)
+                        sidebarLink(.xgyj)
                     }
                 }
             }
@@ -338,6 +341,7 @@ struct MainTabView: View {
         case .plan: PlanView()
         case .electricity: ElectricityView()
         case .calendar: SchoolCalendarView()
+        case .xgyj: XgYjView()
         case .settings: SettingsContent()
         default: InfoView()
         }

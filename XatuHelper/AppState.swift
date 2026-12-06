@@ -861,6 +861,7 @@ final class AppState: ObservableObject {
         if let account = Preferences.studentID {
             Keychain.deletePassword(account: account)
         }
+        XgYjService.shared.clearSession()
         Preferences.studentID = nil
         CookieVault.clear()
         HTTPCookieStorage.shared.cookies?.forEach { HTTPCookieStorage.shared.deleteCookie($0) }
