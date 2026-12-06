@@ -65,6 +65,43 @@ struct CampusNoticeDetail: Identifiable, Codable, Equatable {
     let originalURLString: String
     let blocks: [CampusNoticeBlock]
     let fetchedAt: Date
+    let isAccessRestricted: Bool
+
+    init(
+        id: String,
+        title: String,
+        sourceName: String,
+        publishedDate: String,
+        originalURLString: String,
+        blocks: [CampusNoticeBlock],
+        fetchedAt: Date,
+        isAccessRestricted: Bool = false
+    ) {
+        self.id = id
+        self.title = title
+        self.sourceName = sourceName
+        self.publishedDate = publishedDate
+        self.originalURLString = originalURLString
+        self.blocks = blocks
+        self.fetchedAt = fetchedAt
+        self.isAccessRestricted = isAccessRestricted
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, sourceName, publishedDate, originalURLString, blocks, fetchedAt, isAccessRestricted
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        sourceName = try c.decode(String.self, forKey: .sourceName)
+        publishedDate = try c.decode(String.self, forKey: .publishedDate)
+        originalURLString = try c.decode(String.self, forKey: .originalURLString)
+        blocks = try c.decode([CampusNoticeBlock].self, forKey: .blocks)
+        fetchedAt = try c.decode(Date.self, forKey: .fetchedAt)
+        isAccessRestricted = try c.decodeIfPresent(Bool.self, forKey: .isAccessRestricted) ?? false
+    }
 }
 
 struct CampusNoticeSourceFailure: Identifiable, Equatable {

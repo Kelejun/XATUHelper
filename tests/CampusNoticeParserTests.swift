@@ -6,6 +6,7 @@ struct CampusNoticeParserTests {
         testListParsingVariants()
         testDivFallbackParsing()
         testDetailParsingWithTableImagesAndAttachments()
+        testAccessRestrictedDetailDetection()
         try testBundledSourcesCatalog()
         print("CampusNoticeParserTests passed")
     }
@@ -93,6 +94,27 @@ struct CampusNoticeParserTests {
         assert(detail.blocks.contains { if case .table(let rows) = $0 { return rows.count == 2 && rows[1][1] == "张三" } else { return false } })
         assert(detail.blocks.contains { if case .image(let u, _) = $0 { return u == "https://cs.xatu.edu.cn/__local/A/B/test.png" } else { return false } })
         assert(detail.blocks.contains { if case .attachment(let t, let u, _) = $0 { return t == "名单明细.xlsx" && u.contains("DownloadAttachUrl") } else { return false } })
+    }
+
+    private static func testAccessRestrictedDetailDetection() {
+        let pageURL = URL(string: "https://office.xatu.edu.cn/info/1001/1234.htm")!
+        let bareDetail = CampusNoticeParser.parseDetail(
+            html: "<html><body><div>无权访问此页面</div></body></html>",
+            pageURL: pageURL,
+            fallbackTitle: "校内通知",
+            fallbackDate: "2026-12-06",
+            sourceName: "党政办公室"
+        )
+        assert(bareDetail.isAccessRestricted && bareDetail.blocks.isEmpty)
+
+        let wrappedDetail = CampusNoticeParser.parseDetail(
+            html: #"<html><body><div class="v_news_content"><p>无权访问此页面</p></div></body></html>"#,
+            pageURL: pageURL,
+            fallbackTitle: "校内通知",
+            fallbackDate: "2026-12-06",
+            sourceName: "党政办公室"
+        )
+        assert(wrappedDetail.isAccessRestricted && wrappedDetail.blocks.isEmpty)
     }
 
     private static func testBundledSourcesCatalog() throws {

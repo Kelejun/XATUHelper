@@ -213,15 +213,38 @@ enum CampusNoticeParser {
             blocks.append(.attachment(title: att.title, urlString: att.urlString, fileExtension: att.ext))
         }
 
+        let isAccessRestricted = isAccessRestrictedHTML(html, blocks: blocks)
         return CampusNoticeDetail(
             id: pageURL.absoluteString,
             title: fallbackTitle,
             sourceName: sourceName,
             publishedDate: fallbackDate,
             originalURLString: pageURL.absoluteString,
-            blocks: blocks,
-            fetchedAt: Date()
+            blocks: isAccessRestricted ? [] : blocks,
+            fetchedAt: Date(),
+            isAccessRestricted: isAccessRestricted
         )
+    }
+
+    static func isAccessRestrictedHTML(_ html: String, blocks: [CampusNoticeBlock] = []) -> Bool {
+        guard html.contains("无权访问此页面") else { return false }
+        if blocks.isEmpty { return true }
+        let hasRichBlock = blocks.contains { block in
+            switch block {
+            case .image, .table, .attachment:
+                return true
+            case .paragraph:
+                return false
+            }
+        }
+        if hasRichBlock { return false }
+        let combinedText = blocks.compactMap { block -> String? in
+            if case .paragraph(let text) = block { return text }
+            return nil
+        }
+        .joined(separator: " ")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+        return combinedText.isEmpty || (combinedText.contains("无权访问此页面") && combinedText.count <= 120)
     }
 
     /// Finds the inner HTML of `id="vsb_content..."` or `class="v_news_content"` using balanced `<div>` depth tracking.

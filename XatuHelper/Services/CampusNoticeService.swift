@@ -1,6 +1,10 @@
 import Foundation
 import Combine
 
+enum CampusNoticeError: Error {
+    case accessRestricted
+}
+
 @MainActor
 final class CampusNoticeService: ObservableObject {
     static let shared = CampusNoticeService()
@@ -224,6 +228,9 @@ final class CampusNoticeService: ObservableObject {
             fallbackDate: item.publishedDate,
             sourceName: item.sourceName
         )
+        if detail.isAccessRestricted {
+            return detail
+        }
         detailCache[item.id] = detail
         if detailCache.count > 100 {
             let trimmed = detailCache.sorted { $0.value.fetchedAt > $1.value.fetchedAt }.prefix(80)
@@ -246,6 +253,9 @@ final class CampusNoticeService: ObservableObject {
         do {
             let html = try await fetchHTML(url: url, session: session)
             let parsed = CampusNoticeParser.parseListPage(html: html, baseURL: url, source: source)
+            if parsed.items.isEmpty && html.contains("无权访问此页面") {
+                return .failure(CampusNoticeError.accessRestricted)
+            }
             return .success(parsed)
         } catch {
             return .failure(error)
@@ -268,6 +278,9 @@ final class CampusNoticeService: ObservableObject {
     }
 
     private nonisolated static func friendlyErrorMessage(_ error: Error) -> String {
+        if let noticeError = error as? CampusNoticeError, noticeError == .accessRestricted {
+            return "需校园网或无权访问"
+        }
         if let urlError = error as? URLError {
             switch urlError.code {
             case .cannotFindHost, .dnsLookupFailed:

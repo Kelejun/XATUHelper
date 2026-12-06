@@ -27,7 +27,13 @@ struct CampusNoticeDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.vertical, 36)
                 } else if let errorMessage {
-                    fallbackCard(message: errorMessage)
+                    fallbackCard(message: errorMessage, showsRetry: true)
+                } else if let detail, detail.isAccessRestricted {
+                    fallbackCard(
+                        title: "暂时无法查看此页面",
+                        message: "该通知可能需要连接校园网后才能查看；如果您当前已连接校园网，则说明该页面确实无访问权限。",
+                        showsRetry: true
+                    )
                 } else if let detail, detail.blocks.isEmpty {
                     fallbackCard(message: "这篇通知暂无可提取的纯文本内容，可以直接查看原文。")
                 } else if let detail {
@@ -206,30 +212,51 @@ struct CampusNoticeDetailView: View {
         }
     }
 
-    private func fallbackCard(message: String) -> some View {
+    private func fallbackCard(
+        title: String? = nil,
+        message: String,
+        showsRetry: Bool = false
+    ) -> some View {
         VStack(alignment: .leading, spacing: 12) {
+            if let title, !title.isEmpty {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+            }
             Text(message)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
-            Button {
-                showsOriginalWeb = true
-            } label: {
-                Label("查看原文网页", systemImage: "safari")
-                    .frame(maxWidth: .infinity)
+            HStack(spacing: 10) {
+                if showsRetry {
+                    Button {
+                        Task { await load(forceRefresh: true) }
+                    } label: {
+                        Text("重试")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                }
+
+                Button {
+                    showsOriginalWeb = true
+                } label: {
+                    Label("查看原文网页", systemImage: "safari")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
             }
-            .buttonStyle(.borderedProminent)
         }
         .padding(16)
         .background(Color(.secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
-    private func load() async {
+    private func load(forceRefresh: Bool = false) async {
         isLoading = true
         errorMessage = nil
         do {
-            detail = try await service.loadDetail(for: item)
+            detail = try await service.loadDetail(for: item, forceRefresh: forceRefresh)
         } catch {
             errorMessage = "正文解析失败（\(error.localizedDescription)），可直接查看原文。"
         }
