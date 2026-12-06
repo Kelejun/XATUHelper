@@ -109,7 +109,7 @@ struct CampusNoticesView: View {
                 }
             }
         }
-        .navigationTitle("院部通知")
+        .navigationTitle("通知公告")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, prompt: "搜索标题或发布单位")
         .toolbar {

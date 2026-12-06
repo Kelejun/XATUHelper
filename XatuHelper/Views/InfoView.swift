@@ -43,7 +43,7 @@ struct InfoView: View {
             case .ehall: return "一网通办"
             case .xgyj: return "西工印迹"
             case .library: return "图书馆"
-            case .notices: return "院部通知"
+            case .notices: return "通知公告"
             case .settings: return "设置"
             }
         }

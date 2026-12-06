@@ -23,7 +23,7 @@ enum CampusPage: String, Identifiable, Hashable {
         case .jwgl: return "教务系统"
         case .xgyj: return "西工印迹"
         case .library: return "图书馆"
-        case .notices: return "院部通知"
+        case .notices: return "通知公告"
         case .settings: return "设置"
         }
     }
