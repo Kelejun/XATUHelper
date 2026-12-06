@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct CampusNoticeSubscriptionsSheet: View {
+    var isOnboarding = false
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var service = CampusNoticeService.shared
     @State private var searchText = ""
@@ -47,20 +48,19 @@ struct CampusNoticeSubscriptionsSheet: View {
             }
             .listStyle(.insetGrouped)
             .searchable(text: $searchText, prompt: "搜索学院或部门")
-            .navigationTitle("订阅管理")
+            .navigationTitle(isOnboarding ? "选择订阅通知源" : "订阅管理")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Text("已选 \(service.subscribedSourceIDs.count) 个")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") {
+                        service.completeSubscriptionOnboarding()
                         dismiss()
                     }
                     .fontWeight(.semibold)
                 }
+            }
+            .onDisappear {
+                service.completeSubscriptionOnboarding()
             }
         }
     }

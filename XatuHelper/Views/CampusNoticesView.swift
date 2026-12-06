@@ -34,6 +34,11 @@ struct CampusNoticesView: View {
         }
     }
 
+    private var activeSourceID: String? {
+        if case .source(let id) = selectedFilter { return id }
+        return nil
+    }
+
     private var unreadCount: Int {
         service.items.reduce(0) { $0 + (service.isRead($1.id) ? 0 : 1) }
     }
@@ -84,6 +89,12 @@ struct CampusNoticesView: View {
                             }
                         }
                     }
+
+                    if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                       selectedFilter != .unread,
+                       service.canLoadMore(forSourceID: activeSourceID) {
+                        loadMoreSection
+                    }
                 }
                 .listStyle(.insetGrouped)
             }
@@ -104,6 +115,7 @@ struct CampusNoticesView: View {
             }
         }
         .sheet(isPresented: $showsSubscriptions, onDismiss: {
+            service.completeSubscriptionOnboarding()
             if service.subscribedSourceIDs != initialSubscriptionsSnapshot {
                 if case .source(let id) = selectedFilter, !service.isSubscribed(id) {
                     selectedFilter = .all
@@ -111,10 +123,14 @@ struct CampusNoticesView: View {
                 Task { await service.refresh() }
             }
         }) {
-            CampusNoticeSubscriptionsSheet()
+            CampusNoticeSubscriptionsSheet(isOnboarding: service.needsSubscriptionOnboarding)
         }
         .task {
-            await service.refreshIfNeeded()
+            if service.needsSubscriptionOnboarding {
+                openSubscriptions()
+            } else {
+                await service.refreshIfNeeded()
+            }
         }
     }
 
@@ -175,14 +191,39 @@ struct CampusNoticesView: View {
         .buttonStyle(.plain)
     }
 
+    private var loadMoreSection: some View {
+        Section {
+            Button {
+                Task { await service.loadMore(forSourceID: activeSourceID) }
+            } label: {
+                HStack(spacing: 8) {
+                    Spacer()
+                    if service.isLoadingMore {
+                        ProgressView()
+                        Text("正在加载更早通知…")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("加载更早通知")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                .padding(.vertical, 4)
+            }
+            .buttonStyle(.plain)
+            .disabled(service.isLoadingMore || service.isRefreshing)
+            .onAppear {
+                guard !service.isRefreshing && !service.isLoadingMore else { return }
+                Task { await service.loadMore(forSourceID: activeSourceID) }
+            }
+        }
+    }
+
     private func noticeRow(_ item: CampusNoticeItem) -> some View {
         let isRead = service.isRead(item.id)
-        return HStack(alignment: .top, spacing: 10) {
-            Circle()
-                .fill(isRead ? Color.clear : Color.accentColor)
-                .frame(width: 7, height: 7)
-                .padding(.top, 7)
-
+        return HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(item.title)
                     .font(.subheadline.weight(isRead ? .regular : .medium))
@@ -205,6 +246,13 @@ struct CampusNoticesView: View {
 
                     Spacer()
                 }
+            }
+
+            if isRead {
+                Image(systemName: "checkmark")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("已读")
             }
         }
         .padding(.vertical, 3)

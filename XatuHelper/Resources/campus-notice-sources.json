@@ -189,6 +189,15 @@
     "sortPriority": 56
   },
   {
+    "id": "xagdkjc_tzgg",
+    "name": "科学技术研究院 · 通知公告",
+    "shortName": "科研院",
+    "category": "department",
+    "listURL": "https://xagdkjc.xatu.edu.cn/index/tzgg.htm",
+    "defaultSubscribed": false,
+    "sortPriority": 54
+  },
+  {
     "id": "cs_xygg",
     "name": "计算机科学与工程学院 · 学院公告",
     "shortName": "计算机学院",
@@ -322,5 +331,59 @@
     "listURL": "https://jccxyjy.xatu.edu.cn/tzgg.htm",
     "defaultSubscribed": false,
     "sortPriority": 36
+  },
+  {
+    "id": "xagdjg_tzgg",
+    "name": "建筑工程学院 · 通知公告",
+    "shortName": "建工学院",
+    "category": "college",
+    "listURL": "https://xagdjg.xatu.edu.cn/index/tzgg.htm",
+    "defaultSubscribed": false,
+    "sortPriority": 35
+  },
+  {
+    "id": "wxy_tzgg",
+    "name": "文学院 · 通知公告",
+    "shortName": "文学院",
+    "category": "college",
+    "listURL": "https://wxy.xatu.edu.cn/xyzx/tzgg.htm",
+    "defaultSubscribed": false,
+    "sortPriority": 34
+  },
+  {
+    "id": "sam_tzgg",
+    "name": "设计学院 · 通知公告",
+    "shortName": "设计学院·公告",
+    "category": "college",
+    "listURL": "https://sam.xatu.edu.cn/xyzx/tzgg.htm",
+    "defaultSubscribed": false,
+    "sortPriority": 33
+  },
+  {
+    "id": "sam_xgtz",
+    "name": "设计学院 · 学工通知",
+    "shortName": "设计学院·学工",
+    "category": "college",
+    "listURL": "https://sam.xatu.edu.cn/xsgz/xgtz.htm",
+    "defaultSubscribed": false,
+    "sortPriority": 32
+  },
+  {
+    "id": "xgszb_tzgg",
+    "name": "马克思主义学院 · 通知公告",
+    "shortName": "马院",
+    "category": "college",
+    "listURL": "https://xgszb.xatu.edu.cn/tzgg.htm",
+    "defaultSubscribed": false,
+    "sortPriority": 31
+  },
+  {
+    "id": "lxy_tzgg",
+    "name": "理学院 · 通知公告",
+    "shortName": "理学院",
+    "category": "college",
+    "listURL": "https://lxy.xatu.edu.cn/2022/imagelist.jsp?urltype=tree.TreeTempUrl&wbtreeid=4546",
+    "defaultSubscribed": false,
+    "sortPriority": 30
   }
 ]

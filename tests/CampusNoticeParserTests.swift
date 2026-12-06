@@ -28,7 +28,10 @@ struct CampusNoticeParserTests {
         </ul>
         """
         let baseURL = URL(string: source.listURL)!
-        let items = CampusNoticeParser.parseList(html: html, baseURL: baseURL, source: source)
+        let htmlWithNext = html + "\n<a href=\"xygg/16.htm\">下页</a>"
+        let page = CampusNoticeParser.parseListPage(html: htmlWithNext, baseURL: baseURL, source: source)
+        let items = page.items
+        assert(page.nextPageURL == "https://cs.xatu.edu.cn/index/xygg/16.htm", "Expected nextPageURL, got \(String(describing: page.nextPageURL))")
         assert(items.count == 3, "Expected 3 items, got \(items.count)")
         assert(items[0].publishedDate == "2026-12-03")
         assert(items[0].title == "2026年度筑梦奖学金建议获奖名单公示")

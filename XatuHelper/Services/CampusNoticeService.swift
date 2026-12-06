@@ -11,6 +11,8 @@ final class CampusNoticeService: ObservableObject {
     @Published private(set) var readIDs: Set<String> = []
     @Published private(set) var failures: [CampusNoticeSourceFailure] = []
     @Published private(set) var isRefreshing = false
+    @Published private(set) var isLoadingMore = false
+    @Published private(set) var needsSubscriptionOnboarding = false
     @Published private(set) var lastRefreshedAt: Date?
 
     private let subscriptionsFile = LocalJSONFile<[String]>(name: "campus-notice-subscriptions.json")
@@ -19,6 +21,7 @@ final class CampusNoticeService: ObservableObject {
     private let detailsFile = LocalJSONFile<[String: CampusNoticeDetail]>(name: "campus-notice-details.json", usesISO8601: true)
 
     private var detailCache: [String: CampusNoticeDetail] = [:]
+    private var nextPageURLBySource: [String: String] = [:]
     private let session: URLSession
 
     private init() {
@@ -30,9 +33,10 @@ final class CampusNoticeService: ObservableObject {
         self.sources = Self.loadBundledSources()
         if let savedSubs = subscriptionsFile.load() {
             self.subscribedSourceIDs = Set(savedSubs)
+            self.needsSubscriptionOnboarding = false
         } else {
-            self.subscribedSourceIDs = Set(sources.filter(\.defaultSubscribed).map(\.id))
-            subscriptionsFile.save(Array(subscribedSourceIDs))
+            self.subscribedSourceIDs = []
+            self.needsSubscriptionOnboarding = true
         }
         self.items = Self.sortItems(itemsFile.load() ?? [])
         self.readIDs = Set(readFile.load() ?? [])
@@ -58,6 +62,19 @@ final class CampusNoticeService: ObservableObject {
 
     func toggleSubscription(_ sourceID: String) {
         setSubscribed(sourceID, subscribed: !isSubscribed(sourceID))
+    }
+
+    func completeSubscriptionOnboarding() {
+        guard needsSubscriptionOnboarding else { return }
+        needsSubscriptionOnboarding = false
+        subscriptionsFile.save(Array(subscribedSourceIDs))
+    }
+
+    func canLoadMore(forSourceID sourceID: String? = nil) -> Bool {
+        if let sourceID {
+            return nextPageURLBySource[sourceID] != nil
+        }
+        return subscribedSourceIDs.contains { nextPageURLBySource[$0] != nil }
     }
 
     func markRead(_ itemID: String) {
@@ -91,14 +108,15 @@ final class CampusNoticeService: ObservableObject {
         let session = self.session
         var fetchedItems: [CampusNoticeItem] = []
         var newFailures: [CampusNoticeSourceFailure] = []
+        var updatedNextPages = nextPageURLBySource
 
         // Bounded concurrency (max 5 in flight)
-        await withTaskGroup(of: (CampusNoticeSource, Result<[CampusNoticeItem], Error>).self) { group in
+        await withTaskGroup(of: (CampusNoticeSource, Result<CampusNoticeListPage, Error>).self) { group in
             var iterator = activeSources.makeIterator()
             for _ in 0..<min(5, activeSources.count) {
                 if let next = iterator.next() {
                     group.addTask {
-                        let result = await Self.fetchList(for: next, session: session)
+                        let result = await Self.fetchListPage(for: next, urlString: next.listURL, session: session)
                         return (next, result)
                     }
                 }
@@ -106,8 +124,9 @@ final class CampusNoticeService: ObservableObject {
 
             while let (source, result) = await group.next() {
                 switch result {
-                case .success(let list):
-                    fetchedItems.append(contentsOf: list)
+                case .success(let page):
+                    fetchedItems.append(contentsOf: page.items)
+                    updatedNextPages[source.id] = page.nextPageURL
                 case .failure(let error):
                     newFailures.append(CampusNoticeSourceFailure(
                         id: source.id,
@@ -117,7 +136,7 @@ final class CampusNoticeService: ObservableObject {
                 }
                 if let next = iterator.next() {
                     group.addTask {
-                        let result = await Self.fetchList(for: next, session: session)
+                        let result = await Self.fetchListPage(for: next, urlString: next.listURL, session: session)
                         return (next, result)
                     }
                 }
@@ -129,12 +148,65 @@ final class CampusNoticeService: ObservableObject {
         let retainedFromCache = items.filter {
             subscribedSourceIDs.contains($0.sourceID) && !succeededIDs.contains($0.sourceID)
         }
-        let merged = Self.sortItems(fetchedItems + retainedFromCache)
+        let merged = Self.sortItems(Self.deduplicate(fetchedItems + retainedFromCache))
 
+        self.nextPageURLBySource = updatedNextPages
         self.items = merged
         self.failures = newFailures.sorted { $0.sourceName < $1.sourceName }
         self.lastRefreshedAt = Date()
         itemsFile.save(merged)
+    }
+
+    func loadMore(forSourceID sourceID: String? = nil) async {
+        guard !isRefreshing && !isLoadingMore else { return }
+        let targets: [(CampusNoticeSource, String)] = subscribedSources.compactMap { source in
+            if let sourceID, source.id != sourceID { return nil }
+            guard let nextURL = nextPageURLBySource[source.id] else { return nil }
+            return (source, nextURL)
+        }
+        guard !targets.isEmpty else { return }
+
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+
+        let session = self.session
+        var olderItems: [CampusNoticeItem] = []
+        var updatedNextPages = nextPageURLBySource
+
+        await withTaskGroup(of: (CampusNoticeSource, Result<CampusNoticeListPage, Error>).self) { group in
+            var iterator = targets.makeIterator()
+            for _ in 0..<min(5, targets.count) {
+                if let (source, nextURL) = iterator.next() {
+                    group.addTask {
+                        let result = await Self.fetchListPage(for: source, urlString: nextURL, session: session)
+                        return (source, result)
+                    }
+                }
+            }
+
+            while let (source, result) = await group.next() {
+                switch result {
+                case .success(let page):
+                    olderItems.append(contentsOf: page.items)
+                    updatedNextPages[source.id] = page.nextPageURL
+                case .failure:
+                    break
+                }
+                if let (source, nextURL) = iterator.next() {
+                    group.addTask {
+                        let result = await Self.fetchListPage(for: source, urlString: nextURL, session: session)
+                        return (source, result)
+                    }
+                }
+            }
+        }
+
+        self.nextPageURLBySource = updatedNextPages
+        if !olderItems.isEmpty {
+            let merged = Self.sortItems(Self.deduplicate(items + olderItems))
+            self.items = merged
+            itemsFile.save(merged)
+        }
     }
 
     func loadDetail(for item: CampusNoticeItem, forceRefresh: Bool = false) async throws -> CampusNoticeDetail {
@@ -163,16 +235,17 @@ final class CampusNoticeService: ObservableObject {
 
     // MARK: - Networking
 
-    private nonisolated static func fetchList(
+    private nonisolated static func fetchListPage(
         for source: CampusNoticeSource,
+        urlString: String,
         session: URLSession
-    ) async -> Result<[CampusNoticeItem], Error> {
-        guard let url = URL(string: source.listURL) else {
+    ) async -> Result<CampusNoticeListPage, Error> {
+        guard let url = URL(string: urlString) else {
             return .failure(URLError(.badURL))
         }
         do {
             let html = try await fetchHTML(url: url, session: session)
-            let parsed = CampusNoticeParser.parseList(html: html, baseURL: url, source: source)
+            let parsed = CampusNoticeParser.parseListPage(html: html, baseURL: url, source: source)
             return .success(parsed)
         } catch {
             return .failure(error)
@@ -208,6 +281,11 @@ final class CampusNoticeService: ObservableObject {
             }
         }
         return "加载失败"
+    }
+
+    private static func deduplicate(_ items: [CampusNoticeItem]) -> [CampusNoticeItem] {
+        var seen = Set<String>()
+        return items.filter { seen.insert($0.id).inserted }
     }
 
     private static func sortItems(_ items: [CampusNoticeItem]) -> [CampusNoticeItem] {

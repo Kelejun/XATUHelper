@@ -1,5 +1,10 @@
 import Foundation
 
+struct CampusNoticeListPage {
+    let items: [CampusNoticeItem]
+    let nextPageURL: String?
+}
+
 enum CampusNoticeParser {
     private static let dateRegex = try! NSRegularExpression(
         pattern: #"(20\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})日?"#
@@ -34,6 +39,14 @@ enum CampusNoticeParser {
         baseURL: URL,
         source: CampusNoticeSource
     ) -> [CampusNoticeItem] {
+        parseListPage(html: html, baseURL: baseURL, source: source).items
+    }
+
+    static func parseListPage(
+        html: String,
+        baseURL: URL,
+        source: CampusNoticeSource
+    ) -> CampusNoticeListPage {
         var items = extractItems(
             from: liBlocks(in: html),
             baseURL: baseURL,
@@ -43,7 +56,28 @@ enum CampusNoticeParser {
             items = extractDivFallbackItems(html: html, baseURL: baseURL, source: source)
         }
         var seen = Set<String>()
-        return items.filter { seen.insert($0.id).inserted }
+        let uniqueItems = items.filter { seen.insert($0.id).inserted }
+        let nextURL = extractNextPageURL(from: html, baseURL: baseURL)
+        return CampusNoticeListPage(items: uniqueItems, nextPageURL: nextURL)
+    }
+
+    static func extractNextPageURL(from html: String, baseURL: URL) -> String? {
+        let ns = html as NSString
+        let matches = anchorRegex.matches(in: html, range: NSRange(location: 0, length: ns.length))
+        for match in matches {
+            let fullTag = ns.substring(with: match.range)
+            let href = ns.substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
+            if href.isEmpty || href.hasPrefix("javascript:") || href.hasPrefix("#") { continue }
+            let label = normalizeText(ns.substring(with: match.range(at: 2)))
+            let isNextText = label == "下页" || label == "下一页" || label.caseInsensitiveCompare("Next") == .orderedSame
+            let isNextClass = fullTag.range(of: #"\b(?:Next|p_next)\b"#, options: .regularExpression) != nil
+            guard isNextText || isNextClass else { continue }
+            guard let resolved = URL(string: href, relativeTo: baseURL)?.absoluteURL.absoluteString else { continue }
+            if resolved != baseURL.absoluteString {
+                return resolved
+            }
+        }
+        return nil
     }
 
     private static func liBlocks(in html: String) -> [String] {
