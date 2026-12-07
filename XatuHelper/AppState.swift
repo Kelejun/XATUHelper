@@ -182,6 +182,7 @@ final class AppState: ObservableObject {
     private let cas = CASService()
     private let eams = EamsService()
     private let pay = PayService()
+    private let freeClassroomService = FreeClassroomService()
     private var electricProjectsCache: [PayProject] = []
 
     /// 正在进行的自动登录任务，多个请求共用
@@ -1264,6 +1265,46 @@ final class AppState: ObservableObject {
             $0.name.trimmingCharacters(in: .whitespacesAndNewlines) == name
         }
     }
+
+    // MARK: - 空教室
+
+    func fetchFreeClassroomOptions() async throws -> FreeClassroomOptions {
+        guard !isDemoMode, isCampusMode else { return .fallback }
+        return try await withReloginValue { try await self.freeClassroomService.fetchOptions() }
+    }
+
+    func searchFreeClassrooms(_ query: FreeClassroomQuery) async throws -> FreeClassroomSearchResult {
+        if isDemoMode {
+            let demoItems = Self.demoFreeClassrooms.filter { item in
+                if !query.campusID.isEmpty {
+                    let targetCampus: String?
+                    switch query.campusID {
+                    case "4": targetCampus = "未央"
+                    case "1": targetCampus = "金花"
+                    case "22": targetCampus = "XJCL试读"
+                    default: targetCampus = nil
+                    }
+                    if let targetCampus, item.campus != targetCampus { return false }
+                }
+                return true
+            }
+            return FreeClassroomSearchResult(items: demoItems, totalCount: demoItems.count, fetchedAt: Date())
+        }
+        guard isCampusMode else {
+            return FreeClassroomSearchResult(items: [], totalCount: 0, fetchedAt: Date())
+        }
+        return try await withReloginValue { try await self.freeClassroomService.search(query) }
+    }
+
+    private static let demoFreeClassrooms: [FreeClassroom] = [
+        FreeClassroom(id: "demo-1", name: "教2-101", building: "教2楼", campus: "未央", type: "多媒体", capacity: 120),
+        FreeClassroom(id: "demo-2", name: "教2-204", building: "教2楼", campus: "未央", type: "多媒体", capacity: 90),
+        FreeClassroom(id: "demo-3", name: "教3-305", building: "教3楼", campus: "未央", type: "普通", capacity: 60),
+        FreeClassroom(id: "demo-4", name: "教6-402", building: "教6楼", campus: "未央", type: "多媒体", capacity: 150),
+        FreeClassroom(id: "demo-5", name: "工4-210", building: "工4楼", campus: "未央", type: "实验室", capacity: 45),
+        FreeClassroom(id: "demo-6", name: "教二楼-201", building: "教二楼", campus: "金花", type: "多媒体", capacity: 100),
+        FreeClassroom(id: "demo-7", name: "教三楼-308", building: "教三楼", campus: "金花", type: "普通", capacity: 70)
+    ]
 
     // MARK: - 电费
 

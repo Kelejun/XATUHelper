@@ -91,4 +91,11 @@ swiftc -module-cache-path "$build_dir/modules" \
   tests/CampusNoticeParserTests.swift \
   -o "$build_dir/campus-notice-parser"
 "$build_dir/campus-notice-parser"
+swiftc -module-cache-path "$build_dir/modules" \
+  XatuHelper/Models/Course.swift \
+  XatuHelper/Models/PeriodSchedule.swift \
+  XatuHelper/Models/FreeClassroom.swift \
+  tests/FreeClassroomTests.swift \
+  -o "$build_dir/free-classroom"
+"$build_dir/free-classroom"
 node tests/universal-engines.test.mjs

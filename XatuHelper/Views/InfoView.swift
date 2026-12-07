@@ -25,6 +25,7 @@ struct InfoView: View {
         case xgyj
         case library
         case notices
+        case freeClassroom
         case settings
 
         var id: String { rawValue }
@@ -44,6 +45,7 @@ struct InfoView: View {
             case .xgyj: return "西工印迹"
             case .library: return "图书馆"
             case .notices: return "通知公告"
+            case .freeClassroom: return "空教室"
             case .settings: return "设置"
             }
         }
@@ -58,6 +60,7 @@ struct InfoView: View {
             case .xgyj: return .xgyj
             case .library: return .library
             case .notices: return .notices
+            case .freeClassroom: return .freeClassroom
             case .settings: return .settings
             default: return nil
             }
@@ -78,6 +81,7 @@ struct InfoView: View {
             case .xgyj: return "第二课堂、活动与学分"
             case .library: return "馆藏检索、借阅与续借"
             case .notices: return "教务处、各学院公告聚合"
+            case .freeClassroom: return "实时查询空闲自习教室"
             case .settings: return ""
             }
         }
@@ -97,6 +101,7 @@ struct InfoView: View {
             case .xgyj: return "rosette"
             case .library: return "books.vertical.fill"
             case .notices: return "newspaper.fill"
+            case .freeClassroom: return "door.left.hand.open"
             case .settings: return "gearshape.fill"
             }
         }
@@ -116,6 +121,7 @@ struct InfoView: View {
             case .xgyj: return .purple
             case .library: return .blue
             case .notices: return .indigo
+            case .freeClassroom: return .mint
             case .settings: return .gray
             }
         }
@@ -149,7 +155,7 @@ struct InfoView: View {
                         VStack(alignment: .leading, spacing: 26) {
                             group("教务", entries: [.exam, .grade, .plan, .calendar], columns: columns(for: proxy.size.width))
                             group("生活", entries: [.bill, .netfee, .checkin, .leave], columns: columns(for: proxy.size.width))
-                            group("课外", entries: [.library, .xgyj, .notices], columns: columns(for: proxy.size.width))
+                            group("课外", entries: [.library, .xgyj, .notices, .freeClassroom], columns: columns(for: proxy.size.width))
                             group("杂项", entries: [.ehall, .jwgl], columns: columns(for: proxy.size.width))
                         }
                         .padding(.horizontal, 20)
@@ -208,7 +214,7 @@ struct InfoView: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 24, alignment: .top), count: twoColumns ? 2 : 1), alignment: .leading, spacing: 28) {
                 group("教务查询", entries: [.exam, .grade, .plan, .calendar], columns: [GridItem(.flexible())])
                 group("生活服务", entries: [.bill, .netfee, .checkin, .leave], columns: [GridItem(.flexible())])
-                group("课外拓展", entries: [.library, .xgyj, .notices], columns: [GridItem(.flexible())])
+                group("课外拓展", entries: [.library, .xgyj, .notices, .freeClassroom], columns: [GridItem(.flexible())])
                 group("常用网站", entries: [.ehall, .jwgl], columns: [GridItem(.flexible())])
             }
         }
@@ -316,6 +322,13 @@ struct InfoView: View {
                     } else if entry == .notices {
                         NavigationLink {
                             CampusNoticesView()
+                        } label: {
+                            card(entry)
+                        }
+                        .buttonStyle(.plain)
+                    } else if entry == .freeClassroom {
+                        NavigationLink {
+                            FreeClassroomView()
                         } label: {
                             card(entry)
                         }
