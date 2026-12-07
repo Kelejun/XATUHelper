@@ -127,7 +127,7 @@ private struct CourseWatchActivityView: View {
                 .minimumScaleFactor(0.75)
             }
             if !course.finished {
-                CourseProgressFooter(course: course, height: 4, routeFont: .caption, routeTruncation: .head, spacing: 4)
+                CourseProgressFooter(course: course, height: 4, routeFont: .caption, routeTruncation: .head, routeLineLimit: 1, spacing: 4)
             }
         }
         .padding(.horizontal, 8)

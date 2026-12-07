@@ -5,17 +5,17 @@ struct CourseActivityCard: View {
     let course: CoursePresentation
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
                 course.status
                 Spacer(minLength: 10)
-                course.timer(width: 60, font: .headline, horizontalPadding: 10, verticalPadding: 5)
+                course.timer(width: 60, font: .headline, horizontalPadding: 10, verticalPadding: 4)
             }
             CourseDetails(course: course, titleFont: .title3)
             CourseProgressFooter(course: course, height: 5)
         }
         .padding(.horizontal, 20)
-        .padding(.vertical, 18)
+        .padding(.vertical, 15)
         .background(course.background)
     }
 }
@@ -25,38 +25,60 @@ struct CourseDetails: View {
     let titleFont: Font
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(course.state.name)
-                .font(titleFont.weight(.semibold))
-                .foregroundStyle(course.foreground)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
+        Group {
             if course.routeOrigin == nil {
-                Spacer(minLength: 0)
-                HStack(spacing: 4) {
-                    Text(course.state.room)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(course.tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
-                    if let seat = course.examSeat {
-                        Text(seat)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(course.tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
-                            .layoutPriority(1)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 0) {
+                        titleText(lineLimit: 1)
+                            .fixedSize()
+                        Spacer(minLength: 10)
+                        venueBadges(multiline: false)
+                            .fixedSize()
                     }
+                    VStack(alignment: .leading, spacing: 5) {
+                        titleText(lineLimit: 2)
+                        venueBadges(multiline: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .font(.caption.weight(.medium))
-                .foregroundStyle(course.tint)
-                .frame(maxWidth: course.examSeat == nil ? 96 : 156, alignment: .trailing)
+            } else {
+                titleText(lineLimit: 2)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .privacySensitive()
+    }
+
+    private func titleText(lineLimit: Int) -> some View {
+        Text(course.state.name)
+            .font(titleFont.weight(.semibold))
+            .foregroundStyle(course.foreground)
+            .lineLimit(lineLimit)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func venueBadges(multiline: Bool) -> some View {
+        HStack(alignment: multiline ? .top : .firstTextBaseline, spacing: 4) {
+            Text(course.state.room)
+                .multilineTextAlignment(.leading)
+                .lineLimit(multiline ? 3 : 1)
+                .minimumScaleFactor(multiline ? 0.85 : 1)
+                .fixedSize(horizontal: !multiline, vertical: true)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(course.tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
+            if let seat = course.examSeat {
+                Text(seat)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(course.tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
+                    .layoutPriority(1)
+            }
+        }
+        .font(.caption.weight(.medium))
+        .foregroundStyle(course.tint)
     }
 }
 
@@ -65,24 +87,29 @@ struct CourseProgressFooter: View {
     let height: CGFloat
     var routeFont: Font = .subheadline
     var routeTruncation: Text.TruncationMode = .tail
+    var routeLineLimit: Int = 2
     var spacing: CGFloat = 6
 
     var body: some View {
         VStack(spacing: spacing) {
             if let previous = course.routeOrigin {
-                HStack(spacing: 8) {
+                HStack(alignment: .center, spacing: 4) {
                     Text(previous)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
                     Image(systemName: "arrow.right")
                         .foregroundStyle(course.tint)
+                    Spacer(minLength: 0)
                     Text(course.state.room)
                         .foregroundStyle(course.tint)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .multilineTextAlignment(.trailing)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .font(routeFont.weight(.semibold))
                 .monospacedDigit()
                 .foregroundStyle(course.foreground.opacity(0.82))
-                .lineLimit(1)
+                .lineLimit(routeLineLimit)
                 .minimumScaleFactor(0.8)
                 .truncationMode(routeTruncation)
                 .privacySensitive()
