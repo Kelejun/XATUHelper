@@ -1270,7 +1270,8 @@ final class AppState: ObservableObject {
 
     func fetchFreeClassroomOptions() async throws -> FreeClassroomOptions {
         guard !isDemoMode, isCampusMode else { return .fallback }
-        return try await withReloginValue { try await self.freeClassroomService.fetchOptions() }
+        let semesterID = currentSemesterID
+        return try await withReloginValue { try await self.freeClassroomService.fetchOptions(semesterID: semesterID) }
     }
 
     func searchFreeClassrooms(_ query: FreeClassroomQuery) async throws -> FreeClassroomSearchResult {
@@ -1293,7 +1294,8 @@ final class AppState: ObservableObject {
         guard isCampusMode else {
             return FreeClassroomSearchResult(items: [], totalCount: 0, fetchedAt: Date())
         }
-        return try await withReloginValue { try await self.freeClassroomService.search(query) }
+        let semesterID = currentSemesterID
+        return try await withReloginValue { try await self.freeClassroomService.search(query, semesterID: semesterID) }
     }
 
     private static let demoFreeClassrooms: [FreeClassroom] = [

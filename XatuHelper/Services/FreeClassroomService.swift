@@ -1,17 +1,22 @@
 import Foundation
+import os
 
 /// 树维教务（jwgl2018）空闲教室实时查询服务。
 struct FreeClassroomService {
     static var lastRawHTML = ""
+    private static let logger = Logger(subsystem: "com.xatuhelper.diagnostics", category: "FreeClassroom")
 
     private let base = "http://jwgl2018.xatu.edu.cn"
 
-    func fetchOptions() async throws -> FreeClassroomOptions {
-        let html = try await fetchFreeActionPage(label: "空闲教室筛选选项")
+    func fetchOptions(semesterID: String = "") async throws -> FreeClassroomOptions {
+        ensureSemesterCookie(semesterID)
+        let html = try await fetchFreeActionPage(label: "空闲教室筛选选项", allowWarmRetry: true)
         return FreeClassroomParser.parseOptions(html: html)
     }
 
-    func search(_ query: FreeClassroomQuery) async throws -> FreeClassroomSearchResult {
+    func search(_ query: FreeClassroomQuery, semesterID: String = "") async throws -> FreeClassroomSearchResult {
+        ensureSemesterCookie(semesterID)
+
         guard let url = URL(string: base + "/eams/classroom/apply/free!search.action") else {
             throw AppError.badURL
         }
@@ -59,10 +64,11 @@ struct FreeClassroomService {
         var html = first.html
         var statusCode = first.statusCode
 
-        // 树维 JSESSIONID 失效时，POST 经 CAS 302 换票后会被 URLSession 转为无 Body 的 GET，
-        // 导致 FreeAction.search 因缺少必填日期/周期参数返回 HTTP 500。先 GET free.action 预热会话再重发 POST。
+        // 冷启动或重登 CAS 后尚未访问课表页时，会话缺少 semester.id Cookie（或 JSESSIONID 失效）会导致
+        // free.action / free!search.action 返回 HTTP 500。先初始化课表页与空闲教室页会话再重发 POST。
         if statusCode == 500 {
-            _ = try await fetchFreeActionPage(label: "空闲教室会话预热")
+            try await warmCourseTableSession()
+            _ = try? await fetchFreeActionPage(label: "空闲教室会话预热", allowWarmRetry: false)
             try await Task.sleep(nanoseconds: 350_000_000)
             let retried = try await performRequest(request, label: "空闲教室查询重试")
             html = retried.html
@@ -87,17 +93,48 @@ struct FreeClassroomService {
         return FreeClassroomParser.parseSearchResult(html: html)
     }
 
-    private func fetchFreeActionPage(label: String) async throws -> String {
+    private func fetchFreeActionPage(label: String, allowWarmRetry: Bool) async throws -> String {
         guard let url = URL(string: base + "/eams/classroom/apply/free.action") else {
             throw AppError.badURL
         }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
-        let response = try await performRequest(request, label: label)
+        var response = try await performRequest(request, label: label)
+        if response.statusCode == 500, allowWarmRetry {
+            try await warmCourseTableSession()
+            response = try await performRequest(request, label: "\(label)重试")
+        }
         guard (200...299).contains(response.statusCode) else {
             throw AppError.network("HTTP \(response.statusCode)")
         }
         return response.html
+    }
+
+    private func warmCourseTableSession() async throws {
+        guard let url = URL(string: base + "/eams/courseTableForStd.action") else { return }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        _ = try await performRequest(request, label: "课表会话初始化")
+    }
+
+    private func ensureSemesterCookie(_ semesterID: String) {
+        let trimmed = semesterID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let eamsURL = URL(string: base + "/eams/") else {
+            return
+        }
+        let existing = HTTPCookieStorage.shared.cookies(for: eamsURL) ?? []
+        if existing.contains(where: { $0.name == "semester.id" && !$0.value.isEmpty }) {
+            return
+        }
+        if let cookie = HTTPCookie(properties: [
+            .domain: "jwgl2018.xatu.edu.cn",
+            .path: "/eams",
+            .name: "semester.id",
+            .value: trimmed
+        ]) {
+            HTTPCookieStorage.shared.setCookie(cookie)
+        }
     }
 
     private func performRequest(_ request: URLRequest, label: String) async throws -> (html: String, statusCode: Int) {
@@ -124,7 +161,27 @@ struct FreeClassroomService {
         }
 
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 200
+        if !(200...299).contains(statusCode) {
+            FreeClassroomService.lastRawHTML = html
+            let body = request.httpBody.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            let summary = Self.extractErrorSummary(html)
+            Self.logger.error(
+                "[\(label, privacy: .public)] HTTP \(statusCode) \(request.httpMethod ?? "GET", privacy: .public) url=\(finalURL?.absoluteString ?? "", privacy: .public) body=\(body, privacy: .public) summary=\(summary, privacy: .public)"
+            )
+        }
         return (html, statusCode)
+    }
+
+    private static func extractErrorSummary(_ html: String) -> String {
+        if let stack = html.firstMatch(#"(?is)id\s*=\s*["']exceptionStack["'][^>]*>([\s\S]*?)</"#) {
+            let clean = stack.strippingTags.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            if !clean.isEmpty { return String(clean.prefix(600)) }
+        }
+        if let javaEx = html.firstMatch(#"java\.lang\.[A-Za-z0-9_]+(?:Exception|Error)[^\n<]{0,200}"#) {
+            return javaEx
+        }
+        let plain = html.strippingTags.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        return String(plain.prefix(600))
     }
 
     /// 保持与浏览器 jQuery/beangle-ui 一致的表单编码（保留 `-`、`.`、`_`，空格编码为 `+`）。

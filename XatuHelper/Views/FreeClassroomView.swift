@@ -348,10 +348,8 @@ struct FreeClassroomView: View {
     private var periodStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(PeriodPreset.allCases) { preset in
-                    chipButton(preset.title, isSelected: isPresetSelected(preset)) {
-                        selectPreset(preset)
-                    }
+                chipButton(PeriodPreset.current.title, isSelected: isPresetSelected(.current)) {
+                    selectPreset(.current)
                 }
 
                 chipButton(
@@ -360,6 +358,12 @@ struct FreeClassroomView: View {
                 ) {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         showsCustomTimeEditor.toggle()
+                    }
+                }
+
+                ForEach(PeriodPreset.allCases.filter { $0 != .current }) { preset in
+                    chipButton(preset.title, isSelected: isPresetSelected(preset)) {
+                        selectPreset(preset)
                     }
                 }
             }
