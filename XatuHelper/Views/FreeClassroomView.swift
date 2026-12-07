@@ -237,16 +237,15 @@ struct FreeClassroomView: View {
             hasLoadedOnce = true
             selectedCampusID = lastCampusID
             applyCurrentDefaultSelection(triggerSearch: false)
-            async let loadedOptions: FreeClassroomOptions? = try? app.fetchFreeClassroomOptions()
-            await performSearch()
-            if let fetched = await loadedOptions {
+            // 先拉取筛选页（同时预热 jwgl2018 会话并刷新 JSESSIONID），再发起 POST 查询，避免 CAS 302 丢失 POST 参数返回 500。
+            if let fetched = try? await app.fetchFreeClassroomOptions() {
                 options = fetched
                 if !selectedCampusID.isEmpty && !fetched.campuses.contains(where: { $0.id == selectedCampusID }) {
                     selectedCampusID = fetched.campuses.first?.id ?? ""
                     lastCampusID = selectedCampusID
-                    await performSearch()
                 }
             }
+            await performSearch()
         }
     }
 
@@ -327,12 +326,19 @@ struct FreeClassroomView: View {
                 quickDateButton("今天", offsetDays: 0)
                 quickDateButton("明天", offsetDays: 1)
 
-                DatePicker("", selection: $selectedDate, displayedComponents: .date)
-                    .labelsHidden()
-                    .datePickerStyle(.compact)
-                    .onChange(of: selectedDate) { _, _ in
-                        Task { await performSearch() }
-                    }
+                DatePicker(
+                    "",
+                    selection: Binding(
+                        get: { selectedDate },
+                        set: { newDate in
+                            selectedDate = newDate
+                            Task { await performSearch() }
+                        }
+                    ),
+                    displayedComponents: .date
+                )
+                .labelsHidden()
+                .datePickerStyle(.compact)
             }
             .padding(.horizontal, 16)
         }
@@ -364,48 +370,70 @@ struct FreeClassroomView: View {
 
     private var customTimePanel: some View {
         VStack(spacing: 10) {
-            Picker("查询方式", selection: $queryMode) {
+            Picker(
+                "查询方式",
+                selection: Binding(
+                    get: { queryMode },
+                    set: { newMode in
+                        guard newMode != queryMode else { return }
+                        queryMode = newMode
+                        Task { await performSearch() }
+                    }
+                )
+            ) {
                 ForEach(FreeClassroomQueryMode.allCases) { mode in
                     Text(mode.title).tag(mode)
                 }
             }
             .pickerStyle(.segmented)
-            .onChange(of: queryMode) { _, _ in
-                Task { await performSearch() }
-            }
 
             if queryMode == .period {
-                HStack(spacing: 12) {
-                    Picker("开始", selection: $startPeriod) {
+                HStack(spacing: 8) {
+                    Menu {
                         ForEach(1...12, id: \.self) { period in
-                            Text("第\(period)节").tag(period)
+                            Button {
+                                startPeriod = period
+                                if endPeriod < period { endPeriod = period }
+                                Task { await performSearch() }
+                            } label: {
+                                HStack {
+                                    Text("第\(period)节")
+                                    if startPeriod == period { Image(systemName: "checkmark") }
+                                }
+                            }
                         }
-                    }
-                    .pickerStyle(.menu)
-                    .onChange(of: startPeriod) { _, newValue in
-                        if endPeriod < newValue { endPeriod = newValue }
-                        Task { await performSearch() }
+                    } label: {
+                        periodMenuLabel("第\(startPeriod)节")
                     }
 
                     Text("至")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .fixedSize()
 
-                    Picker("结束", selection: $endPeriod) {
+                    Menu {
                         ForEach(startPeriod...12, id: \.self) { period in
-                            Text("第\(period)节").tag(period)
+                            Button {
+                                endPeriod = period
+                                Task { await performSearch() }
+                            } label: {
+                                HStack {
+                                    Text("第\(period)节")
+                                    if endPeriod == period { Image(systemName: "checkmark") }
+                                }
+                            }
                         }
-                    }
-                    .pickerStyle(.menu)
-                    .onChange(of: endPeriod) { _, _ in
-                        Task { await performSearch() }
+                    } label: {
+                        periodMenuLabel("第\(endPeriod)节")
                     }
 
-                    Spacer()
+                    Spacer(minLength: 8)
 
                     Text(PeriodSchedule.range(from: startPeriod, to: endPeriod))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
             } else {
                 HStack(spacing: 10) {
@@ -450,6 +478,21 @@ struct FreeClassroomView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    private func periodMenuLabel(_ title: String) -> some View {
+        HStack(spacing: 4) {
+            Text(title)
+                .lineLimit(1)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.caption2.weight(.semibold))
+        }
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(Color.accentColor)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
     private func chipButton(_ title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
@@ -469,6 +512,7 @@ struct FreeClassroomView: View {
         let isSelected = calendar.isDate(selectedDate, inSameDayAs: target)
         return chipButton(title, isSelected: isSelected) {
             selectedDate = target
+            Task { await performSearch() }
         }
     }
 
