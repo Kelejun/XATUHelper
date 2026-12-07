@@ -8,7 +8,6 @@ private extension InAppNoticeKind {
         case .grade: return "chart.bar.doc.horizontal.fill"
         case .loginFailure: return "exclamationmark.shield.fill"
         case .sessionExpired: return "clock.badge.exclamationmark.fill"
-        case .academicUnsupported: return "graduationcap.fill"
         case .tipThankYou: return "heart.fill"
         }
     }
@@ -19,7 +18,6 @@ private extension InAppNoticeKind {
         case .grade: return .teal
         case .loginFailure: return .orange
         case .sessionExpired: return .orange
-        case .academicUnsupported: return .indigo
         case .tipThankYou: return .pink
         }
     }
@@ -27,7 +25,7 @@ private extension InAppNoticeKind {
     var opensDetail: Bool {
         switch self {
         case .exam, .grade: return true
-        case .loginFailure, .sessionExpired, .academicUnsupported, .tipThankYou: return false
+        case .loginFailure, .sessionExpired, .tipThankYou: return false
         }
     }
 }

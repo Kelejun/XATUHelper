@@ -25,11 +25,7 @@ struct UniversalImportSheet: View {
     }
 
     private var schools: [SchoolEntry] {
-        let all = Self.cachedIndex?.schools ?? []
-        if app.isStandaloneMode {
-            return all
-        }
-        return all.filter { !isSelfSchool($0) }
+        Self.cachedIndex?.schools ?? []
     }
 
     private var filteredSchools: [SchoolEntry] {
@@ -1186,11 +1182,9 @@ private struct UniversalImportPreviewView: View {
 
             Section("导入设置") {
                 TextField("学期名称", text: $semesterName)
-                if app.isStandaloneMode {
-                    Picker("导入方式", selection: $importMode) {
-                        Text("新建本地学期").tag(StandaloneImportMode.newSemester)
-                        Text("覆盖当前学期").tag(StandaloneImportMode.overwriteCurrent)
-                    }
+                Picker("导入方式", selection: $importMode) {
+                    Text("新建本地学期").tag(StandaloneImportMode.newSemester)
+                    Text("覆盖当前学期").tag(StandaloneImportMode.overwriteCurrent)
                 }
                 DatePicker("第 1 周周一", selection: $weekOneDate, displayedComponents: .date)
                 Text("将对齐为周一：\(StandaloneSemester.formatDayKey(alignedMonday))")
@@ -1265,7 +1259,7 @@ private struct UniversalImportPreviewView: View {
             .background(.bar)
         }
         .onAppear {
-            if !app.isStandaloneMode || app.occurrences.isEmpty {
+            if app.occurrences.isEmpty {
                 importMode = .overwriteCurrent
             }
         }

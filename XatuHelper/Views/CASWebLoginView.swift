@@ -47,34 +47,20 @@ struct CASWebLoginView: UIViewRepresentable {
             self.parent = parent
         }
 
-        /// 离开 CAS 登录页（落到统一认证成功页或校园业务页）且拿到有效会话 cookie，即完成登录
+        /// 落到教务或缴费的页面，说明 ticket 已经换成业务系统会话了，这时候再把 cookie 捞出来
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             guard !finished,
-                  let url = webView.url,
-                  let rawHost = url.host else { return }
-            let host = rawHost.lowercased()
-            let path = url.path.lowercased()
-            let isCampusHost = host == "xatu.edu.cn" || host.hasSuffix(".xatu.edu.cn")
-            guard isCampusHost else { return }
+                  let host = webView.url?.host,
+                  host.contains("jwgl2018") || host.contains("jfpay") else { return }
 
-            let landedOnBusinessHost = !host.contains("authserver")
-            let landedOnCASHome = host.contains("authserver") && !path.contains("/login")
-            guard landedOnBusinessHost || landedOnCASHome else { return }
-
+            finished = true
             webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies in
-                let shared = cookies.filter { $0.domain.lowercased().contains("xatu.edu.cn") }
-                let hasValidSession = landedOnBusinessHost
-                    ? !shared.isEmpty
-                    : CASService.hasActiveSessionCookie(in: shared)
-                guard hasValidSession else { return }
-
+                let shared = cookies.filter { $0.domain.contains("xatu.edu.cn") }
+                for cookie in shared {
+                    HTTPCookieStorage.shared.setCookie(cookie)
+                }
                 DispatchQueue.main.async {
-                    guard !self.finished else { return }
-                    self.finished = true
-                    for cookie in shared {
-                        HTTPCookieStorage.shared.setCookie(cookie)
-                    }
-                    self.parent.onFinished(true)
+                    self.parent.onFinished(!shared.isEmpty)
                 }
             }
         }

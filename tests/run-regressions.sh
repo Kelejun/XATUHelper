@@ -91,13 +91,4 @@ swiftc -module-cache-path "$build_dir/modules" \
   tests/CampusNoticeParserTests.swift \
   -o "$build_dir/campus-notice-parser"
 "$build_dir/campus-notice-parser"
-swiftc -module-cache-path "$build_dir/modules" \
-  XatuHelper/Models/Course.swift XatuHelper/Models/Grade.swift \
-  XatuHelper/Models/Exam.swift XatuHelper/Models/Plan.swift XatuHelper/Models/PlanCatalog.swift \
-  XatuHelper/Services/TimetableParser.swift XatuHelper/Services/EamsService.swift \
-  XatuHelper/Services/Crypto.swift XatuHelper/Services/CookieVault.swift \
-  XatuHelper/Services/CASService.swift \
-  tests/CASDecouplingTests.swift \
-  -o "$build_dir/cas-decoupling"
-"$build_dir/cas-decoupling"
 node tests/universal-engines.test.mjs

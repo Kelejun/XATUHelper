@@ -58,92 +58,76 @@ struct GradeView: View {
 
     var body: some View {
         List {
-            if app.isAcademicUnsupported {
-                Section {
-                    ContentUnavailableView {
-                        Label("暂未适配研究生教务", systemImage: "graduationcap")
-                    } description: {
-                        Text("当前账号暂不支持同步课程成绩，电费、图书馆、通知公告等校园服务可正常使用。")
-                    } actions: {
-                        Button("重新检测") {
-                            Task { await app.retryAcademicDetection() }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(app.isProbingAcademic)
+            Section {
+                Picker("范围", selection: Binding(
+                    get: { app.gradeScope },
+                    set: { scope in
+                        guard scope != app.gradeScope, !app.gradesLoading else { return }
+                        expanded = []
+                        app.gradeScope = scope
+                        guard !app.isDemoMode else { return }
+                        app.grades = []
+                        Task { await app.refreshGrades(semesterID: effectiveSemesterID, scope: scope) }
                     }
+                )) {
+                    ForEach(GradeScope.allCases) { scope in
+                        Text(scope == .current ? "学期成绩" : "全部成绩").tag(scope)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .disabled(app.gradesLoading)
+                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                .listRowBackground(Color.clear)
+            }
+            .listSectionSpacing(.custom(12))
+
+            if !app.grades.isEmpty && !isSearching {
+                overview
+            }
+
+            if let error = app.gradesError {
+                Section {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if app.grades.isEmpty {
+                if app.gradesLoading {
+                    Section {
+                        HStack {
+                            ProgressView()
+                            Text("正在查成绩…")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } else if app.gradesError == nil {
+                    Section {
+                        ContentUnavailableView(
+                            "还没有成绩",
+                            systemImage: "chart.bar.doc.horizontal",
+                            description: Text("出成绩后会出现在这里")
+                        )
+                    }
+                    debugSection
                 }
             } else {
                 Section {
-                    Picker("范围", selection: Binding(
-                        get: { app.gradeScope },
-                        set: { scope in
-                            guard scope != app.gradeScope, !app.gradesLoading else { return }
-                            expanded = []
-                            app.gradeScope = scope
-                            guard !app.isDemoMode else { return }
-                            app.grades = []
-                            Task { await app.refreshGrades(semesterID: effectiveSemesterID, scope: scope) }
-                        }
-                    )) {
-                        ForEach(GradeScope.allCases) { scope in
-                            Text(scope == .current ? "学期成绩" : "全部成绩").tag(scope)
+                    if filteredGrades.isEmpty {
+                        ContentUnavailableView.search(text: searchText)
+                    } else {
+                        ForEach(filteredGrades) { grade in
+                            gradeRow(grade)
                         }
                     }
-                    .pickerStyle(.segmented)
-                    .disabled(app.gradesLoading)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                    .listRowBackground(Color.clear)
-                }
-                .listSectionSpacing(.custom(12))
-
-                if !app.grades.isEmpty && !isSearching {
-                    overview
-                }
-
-                if let error = app.gradesError {
-                    Section {
-                        Text(error)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                } header: {
+                    HStack {
+                        Text(isSearching ? "搜索结果" : "课程成绩")
+                        Spacer()
+                        Text("\(filteredGrades.count) 门").monospacedDigit()
                     }
-                }
-
-                if app.grades.isEmpty {
-                    if app.gradesLoading {
-                        Section {
-                            HStack {
-                                ProgressView()
-                                Text("正在查成绩…")
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    } else if app.gradesError == nil {
-                        Section {
-                            ContentUnavailableView(
-                                "还没有成绩",
-                                systemImage: "chart.bar.doc.horizontal",
-                                description: Text("出成绩后会出现在这里")
-                            )
-                        }
-                        debugSection
-                    }
-                } else {
-                    Section {
-                        if filteredGrades.isEmpty {
-                            ContentUnavailableView.search(text: searchText)
-                        } else {
-                            ForEach(filteredGrades) { grade in
-                                gradeRow(grade)
-                            }
-                        }
-                    } header: {
-                        HStack {
-                            Text(isSearching ? "搜索结果" : "课程成绩")
-                            Spacer()
-                            Text("\(filteredGrades.count) 门").monospacedDigit()
-                        }
-                        .textCase(nil)
-                    }
+                    .textCase(nil)
                 }
             }
         }

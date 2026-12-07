@@ -48,16 +48,9 @@ enum Keychain {
     }
 }
 
-enum AcademicSupportStatus: String, Codable {
-    case unknown
-    case supported
-    case unsupported
-}
-
 enum Preferences {
     private static let studentKey = "xatu.studentID"
     private static let appModeKey = "xatu.appMode"
-    private static let academicSupportKey = "xatu.academicSupportStatus"
     private static let lastImportedSchoolIDKey = "xatu.lastImportedSchoolID"
     private static let dormKey = "xatu.dorm"
     private static let balanceKey = "xatu.electricityBalance"
@@ -71,23 +64,6 @@ enum Preferences {
         set {
             if let newValue { UserDefaults.standard.set(newValue.rawValue, forKey: appModeKey) }
             else { UserDefaults.standard.removeObject(forKey: appModeKey) }
-        }
-    }
-
-    static var academicSupportStatus: AcademicSupportStatus {
-        get {
-            guard let raw = UserDefaults.standard.string(forKey: academicSupportKey),
-                  let parsed = AcademicSupportStatus(rawValue: raw) else {
-                return .unknown
-            }
-            return parsed
-        }
-        set {
-            if newValue == .unknown {
-                UserDefaults.standard.removeObject(forKey: academicSupportKey)
-            } else {
-                UserDefaults.standard.set(newValue.rawValue, forKey: academicSupportKey)
-            }
         }
     }
 

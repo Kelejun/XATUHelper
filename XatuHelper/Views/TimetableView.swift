@@ -308,20 +308,13 @@ struct TimetableView: View {
                         Group {
                             if single.isSelf && app.isLoading {
                                 ProgressView()
-                            } else if single.isSelf && app.canUseLocalTimetableImport && app.occurrences.isEmpty {
+                            } else if single.isSelf && app.isStandaloneMode && app.occurrences.isEmpty {
                                 ContentUnavailableView {
-                                    Label(
-                                        app.isAcademicUnsupported ? "暂未适配研究生教务" : "还没有课程",
-                                        systemImage: app.isAcademicUnsupported ? "graduationcap" : "calendar.badge.plus"
-                                    )
+                                    Label("还没有课程", systemImage: "calendar.badge.plus")
                                 } description: {
-                                    Text(
-                                        app.isAcademicUnsupported
-                                            ? "当前账号暂不支持自动同步课表，可导入课表或手动添加课程"
-                                            : "从教务系统一键导入，或点击右上角 + 手动添加课程"
-                                    )
+                                    Text("从教务系统一键导入，或点击右上角 + 手动添加课程")
                                 } actions: {
-                                    Button(app.isAcademicUnsupported ? "导入课表" : "从教务系统导入") {
+                                    Button("从教务系统导入") {
                                         showUniversalImport = true
                                     }
                                     .buttonStyle(.borderedProminent)
@@ -364,29 +357,6 @@ struct TimetableView: View {
     private var content: some View {
         VStack(spacing: 0) {
             weekBar
-
-            if app.isAcademicUnsupported {
-                HStack(spacing: 8) {
-                    Image(systemName: "info.circle.fill")
-                        .font(.footnote)
-                        .foregroundStyle(.indigo)
-                    Text("暂未适配研究生教务，当前仅支持本地排课或导入")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                    Spacer(minLength: 4)
-                    Button("重新检测") {
-                        Task { await app.retryAcademicDetection() }
-                    }
-                    .font(.footnote.weight(.medium))
-                    .disabled(app.isProbingAcademic)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .padding(.horizontal, 12)
-                .padding(.bottom, 6)
-            }
 
             if let message = app.errorMessage {
                 Text(message)
@@ -440,18 +410,6 @@ struct TimetableView: View {
                         } label: {
                             Label("从教务系统导入", systemImage: "square.and.arrow.down")
                         }
-                    } else if app.isAcademicUnsupported {
-                        Button {
-                            showUniversalImport = true
-                        } label: {
-                            Label("导入课表", systemImage: "square.and.arrow.down")
-                        }
-                        Button {
-                            Task { await app.retryAcademicDetection() }
-                        } label: {
-                            Label("重新检测教务适配", systemImage: "arrow.clockwise")
-                        }
-                        .disabled(app.isProbingAcademic)
                     } else {
                         Menu("学年") {
                             ForEach(years, id: \.self) { year in
@@ -498,7 +456,7 @@ struct TimetableView: View {
             }
 
             ToolbarItemGroup(placement: .topBarTrailing) {
-                if app.canUseLocalTimetableImport && isViewingOnlySelf {
+                if app.isStandaloneMode && isViewingOnlySelf {
                     Button {
                         showUniversalImport = true
                     } label: {
@@ -518,7 +476,7 @@ struct TimetableView: View {
                         Label("添加课程", systemImage: "plus")
                     }
                 }
-                if !app.isStandaloneMode, !app.isAcademicUnsupported, app.isParticipantSelected(TimetableMemberID.selfID) {
+                if !app.isStandaloneMode, app.isParticipantSelected(TimetableMemberID.selfID) {
                     Button {
                         Task {
                             await app.refresh()
