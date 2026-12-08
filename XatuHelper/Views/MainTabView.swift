@@ -199,6 +199,13 @@ struct MainTabView: View {
                 default:
                     resolved = .home
                 }
+            } else if app.isGraduateMode {
+                switch target {
+                case .home, .timetable, .grade, .calendar, .notices, .settings:
+                    resolved = target
+                default:
+                    resolved = .home
+                }
             } else {
                 resolved = target
             }
@@ -224,27 +231,37 @@ struct MainTabView: View {
                     sidebarLink(.timetable)
                 }
                 if !app.isStandaloneMode {
-                    Section("教务") {
-                        sidebarLink(.exam)
-                        sidebarLink(.grade)
-                        sidebarLink(.plan)
-                        sidebarLink(.calendar)
-                    }
-                    Section("生活") {
-                        sidebarLink(.electricity)
-                        sidebarLink(.netfee)
-                        sidebarLink(.checkin)
-                        sidebarLink(.leave)
-                    }
-                    Section("课外") {
-                        sidebarLink(.library)
-                        sidebarLink(.xgyj)
-                        sidebarLink(.notices)
-                        sidebarLink(.freeClassroom)
-                    }
-                    Section("杂项") {
-                        sidebarLink(.ehall)
-                        sidebarLink(.jwgl)
+                    if app.isGraduateMode {
+                        Section("教务") {
+                            sidebarLink(.grade)
+                            sidebarLink(.calendar)
+                        }
+                        Section("课外") {
+                            sidebarLink(.notices)
+                        }
+                    } else {
+                        Section("教务") {
+                            sidebarLink(.exam)
+                            sidebarLink(.grade)
+                            sidebarLink(.plan)
+                            sidebarLink(.calendar)
+                        }
+                        Section("生活") {
+                            sidebarLink(.electricity)
+                            sidebarLink(.netfee)
+                            sidebarLink(.checkin)
+                            sidebarLink(.leave)
+                        }
+                        Section("课外") {
+                            sidebarLink(.library)
+                            sidebarLink(.xgyj)
+                            sidebarLink(.notices)
+                            sidebarLink(.freeClassroom)
+                        }
+                        Section("杂项") {
+                            sidebarLink(.ehall)
+                            sidebarLink(.jwgl)
+                        }
                     }
                 }
             }
@@ -385,7 +402,7 @@ struct MainTabView: View {
     }
 
     private func handlePendingRefresh() async {
-        guard !app.isDemoMode, !app.isStandaloneMode else { return }
+        guard !app.isDemoMode, !app.isStandaloneMode, !app.isGraduateMode else { return }
         guard RefreshRequest.pendingElectricityRefresh() else { return }
         RefreshRequest.clearElectricityRefresh()
         await app.refreshElectricity()

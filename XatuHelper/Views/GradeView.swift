@@ -21,7 +21,8 @@ struct GradeView: View {
     }
 
     private var overviewTitle: String {
-        app.gradeScope == .all ? "全部学期" : (selectedSemester?.name ?? "学期成绩")
+        if app.isGraduateMode { return "全部课程成绩" }
+        return app.gradeScope == .all ? "全部学期" : (selectedSemester?.name ?? "学期成绩")
     }
 
     private var filteredGrades: [GradeRecord] {
@@ -58,28 +59,30 @@ struct GradeView: View {
 
     var body: some View {
         List {
-            Section {
-                Picker("范围", selection: Binding(
-                    get: { app.gradeScope },
-                    set: { scope in
-                        guard scope != app.gradeScope, !app.gradesLoading else { return }
-                        expanded = []
-                        app.gradeScope = scope
-                        guard !app.isDemoMode else { return }
-                        app.grades = []
-                        Task { await app.refreshGrades(semesterID: effectiveSemesterID, scope: scope) }
+            if !app.isGraduateMode {
+                Section {
+                    Picker("范围", selection: Binding(
+                        get: { app.gradeScope },
+                        set: { scope in
+                            guard scope != app.gradeScope, !app.gradesLoading else { return }
+                            expanded = []
+                            app.gradeScope = scope
+                            guard !app.isDemoMode else { return }
+                            app.grades = []
+                            Task { await app.refreshGrades(semesterID: effectiveSemesterID, scope: scope) }
+                        }
+                    )) {
+                        ForEach(GradeScope.allCases) { scope in
+                            Text(scope == .current ? "学期成绩" : "全部成绩").tag(scope)
+                        }
                     }
-                )) {
-                    ForEach(GradeScope.allCases) { scope in
-                        Text(scope == .current ? "学期成绩" : "全部成绩").tag(scope)
-                    }
+                    .pickerStyle(.segmented)
+                    .disabled(app.gradesLoading)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                    .listRowBackground(Color.clear)
                 }
-                .pickerStyle(.segmented)
-                .disabled(app.gradesLoading)
-                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                .listRowBackground(Color.clear)
+                .listSectionSpacing(.custom(12))
             }
-            .listSectionSpacing(.custom(12))
 
             if !app.grades.isEmpty && !isSearching {
                 overview
@@ -139,24 +142,26 @@ struct GradeView: View {
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await app.refreshGrades(semesterID: effectiveSemesterID, scope: app.gradeScope) }
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Menu {
-                    Menu("学年") {
-                        ForEach(years, id: \.self) { year in
-                            Toggle("\(year)学年", isOn: isYearOn(year))
+            if !app.isGraduateMode {
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu {
+                        Menu("学年") {
+                            ForEach(years, id: \.self) { year in
+                                Toggle("\(year)学年", isOn: isYearOn(year))
+                            }
                         }
-                    }
 
-                    Menu("学期") {
-                        ForEach(terms, id: \.self) { term in
-                            Toggle(term, isOn: isTermOn(term))
+                        Menu("学期") {
+                            ForEach(terms, id: \.self) { term in
+                                Toggle(term, isOn: isTermOn(term))
+                            }
                         }
+                    } label: {
+                        Image(systemName: "line.3.horizontal")
                     }
-                } label: {
-                    Image(systemName: "line.3.horizontal")
+                    .accessibilityLabel("切换学期")
+                    .disabled(app.semesters.isEmpty || app.gradeScope == .all || app.gradesLoading)
                 }
-                .accessibilityLabel("切换学期")
-                .disabled(app.semesters.isEmpty || app.gradeScope == .all || app.gradesLoading)
             }
 
             ToolbarItem(placement: .topBarTrailing) {
@@ -266,20 +271,34 @@ struct GradeView: View {
                         .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
                         .accessibilityHidden(true)
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("平均绩点")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(accent)
-                    Text(displayGPA)
-                        .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                        .monospacedDigit()
-                        .foregroundStyle(accent)
-                }
-                .accessibilityElement(children: .combine)
-                HStack(alignment: .firstTextBaseline, spacing: 16) {
-                    overviewMetric("课程", value: "\(displayCount) 门")
-                    Spacer(minLength: 0)
-                    overviewMetric("总学分", value: displayCredits)
+                if app.isGraduateMode {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("已修学分")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(accent)
+                        Text(displayCredits)
+                            .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(accent)
+                    }
+                    .accessibilityElement(children: .combine)
+                    overviewMetric("已出成绩课程", value: "\(displayCount) 门")
+                } else {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("平均绩点")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(accent)
+                        Text(displayGPA)
+                            .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(accent)
+                    }
+                    .accessibilityElement(children: .combine)
+                    HStack(alignment: .firstTextBaseline, spacing: 16) {
+                        overviewMetric("课程", value: "\(displayCount) 门")
+                        Spacer(minLength: 0)
+                        overviewMetric("总学分", value: displayCredits)
+                    }
                 }
             }
             .padding(.vertical, 8)
@@ -288,7 +307,7 @@ struct GradeView: View {
                                startPoint: .topLeading, endPoint: .bottomTrailing)
             )
         } footer: {
-            Text(hasPageSummary ? "数据取自教务页面" : "平均绩点按学分加权")
+            Text(app.isGraduateMode ? "数据取自研究生管理信息系统" : (hasPageSummary ? "数据取自教务页面" : "平均绩点按学分加权"))
         }
     }
 
@@ -332,8 +351,11 @@ struct GradeView: View {
                     .font(.body.weight(.medium))
                     .foregroundStyle(.primary)
                     .fixedSize(horizontal: false, vertical: true)
-                let subtitle = [grade.term, grade.credit.isEmpty ? "" : "\(grade.credit) 学分"]
-                    .filter { !$0.isEmpty }.joined(separator: " · ")
+                let subtitle = [
+                    grade.term,
+                    app.isGraduateMode ? grade.code : "",
+                    grade.credit.isEmpty ? "" : "\(grade.credit) 学分"
+                ].filter { !$0.isEmpty }.joined(separator: " · ")
                 if !subtitle.isEmpty {
                     Text(subtitle).font(.caption).foregroundStyle(.secondary)
                 }
@@ -343,8 +365,10 @@ struct GradeView: View {
                 Text(grade.score.isEmpty ? "—" : grade.score)
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(.primary)
-                Text("绩点 \(grade.gpa.isEmpty ? "—" : grade.gpa)")
-                    .font(.caption).foregroundStyle(.secondary)
+                if !app.isGraduateMode || !grade.gpa.isEmpty {
+                    Text("绩点 \(grade.gpa.isEmpty ? "—" : grade.gpa)")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             .monospacedDigit()
             .fixedSize(horizontal: true, vertical: false)
@@ -366,7 +390,7 @@ struct GradeView: View {
     /// 空列表时给现场信息，方便判断是没出分还是没解析出来
     @ViewBuilder
     private var debugSection: some View {
-        let raw = EamsService.lastGradeRaw
+        let raw = app.isGraduateMode ? GraduateService.lastGradeRaw : EamsService.lastGradeRaw
         if showDiagnostics {
             Section {
                 Text("接口返回 \(raw.count) 个字符")

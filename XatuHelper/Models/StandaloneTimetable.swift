@@ -6,6 +6,20 @@ enum AppMode: String, Codable, Equatable {
     case standalone
 }
 
+enum CampusIdentity: String, Codable, CaseIterable, Identifiable {
+    case undergraduate
+    case graduate
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .undergraduate: return "本科生"
+        case .graduate: return "硕士生"
+        }
+    }
+}
+
 enum StandaloneImportMode: String, Codable, CaseIterable {
     case newSemester
     case overwriteCurrent

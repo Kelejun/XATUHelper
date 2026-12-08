@@ -256,7 +256,8 @@ struct HomeView: View {
 
     private func homeOverview(width: CGFloat, height: CGFloat) -> some View {
         let _ = app.periodSchedule
-        let wide = !app.isStandaloneMode && width >= 740 && !dynamicTypeSize.isAccessibilitySize
+        let hasSupporting = !app.isGraduateMode || nextHoliday != nil
+        let wide = !app.isStandaloneMode && hasSupporting && width >= 740 && !dynamicTypeSize.isAccessibilitySize
         let layout = wide
             ? AnyLayout(AlignedHomeColumns())
             : AnyLayout(VStackLayout(alignment: .leading, spacing: 20))
@@ -287,7 +288,9 @@ struct HomeView: View {
                                 scheduleOverview
                             }
 
-                            supportingCards(fillHeight: wide)
+                            if !app.isGraduateMode || nextHoliday != nil {
+                                supportingCards(fillHeight: wide)
+                            }
                         }
                         .transition(.offset(y: 40).combined(with: .opacity))
                     }
@@ -356,7 +359,11 @@ struct HomeView: View {
 
     private func supportingCards(fillHeight: Bool) -> some View {
         VStack(alignment: .leading, spacing: 20) {
-            if !usesWorkspace && !dynamicTypeSize.isAccessibilitySize {
+            if app.isGraduateMode {
+                if let holiday = nextHoliday {
+                    overviewButton(.calendar, fillHeight: fillHeight) { holidayCard(holiday) }
+                }
+            } else if !usesWorkspace && !dynamicTypeSize.isAccessibilitySize {
                 HStack(alignment: .top, spacing: 12) {
                     overviewButton(.electricity, fillHeight: true) { electricityCard }
                     if let holiday = nextHoliday {

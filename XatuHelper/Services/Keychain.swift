@@ -51,6 +51,7 @@ enum Keychain {
 enum Preferences {
     private static let studentKey = "xatu.studentID"
     private static let appModeKey = "xatu.appMode"
+    private static let campusIdentityKey = "xatu.campusIdentity"
     private static let lastImportedSchoolIDKey = "xatu.lastImportedSchoolID"
     private static let dormKey = "xatu.dorm"
     private static let balanceKey = "xatu.electricityBalance"
@@ -64,6 +65,19 @@ enum Preferences {
         set {
             if let newValue { UserDefaults.standard.set(newValue.rawValue, forKey: appModeKey) }
             else { UserDefaults.standard.removeObject(forKey: appModeKey) }
+        }
+    }
+
+    static var campusIdentity: CampusIdentity {
+        get {
+            guard let raw = UserDefaults.standard.string(forKey: campusIdentityKey),
+                  let identity = CampusIdentity(rawValue: raw) else {
+                return .undergraduate
+            }
+            return identity
+        }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: campusIdentityKey)
         }
     }
 

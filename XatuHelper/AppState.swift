@@ -45,8 +45,11 @@ final class AppState: ObservableObject {
     static let standaloneAccountID = "__standalone__"
 
     @Published private(set) var appMode: AppMode = .unauthenticated
+    @Published private(set) var campusIdentity: CampusIdentity = .undergraduate
     var isStandaloneMode: Bool { appMode == .standalone }
     var isCampusMode: Bool { appMode == .campus }
+    var isGraduateMode: Bool { isCampusMode && campusIdentity == .graduate }
+    var isUndergraduateMode: Bool { isCampusMode && campusIdentity == .undergraduate }
 
     @Published private(set) var periodSchedule: PeriodScheduleConfig = .xatuDefault
     @Published private(set) var standaloneSemesters: [StandaloneSemester] = []
@@ -115,6 +118,8 @@ final class AppState: ObservableObject {
     /// 需要验证码/动态码时弹出网页登录
     @Published var showsWebLogin = false
     @Published var webLoginSessionID = UUID()
+    /// 研究生系统会话过期时弹出图形验证码续期
+    @Published var showsGraduateRelogin = false
 
     /// 2026-09-07 是第 1 周周一
     static let fallStart: Date = {
@@ -181,6 +186,7 @@ final class AppState: ObservableObject {
     private var calendarSyncTask: Task<Void, Never>?
     private let cas = CASService()
     private let eams = EamsService()
+    private let graduate = GraduateService()
     private let pay = PayService()
     private let freeClassroomService = FreeClassroomService()
     private var electricProjectsCache: [PayProject] = []
@@ -225,6 +231,7 @@ final class AppState: ObservableObject {
     }
 
     private func restoreCampusAccountFromDisk() {
+        campusIdentity = Preferences.campusIdentity
         if let table = currentTableStore.load(), table.studentID == Preferences.studentID { currentTable = table }
         // 先把上次存的登录 cookie 塞回来，再读缓存
         CookieVault.restore()
@@ -398,6 +405,7 @@ final class AppState: ObservableObject {
         weekOneMonday = Self.fallStart
         appMode = .unauthenticated
         Preferences.appMode = .unauthenticated
+        campusIdentity = Preferences.campusIdentity
         isLoggedIn = false
         publishWidgetSnapshot()
         Task { await rescheduleNotifications() }
@@ -654,7 +662,7 @@ final class AppState: ObservableObject {
 
     /// 登录后先问一次教务首页，别按自己猜的校历算
     func calibrateFromServer() async {
-        guard !isDemoMode, !isStandaloneMode else { return }
+        guard !isDemoMode, !isStandaloneMode, !isGraduateMode else { return }
         let generation = sessionGeneration
         guard let week = await eams.fetchOfficialWeek(), generation == sessionGeneration, !Task.isCancelled else { return }
         applyOfficialWeek(week)
@@ -678,6 +686,8 @@ final class AppState: ObservableObject {
             pendingPasswordVerified = true
             try Keychain.savePassword(password, account: student)
             Preferences.studentID = student
+            Preferences.campusIdentity = .undergraduate
+            campusIdentity = .undergraduate
             applyPeriodSchedule(.xatuDefault)
             restoreCampusPreferencesIfNeeded()
             setTimetableAccount(student)
@@ -687,6 +697,7 @@ final class AppState: ObservableObject {
             try await loadTable()
             CookieVault.pinAndSave()
             showsWebLogin = false
+            showsGraduateRelogin = false
             dismissNotice()
             appMode = .campus
             Preferences.appMode = .campus
@@ -702,6 +713,126 @@ final class AppState: ObservableObject {
             }
         }
         isLoading = false
+    }
+
+    func prepareGraduateLoginSession() async throws -> GraduateService.LoginSession {
+        try await graduate.prepareLoginSession()
+    }
+
+    /// 研究生管理信息系统登录；返回是否成功，失败时调用方刷新验证码
+    @discardableResult
+    func loginGraduate(
+        student: String,
+        password: String,
+        captcha: String,
+        session: GraduateService.LoginSession
+    ) async -> Bool {
+        guard !isLoading, !isDemoMode else { return false }
+        let cleanStudent = student.trimmingCharacters(in: .whitespacesAndNewlines)
+        sessionGeneration = UUID()
+        reloginTask?.cancel()
+        let generation = sessionGeneration
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+
+        do {
+            try await graduate.login(
+                username: cleanStudent,
+                password: password,
+                captcha: captcha,
+                session: session
+            )
+            guard generation == sessionGeneration else { throw CancellationError() }
+            try Keychain.savePassword(password, account: cleanStudent)
+            Preferences.studentID = cleanStudent
+            Preferences.campusIdentity = .graduate
+            campusIdentity = .graduate
+            applyPeriodSchedule(.xatuDefault)
+            setTimetableAccount(cleanStudent)
+
+            let fetched = try await graduate.fetchTimetable(studentID: cleanStudent)
+            guard generation == sessionGeneration else { throw CancellationError() }
+            semesters = fetched.semesters
+            currentSemesterID = fetched.currentSemesterID
+            selectedSemesterID = fetched.currentSemesterID
+            officialOccurrences = fetched.occurrences
+            hasHiddenCoursesInSnapshot = true
+            unitCount = 12
+            kind = .student
+            fetchedAt = Date()
+            rebuildTimetable()
+            persist()
+            CookieVault.pinAndSave()
+            showsWebLogin = false
+            showsGraduateRelogin = false
+            dismissNotice()
+            appMode = .campus
+            Preferences.appMode = .campus
+            isLoggedIn = true
+            publishWidgetSnapshot()
+            await rescheduleNotifications()
+            await syncCalendarIfNeeded()
+            return true
+        } catch {
+            if generation == sessionGeneration, !Task.isCancelled {
+                let message = (error as NSError).domain == NSOSStatusErrorDomain
+                    ? "无法保存登录凭证，请稍后重试。"
+                    : (error.localizedDescription.isEmpty ? "登录失败，请检查学号、密码或验证码" : error.localizedDescription)
+                showNotice(InAppNotice(kind: .loginFailure, message: message))
+            }
+            return false
+        }
+    }
+
+    /// 研究生系统会话过期后，用保存的学号密码配合新验证码续期，再重新加载当前课表
+    @discardableResult
+    func reloginGraduate(captcha: String, session: GraduateService.LoginSession) async -> Bool {
+        guard !isDemoMode, isGraduateMode else { return false }
+        let account = Preferences.studentID ?? studentID
+        guard !account.isEmpty,
+              let password = Keychain.loadPassword(account: account), !password.isEmpty else {
+            showsGraduateRelogin = false
+            logout()
+            return false
+        }
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            try await graduate.login(
+                username: account,
+                password: password,
+                captcha: captcha,
+                session: session
+            )
+            CookieVault.pinAndSave()
+            showsGraduateRelogin = false
+            dismissNotice()
+            let target = selectedSemesterID.isEmpty ? nil : selectedSemesterID
+            let fetched = try await graduate.fetchTimetable(studentID: account, semesterID: target)
+            semesters = fetched.semesters
+            if !fetched.currentSemesterID.isEmpty {
+                currentSemesterID = fetched.currentSemesterID
+            }
+            if selectedSemesterID.isEmpty {
+                selectedSemesterID = currentSemesterID
+            }
+            officialOccurrences = fetched.occurrences
+            hasHiddenCoursesInSnapshot = true
+            unitCount = 12
+            kind = .student
+            fetchedAt = Date()
+            rebuildTimetable()
+            persist()
+            publishWidgetSnapshot()
+            return true
+        } catch {
+            showNotice(InAppNotice(
+                kind: .loginFailure,
+                message: error.localizedDescription.isEmpty ? "验证码错误，请重试" : error.localizedDescription
+            ))
+            return false
+        }
     }
 
     /// 网页登录成功后，cookie 已经落进共享存储，这里把该拉的都拉一遍
@@ -732,6 +863,8 @@ final class AppState: ObservableObject {
                     try Keychain.savePassword(credentials.password, account: credentials.student)
                 }
                 Preferences.studentID = credentials.student
+                Preferences.campusIdentity = .undergraduate
+                campusIdentity = .undergraduate
                 pendingCredentials = nil
             }
             showsWebLogin = false
@@ -787,7 +920,7 @@ final class AppState: ObservableObject {
         errorMessage = nil
         do {
             try await withRelogin {
-                if self.studentTableID == nil || self.semesters.isEmpty {
+                if !self.isGraduateMode, self.studentTableID == nil || self.semesters.isEmpty {
                     try await self.bootstrap()
                     if self.selectedSemesterID.isEmpty {
                         self.selectedSemesterID = self.currentSemesterID
@@ -831,7 +964,7 @@ final class AppState: ObservableObject {
 
     /// 换课表类型
     func selectKind(_ newKind: TableKind) async {
-        guard !isStandaloneMode else { return }
+        guard !isStandaloneMode, !isGraduateMode else { return }
         guard !isLoading, newKind != kind else { return }
         kind = newKind
         officialOccurrences = []
@@ -856,6 +989,7 @@ final class AppState: ObservableObject {
         pendingCredentials = nil
         pendingPasswordVerified = false
         showsWebLogin = false
+        showsGraduateRelogin = false
         dismissNotice()
         ElectricityRefreshSettings.resetAttempts()
         BackgroundElectricityRefresh.clearExitReminder()
@@ -909,6 +1043,7 @@ final class AppState: ObservableObject {
         weekOneMonday = AppState.fallStart
         appMode = .unauthenticated
         Preferences.appMode = .unauthenticated
+        campusIdentity = Preferences.campusIdentity
         isLoggedIn = false
         publishWidgetSnapshot()
         Task { await rescheduleNotifications() }
@@ -979,7 +1114,8 @@ final class AppState: ObservableObject {
     }
 
     private func clearXatuCookies() {
-        for cookie in HTTPCookieStorage.shared.cookies ?? [] where cookie.domain.contains("xatu.edu.cn") {
+        for cookie in HTTPCookieStorage.shared.cookies ?? []
+        where cookie.domain.contains("xatu.edu.cn") || cookie.domain.contains("222.25.2.89") {
             HTTPCookieStorage.shared.deleteCookie(cookie)
         }
     }
@@ -1003,6 +1139,10 @@ final class AppState: ObservableObject {
 
     /// 并发请求共用完整的会话恢复过程，包括静默续期。
     private func performRelogin() async throws {
+        if isGraduateMode {
+            showsGraduateRelogin = true
+            throw AppError.sessionExpired
+        }
         if let existing = reloginTask {
             try await existing.value
             return
@@ -1073,6 +1213,13 @@ final class AppState: ObservableObject {
         if let appError = error as? AppError {
             switch appError {
             case .sessionExpired, .reloginFailed:
+                if isGraduateMode {
+                    errorMessage = nil
+                    examsError = nil
+                    gradesError = nil
+                    showsGraduateRelogin = true
+                    return "登录已过期，请验证后继续"
+                }
                 let wasLoggedIn = isLoggedIn
                 errorMessage = nil
                 planError = nil
@@ -1097,7 +1244,7 @@ final class AppState: ObservableObject {
     // MARK: - 考试
 
     func refreshExams(semesterID: String? = nil) async {
-        guard !isDemoMode, isCampusMode else { return }
+        guard !isDemoMode, isCampusMode, !isGraduateMode else { return }
         guard !examsLoading else { return }
         examsLoading = true
         examsError = nil
@@ -1134,6 +1281,23 @@ final class AppState: ObservableObject {
         gradesLoading = true
         gradesError = nil
         gradeSummary = nil
+        if isGraduateMode {
+            do {
+                let previous = gradeContext == "graduate" ? grades : []
+                let result = try await graduate.fetchGrades(studentID: studentID)
+                grades = result.grades
+                gradeSummary = result.summary
+                notifyIfNewGrades(previous: previous, current: grades)
+                gradesFetchedAt = Date()
+                gradeContext = "graduate"
+                gradeStore.save(grades, at: gradesFetchedAt ?? Date(), account: studentID, context: gradeContext)
+                CookieVault.pinAndSave()
+            } catch {
+                gradesError = contentErrorDescription(error)
+            }
+            gradesLoading = false
+            return
+        }
         if let scope { gradeScope = scope }
         do {
             let targetContext = gradeScope == .all ? "all" : (semesterID ?? (selectedSemesterID.isEmpty ? currentSemesterID : selectedSemesterID))
@@ -1217,7 +1381,7 @@ final class AppState: ObservableObject {
     // MARK: - 培养计划
 
     func refreshPlan() async {
-        guard !isDemoMode, isCampusMode else { return }
+        guard !isDemoMode, isCampusMode, !isGraduateMode else { return }
         guard !planLoading else { return }
         planLoading = true
         planError = nil
@@ -1240,7 +1404,7 @@ final class AppState: ObservableObject {
 
     /// 教学计划里的课程信息（开课学期 / 学时 / 是否必修）取到一次就存本地
     func refreshPlanCatalogIfNeeded(force: Bool = false) async {
-        guard !isDemoMode, isCampusMode else { return }
+        guard !isDemoMode, isCampusMode, !isGraduateMode else { return }
         guard force || planCatalog.courses.isEmpty else { return }
         do {
             let courses = try await withReloginValue { try await self.eams.fetchPlanCatalog() }
@@ -1405,6 +1569,49 @@ final class AppState: ObservableObject {
         await syncCalendarIfNeeded()
         guard isCampusMode else { return }
 
+        if isGraduateMode {
+            let kinds: [CacheKind] = [.timetable, .grades]
+            for kind in kinds {
+                guard isLoggedIn, !Task.isCancelled else { return }
+                guard isStale(kind) else { continue }
+                guard await waitForRefreshSlot() else { return }
+                if isStale(kind) {
+                    if kind == .timetable {
+                        if let fetched = try? await graduate.fetchTimetable(
+                            studentID: studentID,
+                            semesterID: selectedSemesterID.isEmpty ? nil : selectedSemesterID
+                        ) {
+                            semesters = fetched.semesters
+                            if !fetched.currentSemesterID.isEmpty { currentSemesterID = fetched.currentSemesterID }
+                            if selectedSemesterID.isEmpty { selectedSemesterID = currentSemesterID }
+                            officialOccurrences = fetched.occurrences
+                            hasHiddenCoursesInSnapshot = true
+                            unitCount = 12
+                            self.kind = .student
+                            fetchedAt = Date()
+                            rebuildTimetable()
+                            persist()
+                            publishWidgetSnapshot()
+                            CookieVault.pinAndSave()
+                        }
+                    } else if kind == .grades {
+                        if let result = try? await graduate.fetchGrades(studentID: studentID) {
+                            let previous = gradeContext == "graduate" ? grades : []
+                            grades = result.grades
+                            gradeSummary = result.summary
+                            notifyIfNewGrades(previous: previous, current: grades)
+                            gradesFetchedAt = Date()
+                            gradeContext = "graduate"
+                            gradeStore.save(grades, at: gradesFetchedAt ?? Date(), account: studentID, context: gradeContext)
+                            CookieVault.pinAndSave()
+                        }
+                    }
+                }
+            }
+            await refreshCalendarIfNeeded()
+            return
+        }
+
         await refreshElectricityIfNeeded()
 
         if AcademicRefreshSettings.reduced {
@@ -1508,14 +1715,14 @@ final class AppState: ObservableObject {
     func scheduleBackgroundElectricityRefresh() {
         guard !isDemoMode else { return }
         backgroundElectricityScheduleError = BackgroundElectricityRefresh.schedule(
-            isLoggedIn: isCampusMode && isLoggedIn, hasDorm: dorm != nil,
+            isLoggedIn: isCampusMode && !isGraduateMode && isLoggedIn, hasDorm: dorm != nil,
             checkedAt: electricityCheckedAt, hasBalance: electricityBalance != nil
         )
     }
 
     /// SwiftUI 后台任务到期会取消当前 Task；尝试标记先落盘，避免中断后重复请求。
     func performBackgroundElectricityRefresh() async {
-        guard !isDemoMode, isCampusMode else { return }
+        guard !isDemoMode, isCampusMode, !isGraduateMode else { return }
         defer {
             CookieVault.pinAndSave()
             scheduleBackgroundElectricityRefresh()
@@ -1534,7 +1741,7 @@ final class AppState: ObservableObject {
 
     /// 前台补查允许重试后台失败；当天已有成功记录则直接使用缓存。
     func refreshElectricityIfNeeded() async {
-        guard !isDemoMode, isCampusMode else { return }
+        guard !isDemoMode, isCampusMode, !isGraduateMode else { return }
         guard isLoggedIn, dorm != nil, autoRefreshElectricity, !Task.isCancelled else { return }
         guard !ElectricityRefreshPolicy.hasRefreshedToday(
             checkedAt: electricityCheckedAt, hasBalance: electricityBalance != nil, now: Date()
@@ -1550,7 +1757,7 @@ final class AppState: ObservableObject {
     @discardableResult
     func refreshElectricity(source: ElectricityRefreshSource = .manual) async -> Bool {
         guard !isDemoMode else { return true }
-        guard isCampusMode, let dorm, isLoggedIn, !electricityLoading, source.isAllowed, !Task.isCancelled else { return false }
+        guard isCampusMode, !isGraduateMode, let dorm, isLoggedIn, !electricityLoading, source.isAllowed, !Task.isCancelled else { return false }
         if source != .manual && source != .shortcut, ElectricityRefreshPolicy.hasRefreshedToday(
             checkedAt: electricityCheckedAt, hasBalance: electricityBalance != nil, now: Date()
         ) {
@@ -1786,6 +1993,30 @@ final class AppState: ObservableObject {
     }
 
     private func loadTable() async throws {
+        if isGraduateMode {
+            let generation = sessionGeneration
+            let account = studentID
+            let requestedSemester = selectedSemesterID.isEmpty ? nil : selectedSemesterID
+            let fetched = try await graduate.fetchTimetable(studentID: account, semesterID: requestedSemester)
+            try Task.checkCancellation()
+            guard generation == sessionGeneration, account == studentID else { throw CancellationError() }
+            semesters = fetched.semesters
+            if !fetched.currentSemesterID.isEmpty {
+                currentSemesterID = fetched.currentSemesterID
+            }
+            if selectedSemesterID.isEmpty {
+                selectedSemesterID = currentSemesterID
+            }
+            officialOccurrences = fetched.occurrences
+            hasHiddenCoursesInSnapshot = true
+            unitCount = 12
+            kind = .student
+            rebuildTimetable()
+            fetchedAt = Date()
+            CookieVault.pinAndSave()
+            persist()
+            return
+        }
         let semester = selectedSemesterID.isEmpty ? currentSemesterID : selectedSemesterID
         let ids: String
         switch kind {

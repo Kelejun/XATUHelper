@@ -212,6 +212,9 @@ struct ContentView: View {
         .sheet(isPresented: $app.showsWebLogin, onDismiss: app.cancelWebLogin) {
             CASWebLoginSheet()
         }
+        .sheet(isPresented: $app.showsGraduateRelogin) {
+            GraduateReloginSheet()
+        }
         .sheet(item: $app.deepLink) { link in
             NavigationStack {
                 Group {

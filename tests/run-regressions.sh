@@ -98,4 +98,12 @@ swiftc -module-cache-path "$build_dir/modules" \
   tests/FreeClassroomTests.swift \
   -o "$build_dir/free-classroom"
 "$build_dir/free-classroom"
+swiftc -module-cache-path "$build_dir/modules" \
+  XatuHelper/Models/Course.swift XatuHelper/Models/Grade.swift \
+  XatuHelper/Models/Exam.swift XatuHelper/Models/Plan.swift XatuHelper/Models/PlanCatalog.swift \
+  XatuHelper/Services/TimetableParser.swift XatuHelper/Services/EamsService.swift \
+  XatuHelper/Services/GraduateParser.swift \
+  tests/GraduateParserTests.swift \
+  -o "$build_dir/graduate-parser"
+"$build_dir/graduate-parser"
 node tests/universal-engines.test.mjs

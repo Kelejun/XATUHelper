@@ -423,9 +423,11 @@ struct TimetableView: View {
                             }
                         }
 
-                        Menu("课表") {
-                            ForEach(TableKind.allCases) { kind in
-                                Toggle(kind.title, isOn: isKindOn(kind))
+                        if !app.isGraduateMode {
+                            Menu("课表") {
+                                ForEach(TableKind.allCases) { kind in
+                                    Toggle(kind.title, isOn: isKindOn(kind))
+                                }
                             }
                         }
                     }

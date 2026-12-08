@@ -102,7 +102,9 @@ struct SettingsContent: View {
                     if !app.isStandaloneMode {
                         NavigationLink {
                             Form {
-                                ElectricityRefreshSettingsSection()
+                                if !app.isGraduateMode {
+                                    ElectricityRefreshSettingsSection()
+                                }
                                 Section("教务信息") {
                                     Toggle("降低教务信息更新频率", isOn: $reducedAcademicRefresh)
                                 }
@@ -195,6 +197,7 @@ struct SettingsContent: View {
         }
         .task {
             if !app.isStandaloneMode,
+               !app.isGraduateMode,
                app.plan.studentName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                app.isLoggedIn, !app.isDemoMode, AcademicRefreshSettings.reduced {
                 await app.refreshPlan()
@@ -214,6 +217,9 @@ struct SettingsContent: View {
     }
 
     private var accountName: String {
+        if app.isGraduateMode {
+            return "研究生账号"
+        }
         let name = app.plan.studentName.trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty ? "未获取姓名" : name
     }
@@ -226,7 +232,7 @@ private struct ReminderSettingsContent: View {
         Form {
             CalendarSyncSettingsSection()
             ClassNotificationSection()
-            if !app.isStandaloneMode {
+            if !app.isStandaloneMode && !app.isGraduateMode {
                 ExamNotificationSection()
             }
         }
@@ -238,6 +244,7 @@ private struct ReminderSettingsContent: View {
 }
 
 private struct DiagnosticsSettingsSections: View {
+    @EnvironmentObject private var app: AppState
     @AppStorage("showDiagnostics") private var showDiagnostics = false
     @AppStorage(CheckinLocationSettings.revealedKey) private var showCheckinLocation = false
 
@@ -247,7 +254,20 @@ private struct DiagnosticsSettingsSections: View {
                 Toggle("显示诊断数据", isOn: $showDiagnostics)
                 if showDiagnostics {
                     DiagnosticExportButton {
-                        EamsService.diagnosticDump
+                        if app.isGraduateMode {
+                            return """
+                            ===== XATune 研究生端诊断数据 =====
+                            时间: \(Date())
+                            最后一次错误: \(GraduateService.lastError.isEmpty ? "无" : GraduateService.lastError)
+
+                            ===== 课表 kbcx_xs.aspx =====
+                            \(GraduateService.lastTimetableRaw.isEmpty ? "(空)" : String(GraduateService.lastTimetableRaw.prefix(30000)))
+
+                            ===== 成绩 xskccjcx.aspx =====
+                            \(GraduateService.lastGradeRaw.isEmpty ? "(空)" : String(GraduateService.lastGradeRaw.prefix(30000)))
+                            """
+                        }
+                        return EamsService.diagnosticDump
                     }
                 }
             } header: {
@@ -256,7 +276,7 @@ private struct DiagnosticsSettingsSections: View {
                 Text("如果出现解析问题，可导出诊断文件给开发者处理")
             }
 
-            if showCheckinLocation {
+            if showCheckinLocation && !app.isGraduateMode {
                 CheckinLocationSettingsSection()
             }
         }

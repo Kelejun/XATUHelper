@@ -4,16 +4,29 @@ struct LoginView: View {
     @EnvironmentObject var app: AppState
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var selectedIdentity: CampusIdentity = Preferences.campusIdentity
     @State private var username = ""
     @State private var password = ""
+    @State private var captcha = ""
+    @State private var graduateSession: GraduateService.LoginSession?
+    @State private var captchaLoading = false
+    @State private var captchaFailed = false
     @State private var showAbout = false
     @State private var appeared = false
     @FocusState private var focused: Field?
 
-    private enum Field { case username, password }
+    private enum Field { case username, password, captcha }
 
     private var canSubmit: Bool {
-        !app.isLoading && !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !password.isEmpty
+        guard !app.isLoading,
+              !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !password.isEmpty else {
+            return false
+        }
+        if selectedIdentity == .graduate {
+            return graduateSession != nil && !captcha.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        return true
     }
 
     var body: some View {
@@ -26,6 +39,7 @@ struct LoginView: View {
                             .offset(y: appeared ? 0 : 18)
 
                         VStack(alignment: .leading, spacing: 14) {
+                            identityPicker
                             credentialsCard
                             submitButton
                             securityNote
@@ -74,6 +88,8 @@ struct LoginView: View {
                 ToolbarItemGroup(placement: .keyboard) {
                     if focused == .username {
                         Button("下一步") { focused = .password }
+                    } else if focused == .password, selectedIdentity == .graduate {
+                        Button("下一步") { focused = .captcha }
                     }
                     Spacer()
                     Button("完成") { focused = nil }
@@ -87,12 +103,21 @@ struct LoginView: View {
             if username.isEmpty, !app.isStandaloneMode, app.studentID != AppState.standaloneAccountID {
                 username = app.studentID
             }
+            if selectedIdentity == .graduate && graduateSession == nil {
+                Task { await reloadCaptcha() }
+            }
             if reduceMotion {
                 appeared = true
             } else {
                 withAnimation(.smooth(duration: 0.6)) {
                     appeared = true
                 }
+            }
+        }
+        .onChange(of: selectedIdentity) { _, next in
+            captcha = ""
+            if next == .graduate {
+                Task { await reloadCaptcha() }
             }
         }
     }
@@ -105,7 +130,7 @@ struct LoginView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("XATune")
                     .font(.largeTitle.bold())
-                Text("使用校园统一身份认证登录")
+                Text(selectedIdentity == .graduate ? "使用研究生管理信息系统登录" : "使用校园统一身份认证登录")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -140,6 +165,16 @@ struct LoginView: View {
 
     // MARK: - 账号密码卡片
 
+    private var identityPicker: some View {
+        Picker("登录身份", selection: $selectedIdentity) {
+            ForEach(CampusIdentity.allCases) { identity in
+                Text(identity.title).tag(identity)
+            }
+        }
+        .pickerStyle(.segmented)
+        .disabled(app.isLoading)
+    }
+
     private var credentialsCard: some View {
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         return VStack(spacing: 0) {
@@ -147,8 +182,8 @@ struct LoginView: View {
                 fieldIcon("person.fill", active: focused == .username)
                 TextField("学号", text: $username)
                     .textContentType(.username)
-                    .keyboardType(.numberPad)
-                    .textInputAutocapitalization(.never)
+                    .keyboardType(selectedIdentity == .graduate ? .asciiCapable : .numberPad)
+                    .textInputAutocapitalization(selectedIdentity == .graduate ? .characters : .never)
                     .autocorrectionDisabled()
                     .focused($focused, equals: .username)
                     .accessibilityLabel("学号")
@@ -172,18 +207,71 @@ struct LoginView: View {
 
             HStack(spacing: 12) {
                 fieldIcon("lock.fill", active: focused == .password)
-                SecureField("统一身份认证密码", text: $password)
+                SecureField(selectedIdentity == .graduate ? "研究生系统密码" : "统一身份认证密码", text: $password)
                     .textContentType(.password)
                     .focused($focused, equals: .password)
-                    .submitLabel(.go)
-                    .onSubmit(submit)
-                    .accessibilityLabel("统一身份认证密码")
+                    .submitLabel(selectedIdentity == .graduate ? .next : .go)
+                    .onSubmit {
+                        if selectedIdentity == .graduate {
+                            focused = .captcha
+                        } else {
+                            submit()
+                        }
+                    }
+                    .accessibilityLabel(selectedIdentity == .graduate ? "研究生系统密码" : "统一身份认证密码")
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
+
+            if selectedIdentity == .graduate {
+                Divider()
+                    .padding(.leading, 60)
+
+                HStack(spacing: 12) {
+                    fieldIcon("checkmark.shield.fill", active: focused == .captcha)
+                    TextField("验证码", text: $captcha)
+                        .keyboardType(.asciiCapable)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .focused($focused, equals: .captcha)
+                        .submitLabel(.go)
+                        .onSubmit(submit)
+                        .accessibilityLabel("验证码")
+
+                    captchaButton
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
         }
         .background(Color(.secondarySystemGroupedBackground), in: shape)
         .disabled(app.isLoading)
+    }
+
+    private var captchaButton: some View {
+        Button {
+            Task { await reloadCaptcha() }
+        } label: {
+            Group {
+                if let data = graduateSession?.captchaData, let image = UIImage(data: data) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .interpolation(.none)
+                        .scaledToFit()
+                } else if captchaLoading {
+                    ProgressView()
+                } else {
+                    Text(captchaFailed ? "点击重试" : "加载中")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: 88, height: 34)
+            .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(captchaLoading || app.isLoading)
+        .accessibilityLabel("刷新验证码")
     }
 
     private func fieldIcon(_ systemName: String, active: Bool) -> some View {
@@ -354,7 +442,38 @@ struct LoginView: View {
     private func submit() {
         guard canSubmit else { return }
         focused = nil
-        Task { await app.login(student: username.trimmingCharacters(in: .whitespacesAndNewlines), password: password) }
+        let cleanUser = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        if selectedIdentity == .graduate {
+            guard let session = graduateSession else { return }
+            let code = captcha
+            Task {
+                let ok = await app.loginGraduate(
+                    student: cleanUser,
+                    password: password,
+                    captcha: code,
+                    session: session
+                )
+                if !ok {
+                    captcha = ""
+                    await reloadCaptcha()
+                }
+            }
+        } else {
+            Task { await app.login(student: cleanUser, password: password) }
+        }
+    }
+
+    private func reloadCaptcha() async {
+        guard !captchaLoading else { return }
+        captchaLoading = true
+        captchaFailed = false
+        do {
+            graduateSession = try await app.prepareGraduateLoginSession()
+        } catch {
+            graduateSession = nil
+            captchaFailed = true
+        }
+        captchaLoading = false
     }
 }
 
@@ -378,6 +497,7 @@ struct AboutSheet: View {
                 Section("服务地址") {
                     LabeledContent("教务系统", value: "jwgl2018.xatu.edu.cn")
                     LabeledContent("统一认证", value: "authserver.xatu.edu.cn")
+                    LabeledContent("研究生系统", value: "yjsy.xatu.edu.cn")
                 }
                 Section("关于") {
                     LabeledContent("版本", value: version)

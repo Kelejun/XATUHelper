@@ -153,10 +153,15 @@ struct InfoView: View {
                         tabletServices(width: proxy.size.width)
                     } else {
                         VStack(alignment: .leading, spacing: 26) {
-                            group("教务", entries: [.exam, .grade, .plan, .calendar], columns: columns(for: proxy.size.width))
-                            group("生活", entries: [.bill, .netfee, .checkin, .leave], columns: columns(for: proxy.size.width))
-                            group("课外", entries: [.library, .xgyj, .notices, .freeClassroom], columns: columns(for: proxy.size.width))
-                            group("杂项", entries: [.ehall, .jwgl], columns: columns(for: proxy.size.width))
+                            if app.isGraduateMode {
+                                group("教务", entries: [.grade, .calendar], columns: columns(for: proxy.size.width))
+                                group("课外", entries: [.notices], columns: columns(for: proxy.size.width))
+                            } else {
+                                group("教务", entries: [.exam, .grade, .plan, .calendar], columns: columns(for: proxy.size.width))
+                                group("生活", entries: [.bill, .netfee, .checkin, .leave], columns: columns(for: proxy.size.width))
+                                group("课外", entries: [.library, .xgyj, .notices, .freeClassroom], columns: columns(for: proxy.size.width))
+                                group("杂项", entries: [.ehall, .jwgl], columns: columns(for: proxy.size.width))
+                            }
                         }
                         .padding(.horizontal, 20)
                         .padding(.top, 4)
@@ -207,15 +212,20 @@ struct InfoView: View {
         return VStack(alignment: .leading, spacing: 28) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("校园服务").font(.largeTitle.bold())
-                Text("教务查询、生活服务、课外拓展与常用网站")
+                Text(app.isGraduateMode ? "研究生教务查询与校内通知公告" : "教务查询、生活服务、课外拓展与常用网站")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
 
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 24, alignment: .top), count: twoColumns ? 2 : 1), alignment: .leading, spacing: 28) {
-                group("教务查询", entries: [.exam, .grade, .plan, .calendar], columns: [GridItem(.flexible())])
-                group("生活服务", entries: [.bill, .netfee, .checkin, .leave], columns: [GridItem(.flexible())])
-                group("课外拓展", entries: [.library, .xgyj, .notices, .freeClassroom], columns: [GridItem(.flexible())])
-                group("常用网站", entries: [.ehall, .jwgl], columns: [GridItem(.flexible())])
+                if app.isGraduateMode {
+                    group("教务查询", entries: [.grade, .calendar], columns: [GridItem(.flexible())])
+                    group("课外拓展", entries: [.notices], columns: [GridItem(.flexible())])
+                } else {
+                    group("教务查询", entries: [.exam, .grade, .plan, .calendar], columns: [GridItem(.flexible())])
+                    group("生活服务", entries: [.bill, .netfee, .checkin, .leave], columns: [GridItem(.flexible())])
+                    group("课外拓展", entries: [.library, .xgyj, .notices, .freeClassroom], columns: [GridItem(.flexible())])
+                    group("常用网站", entries: [.ehall, .jwgl], columns: [GridItem(.flexible())])
+                }
             }
         }
         .padding(width >= 600 ? 28 : 20)
