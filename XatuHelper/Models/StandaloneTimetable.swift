@@ -15,7 +15,7 @@ enum CampusIdentity: String, Codable, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .undergraduate: return "本科生"
-        case .graduate: return "硕士生"
+        case .graduate: return "研究生"
         }
     }
 }
