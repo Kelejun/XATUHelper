@@ -21,6 +21,7 @@ struct InfoView: View {
         case leave
         case calendar
         case jwgl
+        case yjsy
         case ehall
         case xgyj
         case library
@@ -41,6 +42,7 @@ struct InfoView: View {
             case .leave: return "请销假"
             case .calendar: return "校历"
             case .jwgl: return "教务系统"
+            case .yjsy: return "研究生系统"
             case .ehall: return "一网通办"
             case .xgyj: return "西工印迹"
             case .library: return "图书馆"
@@ -77,6 +79,7 @@ struct InfoView: View {
             case .leave: return "请假、销假都在这里"
             case .calendar: return "什么时候放假？"
             case .jwgl: return ""
+            case .yjsy: return ""
             case .ehall: return ""
             case .xgyj: return "第二课堂、活动与学分"
             case .library: return "馆藏检索、借阅与续借"
@@ -97,6 +100,7 @@ struct InfoView: View {
             case .leave: return "doc.text.fill"
             case .calendar: return "calendar"
             case .jwgl: return "graduationcap.fill"
+            case .yjsy: return "graduationcap.fill"
             case .ehall: return "square.grid.2x2.fill"
             case .xgyj: return "rosette"
             case .library: return "books.vertical.fill"
@@ -117,6 +121,7 @@ struct InfoView: View {
             case .leave: return .brown
             case .calendar: return .blue
             case .jwgl: return .teal
+            case .yjsy: return .teal
             case .ehall: return .indigo
             case .xgyj: return .purple
             case .library: return .blue
@@ -130,6 +135,8 @@ struct InfoView: View {
     @State private var pending: Entry?
     @State private var showsCheckin = false
     @State private var showsSettings = false
+    @State private var showsElectricity = false
+    @State private var showsLibrary = false
     @State private var webLink: WebLink?
 
     private struct WebLink: Identifiable {
@@ -155,7 +162,9 @@ struct InfoView: View {
                         VStack(alignment: .leading, spacing: 26) {
                             if app.isGraduateMode {
                                 group("教务", entries: [.grade, .calendar], columns: columns(for: proxy.size.width))
-                                group("课外", entries: [.notices], columns: columns(for: proxy.size.width))
+                                group("生活", entries: [.bill, .netfee, .leave], columns: columns(for: proxy.size.width))
+                                group("课外", entries: [.library, .notices], columns: columns(for: proxy.size.width))
+                                group("杂项", entries: [.ehall, .yjsy], columns: columns(for: proxy.size.width))
                             } else {
                                 group("教务", entries: [.exam, .grade, .plan, .calendar], columns: columns(for: proxy.size.width))
                                 group("生活", entries: [.bill, .netfee, .checkin, .leave], columns: columns(for: proxy.size.width))
@@ -188,6 +197,12 @@ struct InfoView: View {
             .sheet(item: $webLink) { link in
                 WebSheet(title: link.title, urlString: link.urlString)
             }
+            .navigationDestination(isPresented: $showsElectricity) {
+                ElectricityView()
+            }
+            .navigationDestination(isPresented: $showsLibrary) {
+                LibraryView()
+            }
             .sheet(isPresented: $showsSettings) {
                 SettingsSheet()
             }
@@ -212,14 +227,16 @@ struct InfoView: View {
         return VStack(alignment: .leading, spacing: 28) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("校园服务").font(.largeTitle.bold())
-                Text(app.isGraduateMode ? "研究生教务查询与校内通知公告" : "教务查询、生活服务、课外拓展与常用网站")
+                Text("教务查询、生活服务、课外拓展与常用网站")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
 
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 24, alignment: .top), count: twoColumns ? 2 : 1), alignment: .leading, spacing: 28) {
                 if app.isGraduateMode {
                     group("教务查询", entries: [.grade, .calendar], columns: [GridItem(.flexible())])
-                    group("课外拓展", entries: [.notices], columns: [GridItem(.flexible())])
+                    group("生活服务", entries: [.bill, .netfee, .leave], columns: [GridItem(.flexible())])
+                    group("课外拓展", entries: [.library, .notices], columns: [GridItem(.flexible())])
+                    group("常用网站", entries: [.ehall, .yjsy], columns: [GridItem(.flexible())])
                 } else {
                     group("教务查询", entries: [.exam, .grade, .plan, .calendar], columns: [GridItem(.flexible())])
                     group("生活服务", entries: [.bill, .netfee, .checkin, .leave], columns: [GridItem(.flexible())])
@@ -242,11 +259,11 @@ struct InfoView: View {
             LazyVGrid(columns: columns, spacing: !usesWorkspace ? 12 : 0) {
                 ForEach(entries) { entry in
                     if usesWorkspace, let page = entry.page, let navigate {
-                        Button { navigate(page) } label: { card(entry) }
+                        Button { openWorkspacePage(page) } label: { card(entry) }
                             .buttonStyle(.plain)
                     } else if entry == .bill {
-                        NavigationLink {
-                            ElectricityView()
+                        Button {
+                            performWithCASIfNeeded { showsElectricity = true }
                         } label: {
                             card(entry)
                         }
@@ -274,10 +291,12 @@ struct InfoView: View {
                         .buttonStyle(.plain)
                     } else if entry == .netfee {
                         Button {
-                            webLink = WebLink(
-                                title: "校园网充值",
-                                urlString: "https://self.xatu.edu.cn/Self/sso/packageChange"
-                            )
+                            performWithCASIfNeeded {
+                                webLink = WebLink(
+                                    title: "校园网充值",
+                                    urlString: "https://self.xatu.edu.cn/Self/sso/packageChange"
+                                )
+                            }
                         } label: {
                             card(entry)
                         }
@@ -287,10 +306,12 @@ struct InfoView: View {
                             .buttonStyle(.plain)
                     } else if entry == .leave {
                         Button {
-                            webLink = WebLink(
-                                title: "请销假",
-                                urlString: "https://ehall.xatu.edu.cn/xsfw/sys/swmxsqjapp/*default/index.do?wxType=1"
-                            )
+                            performWithCASIfNeeded {
+                                webLink = WebLink(
+                                    title: "请销假",
+                                    urlString: "https://ehall.xatu.edu.cn/xsfw/sys/swmxsqjapp/*default/index.do?wxType=1"
+                                )
+                            }
                         } label: {
                             card(entry)
                         }
@@ -300,7 +321,9 @@ struct InfoView: View {
                             .buttonStyle(.plain)
                     } else if entry == .ehall {
                         Button {
-                            webLink = WebLink(title: "一网通办", urlString: "https://ywtb.xatu.edu.cn/")
+                            performWithCASIfNeeded {
+                                webLink = WebLink(title: "一网通办", urlString: "https://ywtb.xatu.edu.cn/")
+                            }
                         } label: {
                             card(entry)
                         }
@@ -315,6 +338,13 @@ struct InfoView: View {
                             card(entry)
                         }
                         .buttonStyle(.plain)
+                    } else if entry == .yjsy {
+                        Button {
+                            webLink = WebLink(title: "研究生系统", urlString: "http://yjsy.xatu.edu.cn/pyxx/")
+                        } label: {
+                            card(entry)
+                        }
+                        .buttonStyle(.plain)
                     } else if entry == .xgyj {
                         NavigationLink {
                             XgYjView()
@@ -323,8 +353,8 @@ struct InfoView: View {
                         }
                         .buttonStyle(.plain)
                     } else if entry == .library {
-                        NavigationLink {
-                            LibraryView()
+                        Button {
+                            performWithCASIfNeeded { showsLibrary = true }
                         } label: {
                             card(entry)
                         }
@@ -353,9 +383,35 @@ struct InfoView: View {
         }
     }
 
+    private func performWithCASIfNeeded(_ action: @escaping () -> Void) {
+        if app.isGraduateMode && !app.isGraduateCASBound {
+            app.requestGraduateCASBind(onBound: action)
+        } else {
+            action()
+        }
+    }
+
+    private func openWorkspacePage(_ page: CampusPage) {
+        let casProtected = page == .electricity || page == .netfee || page == .leave || page == .library || page == .ehall
+        if casProtected && app.isGraduateMode && !app.isGraduateCASBound {
+            app.requestGraduateCASBind {
+                navigate?(page)
+            }
+        } else {
+            navigate?(page)
+        }
+    }
+
     private func subtitle(for entry: Entry) -> String {
-        guard entry == .bill, let balance = app.electricityBalance else { return entry.subtitle }
-        return "剩 \(balance) \(app.electricityUnit)"
+        if entry == .bill {
+            if app.isGraduateMode && !app.isGraduateCASBound {
+                return "绑定统一身份认证后查看"
+            }
+            if let balance = app.electricityBalance {
+                return "剩 \(balance) \(app.electricityUnit)"
+            }
+        }
+        return entry.subtitle
     }
 
     @ViewBuilder

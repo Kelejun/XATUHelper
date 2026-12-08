@@ -215,6 +215,9 @@ struct ContentView: View {
         .sheet(isPresented: $app.showsGraduateRelogin) {
             GraduateReloginSheet()
         }
+        .sheet(isPresented: $app.showsGraduateCASBind, onDismiss: app.cancelGraduateCASBind) {
+            GraduateCASBindSheet()
+        }
         .sheet(item: $app.deepLink) { link in
             NavigationStack {
                 Group {

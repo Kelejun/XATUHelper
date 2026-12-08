@@ -81,6 +81,18 @@ struct SettingsContent: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         Divider()
+                        if app.isGraduateMode {
+                            Button {
+                                app.requestGraduateCASBind()
+                            } label: {
+                                LabeledContent("统一身份认证") {
+                                    Text(app.isGraduateCASBound ? "已绑定" : "未绑定")
+                                        .foregroundStyle(app.isGraduateCASBound ? .green : .secondary)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            Divider()
+                        }
                         Button(role: .destructive) {
                             app.logout()
                             dismiss()
@@ -102,9 +114,7 @@ struct SettingsContent: View {
                     if !app.isStandaloneMode {
                         NavigationLink {
                             Form {
-                                if !app.isGraduateMode {
-                                    ElectricityRefreshSettingsSection()
-                                }
+                                ElectricityRefreshSettingsSection()
                                 Section("教务信息") {
                                     Toggle("降低教务信息更新频率", isOn: $reducedAcademicRefresh)
                                 }

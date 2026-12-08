@@ -29,6 +29,12 @@ struct HomeView: View {
     }
 
     private func openHomePage(_ page: CampusPage) {
+        if app.isGraduateMode && !app.isGraduateCASBound && page == .electricity {
+            app.requestGraduateCASBind {
+                openHomePage(page)
+            }
+            return
+        }
         if usesWorkspace {
             navigate?(page)
         } else {
@@ -256,7 +262,7 @@ struct HomeView: View {
 
     private func homeOverview(width: CGFloat, height: CGFloat) -> some View {
         let _ = app.periodSchedule
-        let hasSupporting = !app.isGraduateMode || nextHoliday != nil
+        let hasSupporting = !app.isStandaloneMode
         let wide = !app.isStandaloneMode && hasSupporting && width >= 740 && !dynamicTypeSize.isAccessibilitySize
         let layout = wide
             ? AnyLayout(AlignedHomeColumns())
@@ -288,7 +294,7 @@ struct HomeView: View {
                                 scheduleOverview
                             }
 
-                            if !app.isGraduateMode || nextHoliday != nil {
+                            if !app.isStandaloneMode {
                                 supportingCards(fillHeight: wide)
                             }
                         }
@@ -360,8 +366,19 @@ struct HomeView: View {
     private func supportingCards(fillHeight: Bool) -> some View {
         VStack(alignment: .leading, spacing: 20) {
             if app.isGraduateMode {
-                if let holiday = nextHoliday {
-                    overviewButton(.calendar, fillHeight: fillHeight) { holidayCard(holiday) }
+                if !usesWorkspace && !dynamicTypeSize.isAccessibilitySize {
+                    HStack(alignment: .top, spacing: 12) {
+                        overviewButton(.electricity, fillHeight: true) { electricityCard }
+                        if let holiday = nextHoliday {
+                            overviewButton(.calendar, fillHeight: true) { holidayCard(holiday) }
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    overviewButton(.electricity, fillHeight: fillHeight) { electricityCard }
+                    if let holiday = nextHoliday {
+                        overviewButton(.calendar, fillHeight: fillHeight) { holidayCard(holiday) }
+                    }
                 }
             } else if !usesWorkspace && !dynamicTypeSize.isAccessibilitySize {
                 HStack(alignment: .top, spacing: 12) {
@@ -612,7 +629,12 @@ struct HomeView: View {
                 }
             }
 
-            if let balance = app.electricityBalance {
+            if app.isGraduateMode && !app.isGraduateCASBound {
+                Text("绑定统一身份认证后查看")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            } else if let balance = app.electricityBalance {
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
                     Text(balance)
                         .font(.system(size: 28, weight: .semibold, design: .rounded))

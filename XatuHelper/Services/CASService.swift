@@ -107,10 +107,11 @@ enum Net {
 /// 金智 CAS 统一身份认证
 struct CASService {
     private static let loginPage = "https://authserver.xatu.edu.cn/authserver/login"
-    private static let service = "http://jwgl2018.xatu.edu.cn/eams/homeExt.action"
+    static let service = "http://jwgl2018.xatu.edu.cn/eams/homeExt.action"
+    static let graduateService = PayService.casService
 
-    /// 网页兜底登录用的地址，和 API 登录走同一个 service
-    static func loginURL() -> URL {
+    /// 网页兜底登录用的地址，默认和 API 登录走同一个 service
+    static func loginURL(service: String = service) -> URL {
         var components = URLComponents(string: loginPage)
         components?.queryItems = [URLQueryItem(name: "service", value: service)]
         return components?.url ?? URL(string: loginPage)!
@@ -118,7 +119,7 @@ struct CASService {
 
     /// 只拿现有的统一认证票据换一次票，不填密码。
     /// 浏览器就是这么做的：cookie 还在，CAS 直接 302 带 ticket 回来。
-    static func silentRenew() async -> Bool {
+    static func silentRenew(service: String = service) async -> Bool {
         guard var components = URLComponents(string: loginPage) else { return false }
         components.queryItems = [URLQueryItem(name: "service", value: service)]
         guard let url = components.url else { return false }
@@ -132,15 +133,25 @@ struct CASService {
         }
     }
 
-    /// 用学号密码登录，成功后 cookie 落在共享存储里，jwgl2018 那边就能用了。
-    func login(username: String, password: String) async throws {
+    /// 用学号密码登录，成功后 cookie 落在共享存储里。
+    func login(
+        username: String,
+        password: String,
+        service: String = Self.service,
+        preserveGraduateCookies: Bool = false
+    ) async throws {
         for cookie in HTTPCookieStorage.shared.cookies ?? []
         where cookie.domain == "xatu.edu.cn" || cookie.domain.hasSuffix(".xatu.edu.cn") {
+            if preserveGraduateCookies && (cookie.domain.contains("yjsy.xatu.edu.cn") || cookie.domain == "222.25.2.89") {
+                continue
+            }
             HTTPCookieStorage.shared.deleteCookie(cookie)
         }
-        CookieVault.clear()
+        if !preserveGraduateCookies {
+            CookieVault.clear()
+        }
         guard var components = URLComponents(string: Self.loginPage) else { throw AppError.badURL }
-        components.queryItems = [URLQueryItem(name: "service", value: Self.service)]
+        components.queryItems = [URLQueryItem(name: "service", value: service)]
         guard let url = components.url else { throw AppError.badURL }
 
         let (pageData, pageResponse) = try await fetch(url)

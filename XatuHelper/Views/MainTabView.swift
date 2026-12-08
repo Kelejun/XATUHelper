@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 宽屏侧边栏与窄屏校园页共用的目的地。
 enum CampusPage: String, Identifiable, Hashable {
-    case home, timetable, exam, grade, plan, info, electricity, calendar, netfee, checkin, leave, ehall, jwgl, xgyj, library, notices, freeClassroom, settings
+    case home, timetable, exam, grade, plan, info, electricity, calendar, netfee, checkin, leave, ehall, jwgl, yjsy, xgyj, library, notices, freeClassroom, settings
 
     var id: String { rawValue }
 
@@ -21,6 +21,7 @@ enum CampusPage: String, Identifiable, Hashable {
         case .leave: return "请销假"
         case .ehall: return "一网通办"
         case .jwgl: return "教务系统"
+        case .yjsy: return "研究生系统"
         case .xgyj: return "西工印迹"
         case .library: return "图书馆"
         case .notices: return "通知公告"
@@ -44,6 +45,7 @@ enum CampusPage: String, Identifiable, Hashable {
         case .leave: return "doc.text"
         case .ehall: return "square.grid.2x2"
         case .jwgl: return "graduationcap"
+        case .yjsy: return "graduationcap"
         case .xgyj: return "rosette"
         case .library: return "books.vertical"
         case .notices: return "newspaper"
@@ -59,6 +61,7 @@ enum CampusPage: String, Identifiable, Hashable {
         case .leave: return "https://ehall.xatu.edu.cn/xsfw/sys/swmxsqjapp/*default/index.do?wxType=1"
         case .ehall: return "https://ywtb.xatu.edu.cn/"
         case .jwgl: return "http://jwgl2018.xatu.edu.cn/"
+        case .yjsy: return "http://yjsy.xatu.edu.cn/pyxx/"
         default: return nil
         }
     }
@@ -201,7 +204,7 @@ struct MainTabView: View {
                 }
             } else if app.isGraduateMode {
                 switch target {
-                case .home, .timetable, .grade, .calendar, .notices, .settings:
+                case .home, .timetable, .grade, .calendar, .electricity, .netfee, .leave, .library, .notices, .ehall, .yjsy, .settings:
                     resolved = target
                 default:
                     resolved = .home
@@ -209,23 +212,58 @@ struct MainTabView: View {
             } else {
                 resolved = target
             }
-            if resolved == .timetable {
-                timetableWeek = nil
+            if requiresGraduateCASBind(resolved) {
+                app.requestGraduateCASBind {
+                    navigateToPage(resolved)
+                }
+                return
             }
-            sidebarSelection = resolved
-            switch resolved {
-            case .home: selection = .home
-            case .timetable: selection = .timetable
-            case .settings: selection = app.isStandaloneMode ? .settings : .info
-            default: selection = .info
-            }
+            navigateToPage(resolved)
         }
+    }
+
+    private func requiresGraduateCASBind(_ page: CampusPage) -> Bool {
+        app.isGraduateMode && !app.isGraduateCASBound && (
+            page == .electricity || page == .netfee || page == .leave || page == .library || page == .ehall
+        )
+    }
+
+    private func navigateToPage(_ resolved: CampusPage) {
+        if resolved == .timetable {
+            timetableWeek = nil
+        }
+        sidebarSelection = resolved
+        switch resolved {
+        case .home: selection = .home
+        case .timetable: selection = .timetable
+        case .settings: selection = app.isStandaloneMode ? .settings : .info
+        default: selection = .info
+        }
+    }
+
+    private var sidebarSelectionBinding: Binding<CampusPage?> {
+        Binding(
+            get: { sidebarSelection },
+            set: { next in
+                guard let next else {
+                    sidebarSelection = nil
+                    return
+                }
+                if requiresGraduateCASBind(next) {
+                    app.requestGraduateCASBind {
+                        navigateToPage(next)
+                    }
+                } else {
+                    sidebarSelection = next
+                }
+            }
+        )
     }
 
     private var workspace: some View {
         // 系统负责在分屏和窄窗口中折叠侧边栏，保留当前目的地和返回路径。
         NavigationSplitView(columnVisibility: $columnVisibility, preferredCompactColumn: $preferredCompactColumn) {
-            List(selection: $sidebarSelection) {
+            List(selection: sidebarSelectionBinding) {
                 Section("日常") {
                     sidebarLink(.home)
                     sidebarLink(.timetable)
@@ -236,8 +274,18 @@ struct MainTabView: View {
                             sidebarLink(.grade)
                             sidebarLink(.calendar)
                         }
+                        Section("生活") {
+                            sidebarLink(.electricity)
+                            sidebarLink(.netfee)
+                            sidebarLink(.leave)
+                        }
                         Section("课外") {
+                            sidebarLink(.library)
                             sidebarLink(.notices)
+                        }
+                        Section("杂项") {
+                            sidebarLink(.ehall)
+                            sidebarLink(.yjsy)
                         }
                     } else {
                         Section("教务") {
@@ -402,7 +450,7 @@ struct MainTabView: View {
     }
 
     private func handlePendingRefresh() async {
-        guard !app.isDemoMode, !app.isStandaloneMode, !app.isGraduateMode else { return }
+        guard !app.isDemoMode, app.canUseCAS else { return }
         guard RefreshRequest.pendingElectricityRefresh() else { return }
         RefreshRequest.clearElectricityRefresh()
         await app.refreshElectricity()

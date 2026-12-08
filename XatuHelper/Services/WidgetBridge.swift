@@ -49,7 +49,9 @@ extension AppState {
             .sorted { $0.startMinutes < $1.startMinutes }
 
         let now = Date()
-        let upcomingExams: [WidgetSnapshot.Exam] = isStandaloneMode ? [] : datedExams.filter { $0.end > now }.sorted { $0.start < $1.start }.map { exam in
+        let showCampusExtras = !isStandaloneMode && !isGraduateMode
+        let showElectricity = !isStandaloneMode && canUseCAS
+        let upcomingExams: [WidgetSnapshot.Exam] = !showCampusExtras ? [] : datedExams.filter { $0.end > now }.sorted { $0.start < $1.start }.map { exam in
             let time = exam.time.range(of: #"\d{1,2}[:：]\d{2}"#, options: .regularExpression)
             return WidgetSnapshot.Exam(title: exam.name, date: exam.start,
                                        days: WatchSnapshot.days(from: now, to: exam.start),
@@ -63,10 +65,10 @@ extension AppState {
             courses: courses,
             tomorrowCourses: tomorrowCourses,
             tomorrowWeekday: tomorrowWeekday,
-            balance: isStandaloneMode ? nil : electricityBalance.flatMap(Double.init),
-            balanceUnit: isStandaloneMode ? nil : dorm?.balanceUnit,
-            balanceUpdatedAt: isStandaloneMode ? nil : electricityCheckedAt,
-            roomName: isStandaloneMode ? nil : dorm?.roomName,
+            balance: showElectricity ? electricityBalance.flatMap(Double.init) : nil,
+            balanceUnit: showElectricity ? dorm?.balanceUnit : nil,
+            balanceUpdatedAt: showElectricity ? electricityCheckedAt : nil,
+            roomName: showElectricity ? dorm?.roomName : nil,
             upcomingBreak: isStandaloneMode ? nil : upcomingBreakForWidget(),
             nextExam: upcomingExams.first,
             upcomingExams: upcomingExams,

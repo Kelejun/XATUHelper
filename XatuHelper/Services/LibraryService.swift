@@ -75,13 +75,20 @@ final class LibraryService: ObservableObject {
             defer { sessionTask = nil }
             let landedOnAuth = try await performCASTicketExchange()
             if landedOnAuth {
+                let identity = Preferences.campusIdentity
                 guard let studentID = Preferences.studentID,
                       !studentID.isEmpty,
-                      let password = Keychain.loadPassword(account: studentID) else {
+                      let password = Keychain.effectiveCASPassword(account: studentID, identity: identity),
+                      !password.isEmpty else {
                     throw LibraryError.missingCredentials
                 }
                 do {
-                    try await CASService().login(username: studentID, password: password)
+                    try await CASService().login(
+                        username: studentID,
+                        password: password,
+                        service: identity == .graduate ? LibraryConstants.casEntryURL : CASService.service,
+                        preserveGraduateCookies: identity == .graduate
+                    )
                 } catch AppError.needCaptcha {
                     throw LibraryError.needCaptcha
                 } catch {

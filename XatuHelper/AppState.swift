@@ -50,6 +50,9 @@ final class AppState: ObservableObject {
     var isCampusMode: Bool { appMode == .campus }
     var isGraduateMode: Bool { isCampusMode && campusIdentity == .graduate }
     var isUndergraduateMode: Bool { isCampusMode && campusIdentity == .undergraduate }
+    @Published private(set) var isGraduateCASBound = false
+    @Published var showsGraduateCASBind = false
+    var canUseCAS: Bool { isCampusMode && (!isGraduateMode || isGraduateCASBound) }
 
     @Published private(set) var periodSchedule: PeriodScheduleConfig = .xatuDefault
     @Published private(set) var standaloneSemesters: [StandaloneSemester] = []
@@ -193,6 +196,8 @@ final class AppState: ObservableObject {
 
     /// 正在进行的自动登录任务，多个请求共用
     private var reloginTask: Task<Void, Error>?
+    private var casReloginTask: Task<Void, Error>?
+    private var pendingGraduateCASAction: (() -> Void)?
     private let examStore = ExamStore()
     private let gradeStore = GradeStore()
     private let planStore = PlanStore()
@@ -282,6 +287,16 @@ final class AppState: ObservableObject {
         if currentExamStore.load()?.context != currentSemesterID {
             currentExams = []
             currentExamsFetchedAt = nil
+        }
+        syncGraduateCASBindState()
+    }
+
+    private func syncGraduateCASBindState() {
+        let bound = campusIdentity == .graduate
+            && !studentID.isEmpty
+            && !(Keychain.loadCASPassword(account: studentID) ?? "").isEmpty
+        if isGraduateCASBound != bound {
+            isGraduateCASBound = bound
         }
     }
 
@@ -407,6 +422,7 @@ final class AppState: ObservableObject {
         Preferences.appMode = .unauthenticated
         campusIdentity = Preferences.campusIdentity
         isLoggedIn = false
+        syncGraduateCASBindState()
         publishWidgetSnapshot()
         Task { await rescheduleNotifications() }
         PhoneWatchBridge.shared.start(app: self)
@@ -688,6 +704,7 @@ final class AppState: ObservableObject {
             Preferences.studentID = student
             Preferences.campusIdentity = .undergraduate
             campusIdentity = .undergraduate
+            syncGraduateCASBindState()
             applyPeriodSchedule(.xatuDefault)
             restoreCampusPreferencesIfNeeded()
             setTimetableAccount(student)
@@ -702,6 +719,7 @@ final class AppState: ObservableObject {
             appMode = .campus
             Preferences.appMode = .campus
             isLoggedIn = true
+            syncGraduateCASBindState()
             pendingCredentials = nil
         } catch {
             if generation == sessionGeneration, !Task.isCancelled {
@@ -749,7 +767,9 @@ final class AppState: ObservableObject {
             Preferences.campusIdentity = .graduate
             campusIdentity = .graduate
             applyPeriodSchedule(.xatuDefault)
+            restoreCampusPreferencesIfNeeded()
             setTimetableAccount(cleanStudent)
+            syncGraduateCASBindState()
 
             let fetched = try await graduate.fetchTimetable(studentID: cleanStudent)
             guard generation == sessionGeneration else { throw CancellationError() }
@@ -770,6 +790,7 @@ final class AppState: ObservableObject {
             appMode = .campus
             Preferences.appMode = .campus
             isLoggedIn = true
+            syncGraduateCASBindState()
             publishWidgetSnapshot()
             await rescheduleNotifications()
             await syncCalendarIfNeeded()
@@ -872,6 +893,7 @@ final class AppState: ObservableObject {
             appMode = .campus
             Preferences.appMode = .campus
             isLoggedIn = true
+            syncGraduateCASBindState()
             await rescheduleNotifications()
             await syncCalendarIfNeeded()
         } catch {
@@ -995,7 +1017,11 @@ final class AppState: ObservableObject {
         BackgroundElectricityRefresh.clearExitReminder()
         if let account = Preferences.studentID {
             Keychain.deletePassword(account: account)
+            Keychain.deleteCASPassword(account: account)
         }
+        showsGraduateCASBind = false
+        pendingGraduateCASAction = nil
+        isGraduateCASBound = false
         XgYjService.shared.clearSession()
         LibraryService.shared.clearSession()
         Preferences.studentID = nil
@@ -1045,6 +1071,7 @@ final class AppState: ObservableObject {
         Preferences.appMode = .unauthenticated
         campusIdentity = Preferences.campusIdentity
         isLoggedIn = false
+        syncGraduateCASBindState()
         publishWidgetSnapshot()
         Task { await rescheduleNotifications() }
         PhoneWatchBridge.shared.start(app: self)
@@ -1113,11 +1140,68 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func clearXatuCookies() {
+    private func clearXatuCookies(preservingGraduate: Bool = false) {
         for cookie in HTTPCookieStorage.shared.cookies ?? []
         where cookie.domain.contains("xatu.edu.cn") || cookie.domain.contains("222.25.2.89") {
+            if preservingGraduate && (cookie.domain.contains("yjsy.xatu.edu.cn") || cookie.domain == "222.25.2.89") {
+                continue
+            }
             HTTPCookieStorage.shared.deleteCookie(cookie)
         }
+    }
+
+    func requestGraduateCASBind(onBound: (() -> Void)? = nil) {
+        guard isGraduateMode else { return }
+        pendingGraduateCASAction = onBound
+        showsGraduateCASBind = true
+    }
+
+    func cancelGraduateCASBind() {
+        showsGraduateCASBind = false
+        pendingGraduateCASAction = nil
+    }
+
+    func bindGraduateCAS(password: String) async throws {
+        guard isGraduateMode else { return }
+        let account = (Preferences.studentID ?? studentID).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !account.isEmpty else { throw AppError.sessionExpired }
+        guard !password.isEmpty else { throw AppError.loginFailed("请输入统一身份认证密码") }
+
+        try await cas.login(
+            username: account,
+            password: password,
+            service: CASService.graduateService,
+            preserveGraduateCookies: true
+        )
+        try Keychain.saveCASPassword(password, account: account)
+        CookieVault.pinAndSave()
+        isGraduateCASBound = true
+        showsGraduateCASBind = false
+        electricityError = nil
+        scheduleBackgroundElectricityRefresh()
+        publishWidgetSnapshot()
+        if dorm != nil {
+            Task { await self.refreshElectricity(source: .automatic) }
+        }
+        let action = pendingGraduateCASAction
+        pendingGraduateCASAction = nil
+        action?()
+    }
+
+    func unbindGraduateCAS() {
+        let account = Preferences.studentID ?? studentID
+        if !account.isEmpty {
+            Keychain.deleteCASPassword(account: account)
+        }
+        clearXatuCookies(preservingGraduate: true)
+        CookieVault.pinAndSave()
+        LibraryService.shared.clearSession()
+        isGraduateCASBound = false
+        showsGraduateCASBind = false
+        pendingGraduateCASAction = nil
+        electricityError = nil
+        scheduleBackgroundElectricityRefresh()
+        publishWidgetSnapshot()
     }
 
     var webSessionGeneration: UUID { sessionGeneration }
@@ -1126,13 +1210,93 @@ final class AppState: ObservableObject {
         try Task.checkCancellation()
         guard expectedGeneration == sessionGeneration, isLoggedIn else { throw CancellationError() }
         do {
-            try await performRelogin()
+            try await performCASRelogin()
             try Task.checkCancellation()
             guard expectedGeneration == sessionGeneration, isLoggedIn else { throw CancellationError() }
         } catch {
             try Task.checkCancellation()
             guard expectedGeneration == sessionGeneration else { throw CancellationError() }
-            _ = contentErrorDescription(error)
+            _ = contentErrorDescription(error, casOnly: isGraduateMode)
+            throw error
+        }
+    }
+
+    /// CAS 服务专用并发恢复（研究生模式读取独立 CAS 密码，不影响研究生教务 Cookie）。
+    private func performCASRelogin() async throws {
+        if !isGraduateMode {
+            try await performRelogin()
+            return
+        }
+        guard isGraduateCASBound else {
+            throw AppError.loginFailed("请先绑定统一身份认证")
+        }
+        if let existing = casReloginTask {
+            try await existing.value
+            return
+        }
+
+        let task = Task<Void, Error> {
+            if await CASService.silentRenew(service: CASService.graduateService) {
+                try Task.checkCancellation()
+                CookieVault.pinAndSave()
+                return
+            }
+            try await self.rawGraduateCASRelogin()
+        }
+        casReloginTask = task
+        let generation = sessionGeneration
+        defer { if generation == sessionGeneration { casReloginTask = nil } }
+        try await task.value
+    }
+
+    private func rawGraduateCASRelogin() async throws {
+        clearXatuCookies(preservingGraduate: true)
+        let account = Preferences.studentID ?? studentID
+        guard !account.isEmpty,
+              let password = Keychain.loadCASPassword(account: account), !password.isEmpty else {
+            throw AppError.loginFailed("请先绑定统一身份认证")
+        }
+        do {
+            try await cas.login(
+                username: account,
+                password: password,
+                service: CASService.graduateService,
+                preserveGraduateCookies: true
+            )
+            try Task.checkCancellation()
+            CookieVault.pinAndSave()
+        } catch {
+            throw AppError.reloginFailed("统一身份认证自动续期失败（\(error.localizedDescription)），请更新认证密码")
+        }
+    }
+
+    private func withCASReloginValue<T>(_ operation: () async throws -> T) async throws -> T {
+        if !isGraduateMode {
+            return try await withReloginValue(operation)
+        }
+        let generation = sessionGeneration
+        func checkedOperation() async throws -> T {
+            try Task.checkCancellation()
+            guard generation == sessionGeneration else { throw CancellationError() }
+            let result = try await operation()
+            try Task.checkCancellation()
+            guard generation == sessionGeneration else { throw CancellationError() }
+            return result
+        }
+        do {
+            do {
+                return try await checkedOperation()
+            } catch let error as AppError {
+                guard isRecoverable(error) else { throw error }
+            } catch {
+                guard Net.isTransportProblem(error) else { throw error }
+            }
+            guard generation == sessionGeneration else { throw CancellationError() }
+            try await performCASRelogin()
+            return try await checkedOperation()
+        } catch {
+            guard generation == sessionGeneration else { throw CancellationError() }
+            _ = contentErrorDescription(error, casOnly: true)
             throw error
         }
     }
@@ -1208,12 +1372,15 @@ final class AppState: ObservableObject {
     }
 
     /// 重登失败或重试后仍过期时返回登录页，保留本地数据和已保存的账号。
-    private func contentErrorDescription(_ error: Error) -> String? {
+    private func contentErrorDescription(_ error: Error, casOnly: Bool = false) -> String? {
         if error is CancellationError || (error as? URLError)?.code == .cancelled { return nil }
         if let appError = error as? AppError {
             switch appError {
             case .sessionExpired, .reloginFailed:
                 if isGraduateMode {
+                    if casOnly {
+                        return appError.errorDescription
+                    }
                     errorMessage = nil
                     examsError = nil
                     gradesError = nil
@@ -1608,6 +1775,7 @@ final class AppState: ObservableObject {
                     }
                 }
             }
+            await refreshElectricityIfNeeded()
             await refreshCalendarIfNeeded()
             return
         }
@@ -1715,14 +1883,14 @@ final class AppState: ObservableObject {
     func scheduleBackgroundElectricityRefresh() {
         guard !isDemoMode else { return }
         backgroundElectricityScheduleError = BackgroundElectricityRefresh.schedule(
-            isLoggedIn: isCampusMode && !isGraduateMode && isLoggedIn, hasDorm: dorm != nil,
+            isLoggedIn: canUseCAS && isLoggedIn, hasDorm: dorm != nil,
             checkedAt: electricityCheckedAt, hasBalance: electricityBalance != nil
         )
     }
 
     /// SwiftUI 后台任务到期会取消当前 Task；尝试标记先落盘，避免中断后重复请求。
     func performBackgroundElectricityRefresh() async {
-        guard !isDemoMode, isCampusMode, !isGraduateMode else { return }
+        guard !isDemoMode, canUseCAS else { return }
         defer {
             CookieVault.pinAndSave()
             scheduleBackgroundElectricityRefresh()
@@ -1741,7 +1909,7 @@ final class AppState: ObservableObject {
 
     /// 前台补查允许重试后台失败；当天已有成功记录则直接使用缓存。
     func refreshElectricityIfNeeded() async {
-        guard !isDemoMode, isCampusMode, !isGraduateMode else { return }
+        guard !isDemoMode, canUseCAS else { return }
         guard isLoggedIn, dorm != nil, autoRefreshElectricity, !Task.isCancelled else { return }
         guard !ElectricityRefreshPolicy.hasRefreshedToday(
             checkedAt: electricityCheckedAt, hasBalance: electricityBalance != nil, now: Date()
@@ -1757,7 +1925,7 @@ final class AppState: ObservableObject {
     @discardableResult
     func refreshElectricity(source: ElectricityRefreshSource = .manual) async -> Bool {
         guard !isDemoMode else { return true }
-        guard isCampusMode, !isGraduateMode, let dorm, isLoggedIn, !electricityLoading, source.isAllowed, !Task.isCancelled else { return false }
+        guard canUseCAS, let dorm, isLoggedIn, !electricityLoading, source.isAllowed, !Task.isCancelled else { return false }
         if source != .manual && source != .shortcut, ElectricityRefreshPolicy.hasRefreshedToday(
             checkedAt: electricityCheckedAt, hasBalance: electricityBalance != nil, now: Date()
         ) {
@@ -1772,7 +1940,7 @@ final class AppState: ObservableObject {
             scheduleBackgroundElectricityRefresh()
         }
         do {
-            let balance = try await withReloginValue {
+            let balance = try await withCASReloginValue {
                 let project = try await self.resolveElectricProject(for: dorm)
                 try Task.checkCancellation()
                 return try await self.pay.balance(projectID: project.id, factoryCode: project.factoryCode, dorm: dorm)
@@ -1791,7 +1959,7 @@ final class AppState: ObservableObject {
             return true
         } catch {
             if !Task.isCancelled {
-                electricityError = contentErrorDescription(error)
+                electricityError = contentErrorDescription(error, casOnly: isGraduateMode)
             }
             return false
         }
@@ -1875,7 +2043,7 @@ final class AppState: ObservableObject {
                 )
             ]
         }
-        return try await withReloginValue {
+        return try await withCASReloginValue {
             let projects = try await self.electricProjectsOrLoad()
             var sections: [DormBuildingSection] = []
             var firstError: Error?
@@ -1909,7 +2077,7 @@ final class AppState: ObservableObject {
 
     func loadRooms(project: PayProject, areaID: String, buildID: String) async throws -> [DormOption] {
         if isDemoMode { return [DormOption(id: "demo-room", name: "320宿舍")] }
-        return try await withReloginValue {
+        return try await withCASReloginValue {
             try await self.pay.rooms(
                 projectID: project.id,
                 factoryCode: project.factoryCode,

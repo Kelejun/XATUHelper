@@ -46,6 +46,31 @@ enum Keychain {
         ]
         SecItemDelete(query as CFDictionary)
     }
+
+    static func casAccountKey(for account: String) -> String {
+        "cas:\(account)"
+    }
+
+    static func saveCASPassword(_ password: String, account: String) throws {
+        try savePassword(password, account: casAccountKey(for: account))
+    }
+
+    static func loadCASPassword(account: String) -> String? {
+        loadPassword(account: casAccountKey(for: account))
+    }
+
+    static func deleteCASPassword(account: String) {
+        deletePassword(account: casAccountKey(for: account))
+    }
+
+    static func effectiveCASPassword(account: String, identity: CampusIdentity = Preferences.campusIdentity) -> String? {
+        switch identity {
+        case .undergraduate:
+            return loadPassword(account: account)
+        case .graduate:
+            return loadCASPassword(account: account)
+        }
+    }
 }
 
 enum Preferences {
