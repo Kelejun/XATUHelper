@@ -124,7 +124,7 @@ struct CampusOverviewWidgetView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
 
-            Text("仅限西安工大，外校用户请使用「课程」小组件。")
+            Text("仅限西安工大，外校用户请使用课程、DDL 或考试小组件。")
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
                 .lineLimit(2)

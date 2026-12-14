@@ -1955,6 +1955,9 @@ final class AppState: ObservableObject {
         guard isLoggedIn else { return }
         await rescheduleNotifications()
         await syncCalendarIfNeeded()
+        if isChaoxingConnected {
+            Task { await self.syncChaoxing(force: false) }
+        }
         guard isCampusMode else { return }
 
         if isGraduateMode {

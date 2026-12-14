@@ -238,14 +238,12 @@ struct CourseActivitySettingsSection: View {
                 Toggle("课中", isOn: $during)
                 CourseActivityPreview(phase: .during)
             }
-            if !app.isStandaloneMode {
-                Section {
-                    Toggle("考前", isOn: $beforeExam)
-                    if beforeExam {
-                        LeadPicker(title: "提前", options: CourseActivityController.examLeadOptions, minutes: $examLead)
-                    }
-                    CourseActivityPreview(phase: .exam(examLead))
+            Section {
+                Toggle("考前", isOn: $beforeExam)
+                if beforeExam {
+                    LeadPicker(title: "提前", options: CourseActivityController.examLeadOptions, minutes: $examLead)
                 }
+                CourseActivityPreview(phase: .exam(examLead))
             }
         }
         .onAppear { activitiesEnabled = ActivityAuthorizationInfo().areActivitiesEnabled }

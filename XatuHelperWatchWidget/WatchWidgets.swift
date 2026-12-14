@@ -110,7 +110,7 @@ private struct WatchComplicationView: View {
                 } else {
                     Label("待同步", systemImage: icon).font(.caption2)
                 }
-            } else if entry.snapshot.isStandalone && kind != .course {
+            } else if entry.snapshot.isStandalone && kind != .course && kind != .exam {
                 standaloneUnsupportedView
             } else {
                 switch family {

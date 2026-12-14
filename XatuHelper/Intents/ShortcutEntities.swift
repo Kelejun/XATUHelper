@@ -490,10 +490,18 @@ struct ElectricityStatusQuery: EntityQuery {
 extension AppState {
     var shortcutScheduleInput: ShortcutScheduleInput? {
         guard isLoggedIn else { return nil }
+        let includeOnline = ScheduleDisplaySettings.includeOnlineExamInNextExam
+        let mergedExams = ScheduleAggregator.mergedExamItems(
+            officialExams: activeOfficialExams,
+            scheduleItems: scheduleItems
+        ).compactMap { item -> ExamRecord? in
+            guard includeOnline || !item.isOnline else { return nil }
+            return item.exam
+        }
         return ShortcutScheduleInput(
             occurrences: reminderOccurrences,
             weekOneMonday: reminderMonday,
-            exams: isStandaloneMode ? [] : currentExams
+            exams: mergedExams
         )
     }
 

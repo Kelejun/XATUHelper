@@ -16,7 +16,7 @@ struct SiriShortcutsSettingsView: View {
             on: target,
             in: input,
             at: now,
-            includeExams: app.isStandaloneMode ? false : includeExams,
+            includeExams: includeExams,
             includeRemote: includeRemote
         )
     }
@@ -55,6 +55,13 @@ struct SiriShortcutsSettingsView: View {
                     subtitle: "返回正在上或接下来的一节课，含时间、教室、教师与倒计时分钟数。",
                     phrase: "“用 XATune 查下一节课”"
                 )
+                shortcutRow(
+                    icon: "calendar.badge.clock",
+                    tint: CampusFeatureColors.exam,
+                    title: "获取下一场考试",
+                    subtitle: "返回最近一场未结束考试的时间、考场、座位号与倒计时天数。",
+                    phrase: "“用 XATune 查下一场考试”"
+                )
                 if !app.isStandaloneMode {
                     shortcutRow(
                         icon: "bolt.fill",
@@ -62,13 +69,6 @@ struct SiriShortcutsSettingsView: View {
                         title: "查询宿舍电费",
                         subtitle: "返回余额数值与单位，支持勾选「先联网刷新」在后台静默拉取最新电费。",
                         phrase: "“用 XATune 查宿舍电费”"
-                    )
-                    shortcutRow(
-                        icon: "calendar.badge.clock",
-                        tint: CampusFeatureColors.exam,
-                        title: "获取下一场考试",
-                        subtitle: "返回最近一场未结束考试的时间、考场、座位号与倒计时天数。",
-                        phrase: "“用 XATune 查下一场考试”"
                     )
                     shortcutRow(
                         icon: "building.columns",
@@ -171,16 +171,14 @@ struct SiriShortcutsSettingsView: View {
                     }
                     .pickerStyle(.segmented)
 
-                    if !app.isStandaloneMode {
-                        Toggle("计入当天考试", isOn: $includeExams)
-                    }
+                    Toggle("计入当天考试", isOn: $includeExams)
                     Toggle("计入线上课程", isOn: $includeRemote)
 
                     if let preview = previewSchedule {
                         LabeledContent("是否有课", value: preview.hasClass ? "是" : "否")
                         LabeledContent(
-                            app.isStandaloneMode ? "课程数" : "课程 / 考试数",
-                            value: app.isStandaloneMode ? "\(preview.courseCount) 节课" : "\(preview.courseCount) 节课 · \(preview.examCount) 场考"
+                            "课程 / 考试数",
+                            value: "\(preview.courseCount) 节课 · \(preview.examCount) 场考"
                         )
                         if let timeText = preview.firstStartText {
                             LabeledContent("最早开始时间", value: timeText)
@@ -247,7 +245,7 @@ struct SiriShortcutsSettingsView: View {
                 } else {
                     DisclosureGroup {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("在系统「设置 → 操作按钮」或控制中心绑定「获取当前或下一节课」，课间无需打开 App 即可弹窗查看教室与上课时间。")
+                            Text("在系统「设置 → 操作按钮」或控制中心绑定「获取当前或下一节课」或「获取下一场考试」，课间和考前无需打开 App 即可弹窗查看教室或考试安排。")
                         }
                         .font(.footnote)
                         .foregroundStyle(.secondary)

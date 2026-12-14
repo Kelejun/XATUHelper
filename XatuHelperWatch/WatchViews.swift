@@ -305,7 +305,7 @@ private struct WatchExamsView: View {
             VStack(alignment: .leading, spacing: 10) {
                 WatchPageHeading(title: "考试安排", tint: .purple)
                 if snapshot.upcomingExams(at: now).isEmpty {
-                    Text(snapshot.examsUpdatedAt == nil ? "考试尚未同步" : "暂无考试安排").font(.title3.bold()).padding(.vertical, 8)
+                    Text(snapshot.isStandalone ? "暂无考试安排" : (snapshot.examsUpdatedAt == nil ? "考试尚未同步" : "暂无考试安排")).font(.title3.bold()).padding(.vertical, 8)
                 }
                 ForEach(snapshot.upcomingExams(at: now)) { exam in
                     VStack(alignment: .leading, spacing: 7) {

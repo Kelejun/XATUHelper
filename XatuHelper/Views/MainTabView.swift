@@ -122,6 +122,7 @@ struct MainTabView: View {
     @State private var selection: Tab = .home
     @State private var timetableWeek: Int?
     @State private var showsSettings = false
+    @State private var standaloneExamRequest = false
     @State private var sidebarSelection: CampusPage? = .home
     @State private var preferredCompactColumn: NavigationSplitViewColumn = .detail
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
@@ -181,7 +182,7 @@ struct MainTabView: View {
             case .settings:
                 selection = app.isStandaloneMode ? .settings : .info
             default:
-                selection = .info
+                selection = app.isStandaloneMode ? .home : .info
             }
         }
         .onChange(of: selection) { _, tab in
@@ -258,10 +259,21 @@ struct MainTabView: View {
         }
         sidebarSelection = resolved
         switch resolved {
-        case .home: selection = .home
-        case .timetable, .schedule: selection = .timetable
-        case .settings: selection = app.isStandaloneMode ? .settings : .info
-        default: selection = .info
+        case .home:
+            selection = .home
+        case .timetable, .schedule:
+            selection = .timetable
+        case .exam:
+            if app.isStandaloneMode && !usesWorkspace {
+                selection = .home
+                standaloneExamRequest = true
+            } else {
+                selection = .info
+            }
+        case .settings:
+            selection = app.isStandaloneMode ? .settings : .info
+        default:
+            selection = app.isStandaloneMode ? .home : .info
         }
     }
 
@@ -292,6 +304,9 @@ struct MainTabView: View {
                     sidebarLink(.home)
                     sidebarLink(.schedule)
                     sidebarLink(.timetable)
+                    if app.isStandaloneMode {
+                        sidebarLink(.exam)
+                    }
                 }
                 if !app.isStandaloneMode {
                     if app.isGraduateMode {
@@ -459,7 +474,7 @@ struct MainTabView: View {
 
     private var tabs: some View {
         TabView(selection: $selection) {
-            HomeView()
+            HomeView(openExamRequest: $standaloneExamRequest)
                 .environment(\.campusNavigation, { sidebarSelection = $0 })
                 .tabItem { Label("首页", systemImage: "house") }
                 .tag(Tab.home)

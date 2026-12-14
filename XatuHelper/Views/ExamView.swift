@@ -15,6 +15,7 @@ struct ExamView: View {
     @State private var showNotificationSetup = false
     @State private var showsCompleted = false
     @State private var showsAddExam = false
+    @State private var showingChaoxingSync = false
     @State private var editingCustomExam: ScheduleItem?
 
     private var supportsOfficialExams: Bool {
@@ -48,12 +49,20 @@ struct ExamView: View {
         !supportsOfficialExams || app.currentSemesterID.isEmpty || effectiveSemesterID == app.currentSemesterID
     }
 
-    private var mergedItems: [ExamDisplayItem] {
+    private var allMergedItems: [ExamDisplayItem] {
         ScheduleAggregator.mergedExamItems(
             officialExams: supportsOfficialExams ? app.exams : [],
             scheduleItems: includesCustomExams ? app.scheduleItems : []
         )
-        .filter { includeOnlineExamInNextExam || !$0.isOnline }
+    }
+
+    private var mergedItems: [ExamDisplayItem] {
+        allMergedItems.filter { includeOnlineExamInNextExam || !$0.isOnline }
+    }
+
+    private var hiddenOnlineExamCount: Int {
+        guard !includeOnlineExamInNextExam else { return 0 }
+        return allMergedItems.filter(\.isOnline).count
     }
 
     /// 尚未结束、而且认得出日期的，按日期和开考时间排在前面
@@ -106,6 +115,26 @@ struct ExamView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
+            if !supportsOfficialExams, let bannerMessage = chaoxingBannerMessage {
+                Section {
+                    Button {
+                        showingChaoxingSync = true
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: app.chaoxingAuthExpired ? "exclamationmark.triangle.fill" : "info.circle.fill")
+                                .foregroundStyle(app.chaoxingAuthExpired ? .orange : .secondary)
+                            Text(bannerMessage)
+                                .font(.footnote)
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Text("查看")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tint)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
 
             if mergedItems.isEmpty {
                 if supportsOfficialExams && app.examsLoading {
@@ -115,21 +144,64 @@ struct ExamView: View {
                             Text("正在查考试安排…").foregroundStyle(.secondary)
                         }
                     }
+                } else if !supportsOfficialExams && app.chaoxingSyncing {
+                    Section {
+                        HStack {
+                            ProgressView()
+                            Text(app.chaoxingSyncProgress ?? "正在同步学习通…").foregroundStyle(.secondary)
+                        }
+                    }
                 } else if !supportsOfficialExams || app.examsError == nil {
                     Section {
-                        ContentUnavailableView {
-                            Label("还没有考试安排", systemImage: "calendar.badge.clock")
-                        } description: {
-                            Text(supportsOfficialExams
-                                 ? "学校排考后会出现在这里，也可点击右上角 + 添加四六级或线上考试"
-                                 : "点击右上角 + 添加自定义考试或线上考试")
-                        } actions: {
-                            Button {
-                                showsAddExam = true
-                            } label: {
-                                Label("添加考试", systemImage: "plus")
+                        if hiddenOnlineExamCount > 0 {
+                            ContentUnavailableView {
+                                Label("有 \(hiddenOnlineExamCount) 场线上考试未在此显示", systemImage: "laptopcomputer")
+                            } description: {
+                                Text("当前未开启「考试安排显示线上考试」，仅在日程与 DDL 中展示。")
+                            } actions: {
+                                Button {
+                                    includeOnlineExamInNextExam = true
+                                    app.publishWidgetSnapshot()
+                                    Task {
+                                        await app.rescheduleNotifications()
+                                        await app.syncCalendarIfNeeded()
+                                    }
+                                } label: {
+                                    Label("显示线上考试", systemImage: "eye")
+                                }
+                                .buttonStyle(.borderedProminent)
+
+                                Button {
+                                    showsAddExam = true
+                                } label: {
+                                    Label("添加考试", systemImage: "plus")
+                                }
+                                .buttonStyle(.bordered)
                             }
-                            .buttonStyle(.borderedProminent)
+                        } else {
+                            ContentUnavailableView {
+                                Label("还没有考试安排", systemImage: "calendar.badge.clock")
+                            } description: {
+                                Text(supportsOfficialExams
+                                     ? "学校排考后会出现在这里，也可点击右上角 + 添加四六级或线上考试"
+                                     : "可点击右上角 + 手动添加考试，或同步学习通自动获取线上考试")
+                            } actions: {
+                                Button {
+                                    showsAddExam = true
+                                } label: {
+                                    Label("添加考试", systemImage: "plus")
+                                }
+                                .buttonStyle(.borderedProminent)
+
+                                if !supportsOfficialExams && !app.isDemoMode && !app.isChaoxingConnected {
+                                    Button {
+                                        showingChaoxingSync = true
+                                    } label: {
+                                        Label("同步学习通线上考试", systemImage: "arrow.triangle.2.circlepath")
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                            }
                         }
                     }
                 }
@@ -197,6 +269,8 @@ struct ExamView: View {
         .refreshable {
             if supportsOfficialExams {
                 await app.refreshExams(semesterID: effectiveSemesterID)
+            } else if !app.isDemoMode && app.isChaoxingConnected {
+                await app.syncChaoxing(force: true)
             }
         }
         .toolbar {
@@ -206,6 +280,24 @@ struct ExamView: View {
                 }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
+                if !supportsOfficialExams && !app.isDemoMode {
+                    Button {
+                        showingChaoxingSync = true
+                    } label: {
+                        Group {
+                            if app.chaoxingSyncing {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else {
+                                Image(systemName: chaoxingToolbarIconName)
+                                    .foregroundStyle(chaoxingToolbarIconTint)
+                            }
+                        }
+                        .frame(width: 22, height: 22)
+                    }
+                    .accessibilityLabel("学习通同步")
+                }
+
                 Button {
                     showsAddExam = true
                 } label: {
@@ -226,9 +318,12 @@ struct ExamView: View {
             }
         }
         .task {
-            guard supportsOfficialExams else { return }
-            if !app.hasExamContext(effectiveSemesterID) || app.isStale(.exams) {
-                await app.refreshExams(semesterID: effectiveSemesterID)
+            if supportsOfficialExams {
+                if !app.hasExamContext(effectiveSemesterID) || app.isStale(.exams) {
+                    await app.refreshExams(semesterID: effectiveSemesterID)
+                }
+            } else if !app.isDemoMode && app.isChaoxingConnected {
+                await app.syncChaoxing(force: false)
             }
         }
         .task(id: reviewPending) {
@@ -245,6 +340,9 @@ struct ExamView: View {
         .sheet(isPresented: $showNotificationSetup) {
             ExamNotificationSetupSheet()
         }
+        .sheet(isPresented: $showingChaoxingSync) {
+            ChaoxingSyncSheet()
+        }
         .sheet(isPresented: $showsAddExam) {
             ScheduleItemEditorSheet(
                 initialKind: .customExam,
@@ -259,6 +357,28 @@ struct ExamView: View {
             )
             .presentationDetents([.large])
         }
+    }
+
+    private var chaoxingToolbarIconName: String {
+        if app.chaoxingAuthExpired { return "exclamationmark.icloud" }
+        if app.isChaoxingConnected { return "checkmark.icloud" }
+        return "arrow.triangle.2.circlepath.icloud"
+    }
+
+    private var chaoxingToolbarIconTint: Color {
+        if app.chaoxingAuthExpired { return .orange }
+        if app.isChaoxingConnected { return .teal }
+        return .primary
+    }
+
+    private var chaoxingBannerMessage: String? {
+        if app.chaoxingAuthExpired {
+            return "学习通登录态已失效，点击重新登录后继续同步线上考试与待办"
+        }
+        if let err = app.chaoxingError, !err.isEmpty {
+            return "学习通同步失败：\(err)"
+        }
+        return nil
     }
 
     private var semesterMenu: some View {

@@ -3,7 +3,12 @@ import UIKit
 
 struct HomeView: View {
 
+    @Binding var openExamRequest: Bool
     @EnvironmentObject var app: AppState
+
+    init(openExamRequest: Binding<Bool> = .constant(false)) {
+        _openExamRequest = openExamRequest
+    }
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.campusNavigation) private var navigate
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -422,6 +427,11 @@ struct HomeView: View {
         .onChange(of: currentSnapshotKey, initial: true) { _, nextKey in
             cachedSnapshot = computeSnapshot(for: nextKey, at: now)
         }
+        .onChange(of: openExamRequest, initial: true) { _, requested in
+            guard requested else { return }
+            openExamRequest = false
+            destination = .exam
+        }
         .sheet(isPresented: $showsAddCourse) {
             TimetableEditSheet(operation: .add, week: max(1, app.homeWeek))
         }
@@ -454,7 +464,8 @@ struct HomeView: View {
 
     private func homeOverview(width: CGFloat, height: CGFloat) -> some View {
         let snapshot = cachedSnapshot ?? computeSnapshot(for: currentSnapshotKey, at: now)
-        let hasSupporting = !app.isStandaloneMode || !snapshot.upcomingDeadlines.isEmpty || snapshot.nextExamItem != nil
+        let isStandaloneEmpty = app.isStandaloneMode && app.reminderOccurrences.isEmpty && app.scheduleItems.isEmpty
+        let hasSupporting = !isStandaloneEmpty
         let wide = hasSupporting && width >= 740 && !dynamicTypeSize.isAccessibilitySize
 
         return ScrollView {
@@ -474,22 +485,10 @@ struct HomeView: View {
                 }
 
                 if showsContent {
-                    if app.isStandaloneMode && app.reminderOccurrences.isEmpty && app.scheduleItems.isEmpty {
-                        standaloneOverviewCard
-                            .transition(.offset(y: 40).combined(with: .opacity))
-                    } else if app.isStandaloneMode {
+                    if isStandaloneEmpty {
                         VStack(alignment: .leading, spacing: 20) {
-                            overviewButton(.schedule, fillHeight: false) {
-                                scheduleOverview(snapshot)
-                            }
-                            if !snapshot.upcomingDeadlines.isEmpty {
-                                upcomingDDLCard(snapshot)
-                            }
-                            if let exam = snapshot.nextExamItem {
-                                overviewButton(.exam, fillHeight: false) {
-                                    examCard(exam, referenceNow: snapshot.referenceNow)
-                                }
-                            }
+                            standaloneOverviewCard
+                            examOverview(snapshot, fillHeight: false)
                         }
                         .transition(.offset(y: 40).combined(with: .opacity))
                     } else if wide {
@@ -503,7 +502,11 @@ struct HomeView: View {
                                 }
                             }
 
-                            supportingCards(snapshot, fillHeight: true)
+                            if app.isStandaloneMode {
+                                examOverview(snapshot, fillHeight: true)
+                            } else {
+                                supportingCards(snapshot, fillHeight: true)
+                            }
                         }
                         .transition(.offset(y: 40).combined(with: .opacity))
                     } else {
@@ -517,7 +520,11 @@ struct HomeView: View {
                                 }
                             }
 
-                            supportingCards(snapshot, fillHeight: false)
+                            if app.isStandaloneMode {
+                                examOverview(snapshot, fillHeight: false)
+                            } else {
+                                supportingCards(snapshot, fillHeight: false)
+                            }
                         }
                         .transition(.offset(y: 40).combined(with: .opacity))
                     }
@@ -543,7 +550,7 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("还没有课程")
                     .font(.title3.weight(.semibold))
-                Text("可以从学校教务系统导入课表，或手动添加课程、日程与作息。")
+                Text("可以从学校教务系统导入课表，或手动添加课程、日程、DDL 与考试。")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
