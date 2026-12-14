@@ -140,7 +140,6 @@ struct ScheduleView: View {
                         .padding(.top, 12)
                 }
                 dayStreamContent
-                    .clipped()
             } else {
                 deadlineContent
             }
