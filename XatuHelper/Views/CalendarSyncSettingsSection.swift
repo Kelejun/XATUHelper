@@ -153,7 +153,7 @@ struct CalendarSyncSettingsSection: View {
             Button("前往设置") { openSystemSettings() }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("请在系统设置中允许 XATune 完全访问日历，以便写入和自动更新课程与考试日程。")
+            Text("请在系统设置中允许 XATune 完全访问日历，以便写入和自动更新课程、考试与日程安排。")
         }
         .alert("关闭写入日历日程", isPresented: $showsDisableConfirm) {
             Button("移除日历并关闭", role: .destructive) {

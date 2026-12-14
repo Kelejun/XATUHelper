@@ -17,6 +17,7 @@ private struct PreviewInputs: Equatable {
     let monday: Date
     let courses: [CourseOccurrence]
     let exams: [ExamRecord]
+    let scheduleItems: [ScheduleItem]
 }
 
 private struct ReminderPreviewProvider: ViewModifier {
@@ -28,12 +29,46 @@ private struct ReminderPreviewProvider: ViewModifier {
         let hasLocalExamList = app.isDemoMode || app.hasExamContext(app.currentSemesterID)
         let exams = app.currentExams.isEmpty && hasLocalExamList ? app.exams : app.currentExams
         let inputs = PreviewInputs(account: app.studentID, loggedIn: app.isLoggedIn, monday: app.reminderMonday,
-                                   courses: app.reminderOccurrences, exams: exams)
+                                   courses: app.reminderOccurrences, exams: exams, scheduleItems: app.scheduleItems)
         content
             .environment(\.reminderPreview, data)
             .onChange(of: inputs, initial: true) { _, inputs in
-                data = inputs.loggedIn ? ReminderPreviewData(snapshot: app.makeWatchSnapshot(), exams: inputs.exams,
-                                                             fallbackCourses: inputs.courses, sampleIndex: sampleIndex) : nil
+                guard inputs.loggedIn else {
+                    data = nil
+                    return
+                }
+                let customExams = inputs.scheduleItems.compactMap { item -> ExamRecord? in
+                    guard item.kind == .customExam else { return nil }
+                    return item.toExamRecord()
+                }
+                let deadlines = inputs.scheduleItems.compactMap { item -> ReminderPreviewData.DeadlineInput? in
+                    guard item.kind.isDeadlineBased, !item.isCompleted, let ddl = item.resolvedDeadline else { return nil }
+                    return ReminderPreviewData.DeadlineInput(
+                        title: item.title,
+                        kindLabel: item.kind.shortLabel,
+                        courseName: item.courseName,
+                        deadline: ddl,
+                        location: item.location,
+                        remainingTaskLabel: item.remainingTaskLabel
+                    )
+                }
+                let events = inputs.scheduleItems.compactMap { item -> ReminderPreviewData.EventInput? in
+                    guard item.kind == .event, let start = item.startDate else { return nil }
+                    return ReminderPreviewData.EventInput(
+                        title: item.title,
+                        startDate: start,
+                        isAllDay: item.isAllDay,
+                        location: item.location
+                    )
+                }
+                data = ReminderPreviewData(
+                    snapshot: app.makeWatchSnapshot(),
+                    exams: inputs.exams + customExams,
+                    fallbackCourses: inputs.courses,
+                    scheduleDeadlines: deadlines,
+                    scheduleEvents: events,
+                    sampleIndex: sampleIndex
+                )
             }
     }
 }
@@ -66,7 +101,7 @@ private struct NotificationAppIcon: View {
 }
 
 struct NotificationSample: View {
-    enum Trigger { case course(Int), eve(Int), morning(Int), examLead(Int) }
+    enum Trigger { case course(Int), eve(Int), morning(Int), examLead(Int), ddlLead(Int), ddlMorning(Int), scheduleEvent(Int) }
     let trigger: Trigger
     @Environment(\.reminderPreview) private var data
     @Environment(\.colorScheme) private var scheme
@@ -77,29 +112,93 @@ struct NotificationSample: View {
         let title: String
         let detail: String
         var simulated = false
+        var simulatedLabel: String? = nil
+    }
+
+    private static func leadDurationText(_ minutes: Int) -> String {
+        if minutes == 0 { return "准时" }
+        if minutes >= 60 && minutes % 60 == 0 {
+            return "\(minutes / 60) 小时"
+        }
+        return "\(minutes) 分钟"
     }
 
     private var sample: Sample? {
-        if case .course(let lead) = trigger {
+        switch trigger {
+        case .course(let lead):
             guard let lesson = data?.before else { return nil }
             let room = lesson.fullRoom.isEmpty ? lesson.room : lesson.fullRoom
             return Sample(time: clockText(ReminderPreviewData.minutes(of: lesson.start) - lead),
                           timing: "课前 \(lead) 分钟", title: "下一节课：\(lesson.name)",
                           detail: room.isEmpty ? "教室待定" : "教室 \(room)")
-        }
-        guard let exam = data?.exam else { return nil }
-        switch trigger {
+
         case .eve(let minutes):
+            guard let exam = data?.exam else { return nil }
             return Sample(time: clockText(minutes), timing: "考试前一天", title: "明天考试：\(exam.name)",
                           detail: exam.detail, simulated: exam.simulated)
+
         case .morning(let minutes):
+            guard let exam = data?.exam else { return nil }
             return Sample(time: clockText(minutes), timing: "当天早间", title: "今天考试：\(exam.name)",
                           detail: exam.detail, simulated: exam.simulated)
+
         case .examLead(let lead):
+            guard let exam = data?.exam else { return nil }
             return Sample(time: exam.startMinutes.map { clockText($0 - lead) } ?? "待定",
                           timing: "开考前 \(lead) 分钟", title: "快考试了：\(exam.name)",
                           detail: exam.leadDetail ?? exam.detail, simulated: exam.simulated)
-        case .course: return nil
+
+        case .ddlLead(let lead):
+            guard let ddl = data?.deadline else { return nil }
+            let leadText = lead > 0 ? "\(Self.leadDurationText(lead))后截止" : "已到截止时间"
+            let detail = [
+                ddl.courseName.isEmpty ? nil : ddl.courseName,
+                leadText,
+                ddl.remainingTaskLabel,
+                ddl.location.isEmpty ? nil : ddl.location
+            ].compactMap { $0 }.joined(separator: " · ")
+            return Sample(time: clockText(ddl.deadlineMinutes - lead),
+                          timing: "截止前 \(Self.leadDurationText(lead))",
+                          title: "\(ddl.kindLabel)即将截止：\(ddl.title)",
+                          detail: detail,
+                          simulated: ddl.simulated,
+                          simulatedLabel: ddl.simulated ? "示例预览" : nil)
+
+        case .ddlMorning(let minutes):
+            guard let ddl = data?.deadline else { return nil }
+            let detail = [
+                ddl.courseName.isEmpty ? nil : ddl.courseName,
+                "\(clockText(ddl.deadlineMinutes)) 截止",
+                ddl.remainingTaskLabel
+            ].compactMap { $0 }.joined(separator: " · ")
+            return Sample(time: clockText(minutes),
+                          timing: "当天早间",
+                          title: "今日截止：\(ddl.title)",
+                          detail: detail,
+                          simulated: ddl.simulated,
+                          simulatedLabel: ddl.simulated ? "示例预览" : nil)
+
+        case .scheduleEvent(let lead):
+            guard let event = data?.scheduleEvent else { return nil }
+            if event.isAllDay {
+                let detail = event.location.isEmpty ? "全天日程" : event.location
+                return Sample(time: "08:30",
+                              timing: "全天日程当天",
+                              title: "今日日程：\(event.title)",
+                              detail: detail,
+                              simulated: event.simulated,
+                              simulatedLabel: event.simulated ? "示例预览" : nil)
+            }
+            let detail = [
+                "\(clockText(event.startMinutes)) 开始",
+                event.location.isEmpty ? nil : event.location
+            ].compactMap { $0 }.joined(separator: " · ")
+            return Sample(time: clockText(event.startMinutes - lead),
+                          timing: lead == 0 ? "准时开始" : "开始前 \(Self.leadDurationText(lead))",
+                          title: lead == 0 ? "日程开始：\(event.title)" : "即将开始：\(event.title)",
+                          detail: detail,
+                          simulated: event.simulated,
+                          simulatedLabel: event.simulated ? "示例预览" : nil)
         }
     }
 
@@ -110,7 +209,7 @@ struct NotificationSample: View {
                     Text(sample.time).font(.system(.title, design: .rounded, weight: .semibold)).monospacedDigit()
                     Text(sample.timing).font(.caption.weight(.medium))
                     Spacer(minLength: 3)
-                    Text(sample.simulated ? "课程模拟" : "通知示例").font(.caption.weight(.medium))
+                    Text(sample.simulated ? (sample.simulatedLabel ?? "课程模拟") : "通知示例").font(.caption.weight(.medium))
                 }
                 .foregroundStyle(scheme == .dark ? Color(red: 0.69, green: 0.82, blue: 1) : Color(red: 0.16, green: 0.33, blue: 0.55))
                 HStack(spacing: 11) {

@@ -8,12 +8,44 @@ struct ReminderPreviewData {
         let simulated: Bool
         var leadDetail: String? = nil
     }
+    struct DeadlineInput: Equatable {
+        let title: String
+        let kindLabel: String
+        let courseName: String
+        let deadline: Date
+        let location: String
+        let remainingTaskLabel: String?
+    }
+    struct EventInput: Equatable {
+        let title: String
+        let startDate: Date
+        let isAllDay: Bool
+        let location: String
+    }
+    struct Deadline {
+        let title: String
+        let kindLabel: String
+        let courseName: String
+        let deadlineMinutes: Int
+        let location: String
+        let remainingTaskLabel: String?
+        let simulated: Bool
+    }
+    struct ScheduleEvent {
+        let title: String
+        let startMinutes: Int
+        let isAllDay: Bool
+        let location: String
+        let simulated: Bool
+    }
     let before: WatchSnapshot.Lesson?
     let preparation: CourseActivitySlot?
     let between: CourseActivitySlot?
     let during: CourseActivitySlot?
     let exam: Exam?
     let examActivity: WatchSnapshot.Exam?
+    let deadline: Deadline?
+    let scheduleEvent: ScheduleEvent?
 
     func preparationSlot(leadMinutes: Int = CourseActivitySlot.defaultBeforeLeadMinutes) -> CourseActivitySlot? {
         guard let lesson = preparation?.lesson else { return nil }
@@ -29,6 +61,7 @@ struct ReminderPreviewData {
     }
 
     init(snapshot: WatchSnapshot, exams: [ExamRecord], fallbackCourses: [CourseOccurrence],
+         scheduleDeadlines: [DeadlineInput] = [], scheduleEvents: [EventInput] = [],
          sampleIndex: UInt64, now: Date = Date()) {
         let lessons = snapshot.lessons
         before = snapshot.nextLesson(at: now) ?? snapshot.currentLesson(at: now) ?? lessons.last
@@ -94,6 +127,49 @@ struct ReminderPreviewData {
                                                   start: start, end: start.addingTimeInterval(7200),
                                                   time: "", room: "", seat: "", note: "", hasStartTime: true)
             }
+        }
+
+        if let pickedDDL = scheduleDeadlines.filter({ $0.deadline > now }).min(by: { $0.deadline < $1.deadline }) ?? scheduleDeadlines.first {
+            deadline = Deadline(
+                title: pickedDDL.title,
+                kindLabel: pickedDDL.kindLabel,
+                courseName: pickedDDL.courseName,
+                deadlineMinutes: Self.minutes(of: pickedDDL.deadline),
+                location: pickedDDL.location,
+                remainingTaskLabel: pickedDDL.remainingTaskLabel,
+                simulated: false
+            )
+        } else {
+            let sampleCourse = lessons.first?.name
+                ?? fallbackCourses.first(where: { !$0.isPlaceholder && !$0.isRemote && !$0.name.isEmpty })?.name
+                ?? ""
+            deadline = Deadline(
+                title: sampleCourse.isEmpty ? "第四章作业" : "课程作业",
+                kindLabel: "作业",
+                courseName: sampleCourse,
+                deadlineMinutes: 23 * 60 + 59,
+                location: "学习通",
+                remainingTaskLabel: nil,
+                simulated: true
+            )
+        }
+
+        if let pickedEvent = scheduleEvents.filter({ $0.startDate > now }).min(by: { $0.startDate < $1.startDate }) ?? scheduleEvents.first {
+            scheduleEvent = ScheduleEvent(
+                title: pickedEvent.title,
+                startMinutes: pickedEvent.isAllDay ? (8 * 60 + 30) : Self.minutes(of: pickedEvent.startDate),
+                isAllDay: pickedEvent.isAllDay,
+                location: pickedEvent.location,
+                simulated: false
+            )
+        } else {
+            scheduleEvent = ScheduleEvent(
+                title: "项目例会",
+                startMinutes: 14 * 60,
+                isAllDay: false,
+                location: "教2-102",
+                simulated: true
+            )
         }
     }
 

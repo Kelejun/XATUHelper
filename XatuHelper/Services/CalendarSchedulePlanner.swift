@@ -8,7 +8,7 @@ enum CalendarSyncLayout: String, CaseIterable, Codable, Hashable {
     var label: String {
         switch self {
         case .combined: return "合并为一个日历"
-        case .separate: return "课程与考试分开"
+        case .separate: return "课程、考试与日程分开"
         }
     }
 }

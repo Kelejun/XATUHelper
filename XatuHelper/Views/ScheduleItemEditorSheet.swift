@@ -286,8 +286,12 @@ struct ScheduleItemEditorSheet: View {
 
                 if editingItem != nil {
                     Section {
-                        Button("删除\(kind.shortLabel)", role: .destructive) {
+                        Button(role: .destructive) {
                             showsDeleteConfirm = true
+                        } label: {
+                            Text("删除\(kind.shortLabel)")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
                         }
                         .confirmationDialog("确定删除这条\(kind.label)吗？", isPresented: $showsDeleteConfirm, titleVisibility: .visible) {
                             Button("删除", role: .destructive) {

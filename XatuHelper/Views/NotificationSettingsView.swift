@@ -159,9 +159,11 @@ struct DDLNotificationSection: View {
             Toggle("DDL 截止提醒", isOn: $enabled)
             if enabled {
                 LeadPicker(title: "截止前提前", options: NotificationSettings.ddlLeadOptions, minutes: $lead)
+                NotificationSample(trigger: .ddlLead(lead))
                 Toggle("当天早间提醒", isOn: $morningOn)
                 if morningOn {
                     ClockPicker(minutes: $morningMinutes)
+                    NotificationSample(trigger: .ddlMorning(morningMinutes))
                 }
             }
         } header: {
@@ -191,6 +193,7 @@ struct ScheduleEventNotificationSection: View {
             Toggle("日程提醒", isOn: $enabled)
             if enabled {
                 LeadPicker(title: "开始前提前", options: NotificationSettings.eventLeadOptions, minutes: $lead)
+                NotificationSample(trigger: .scheduleEvent(lead))
             }
         } header: {
             Text("日程提醒")

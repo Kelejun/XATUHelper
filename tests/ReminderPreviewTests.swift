@@ -39,6 +39,25 @@ struct ReminderPreviewTests {
         precondition(preview().between == nil)
         snapshot.lessons = []
         precondition(preview().before == nil && preview().exam == nil && preview().examActivitySlot() == nil)
+
+        // DDL & 日程预览（支持真实数据和兜底模拟）
+        let fallbackPreview = ReminderPreviewData(snapshot: snapshot, exams: [], fallbackCourses: [], sampleIndex: 0, now: at(500))
+        precondition(fallbackPreview.deadline?.simulated == true && fallbackPreview.deadline?.deadlineMinutes == 23 * 60 + 59)
+        precondition(fallbackPreview.scheduleEvent?.simulated == true && fallbackPreview.scheduleEvent?.startMinutes == 14 * 60)
+
+        let realPreview = ReminderPreviewData(
+            snapshot: snapshot,
+            exams: [],
+            fallbackCourses: [],
+            scheduleDeadlines: [.init(title: "实验报告", kindLabel: "作业", courseName: "操作系统",
+                                      deadline: at(22 * 60), location: "学习通", remainingTaskLabel: nil)],
+            scheduleEvents: [.init(title: "班会", startDate: at(19 * 60), isAllDay: false, location: "教1-201")],
+            sampleIndex: 0,
+            now: at(500)
+        )
+        precondition(realPreview.deadline?.simulated == false && realPreview.deadline?.title == "实验报告" && realPreview.deadline?.deadlineMinutes == 22 * 60)
+        precondition(realPreview.scheduleEvent?.simulated == false && realPreview.scheduleEvent?.title == "班会" && realPreview.scheduleEvent?.startMinutes == 19 * 60)
+
         print("Passed reminder preview checks")
     }
 }
