@@ -113,4 +113,13 @@ swiftc -module-cache-path "$build_dir/modules" \
   tests/ScheduleTests.swift \
   -o "$build_dir/schedule"
 "$build_dir/schedule"
+swiftc -module-cache-path "$build_dir/modules" \
+  XatuHelper/Models/Course.swift XatuHelper/Models/Exam.swift \
+  XatuHelper/Models/TimetableEdit.swift XatuHelper/Models/PeriodSchedule.swift \
+  XatuHelper/Models/ChaoxingModels.swift XatuHelper/Models/ScheduleItem.swift \
+  XatuHelper/Services/ScheduleStore.swift XatuHelper/Services/ChaoxingService.swift \
+  XatuHelper/Services/ChaoxingSyncEngine.swift \
+  tests/ChaoxingTests.swift \
+  -o "$build_dir/chaoxing"
+"$build_dir/chaoxing"
 node tests/universal-engines.test.mjs

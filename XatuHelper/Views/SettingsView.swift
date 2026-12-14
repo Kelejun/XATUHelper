@@ -147,6 +147,16 @@ struct SettingsContent: View {
                 } label: {
                     Text("课程表")
                 }
+                if !app.isDemoMode {
+                    NavigationLink {
+                        ChaoxingSyncView()
+                    } label: {
+                        LabeledContent("学习通同步") {
+                            Text(chaoxingStatusSummary)
+                                .foregroundStyle(app.chaoxingAuthExpired ? .orange : (app.isChaoxingConnected ? .teal : .secondary))
+                        }
+                    }
+                }
             }
 
             Section {
@@ -232,6 +242,12 @@ struct SettingsContent: View {
         }
         let name = app.plan.studentName.trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty ? "未获取姓名" : name
+    }
+
+    private var chaoxingStatusSummary: String {
+        if app.chaoxingAuthExpired { return "已失效" }
+        if app.isChaoxingConnected { return "已连接" }
+        return "未连接"
     }
 }
 

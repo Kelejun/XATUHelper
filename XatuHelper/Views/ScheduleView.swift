@@ -15,6 +15,7 @@ struct ScheduleView: View {
     @State private var deadlineFilter: ScheduleItemKind? = nil
     @State private var showsCompletedDeadlines = false
     @State private var showingEditor = false
+    @State private var showingChaoxingSync = false
     @State private var editingItem: ScheduleItem?
     @State private var selectedCourseBlock: (week: Int, block: CourseBlock)?
     @State private var dragOffsetX: CGFloat = 0
@@ -105,6 +106,19 @@ struct ScheduleView: View {
                     }
                     .font(.subheadline.weight(.medium))
                 }
+                if !app.isDemoMode {
+                    Button {
+                        showingChaoxingSync = true
+                    } label: {
+                        if app.chaoxingSyncing {
+                            ProgressView()
+                        } else {
+                            Image(systemName: chaoxingToolbarIconName)
+                                .foregroundStyle(chaoxingToolbarIconTint)
+                        }
+                    }
+                    .accessibilityLabel("学习通同步")
+                }
                 Button {
                     editingItem = nil
                     showingEditor = true
@@ -115,9 +129,17 @@ struct ScheduleView: View {
             }
         }
         .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { now = $0 }
-        .onAppear { now = Date() }
+        .onAppear {
+            now = Date()
+            if app.isChaoxingConnected {
+                Task { await app.syncChaoxing(force: false) }
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { now = Date() }
+        }
+        .sheet(isPresented: $showingChaoxingSync) {
+            ChaoxingSyncSheet()
         }
         .sheet(isPresented: $showingEditor) {
             ScheduleItemEditorSheet(
@@ -333,6 +355,11 @@ struct ScheduleView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .refreshable {
+                if app.isChaoxingConnected {
+                    await app.syncChaoxing(force: true)
+                }
+            }
         }
     }
 
@@ -382,7 +409,7 @@ struct ScheduleView: View {
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
                             .background(Color.teal.opacity(0.12), in: Capsule())
-                    } else if let deadline = item.deadline {
+                    } else if let deadline = item.resolvedDeadline {
                         Text(hmText(deadline))
                             .font(.caption.weight(.medium))
                             .monospacedDigit()
@@ -466,8 +493,8 @@ struct ScheduleView: View {
             }
 
         case .item(let item):
-            let start = item.startDate ?? item.deadline ?? selectedDate
-            let end = item.endDate ?? item.deadline
+            let start = item.startDate ?? item.resolvedDeadline ?? selectedDate
+            let end = item.endDate ?? item.resolvedDeadline
             let active = !item.isCompleted && (end.map { start <= now && now < $0 } ?? false)
             let accent = color(for: item.kind)
             timelineCard(
@@ -577,6 +604,11 @@ struct ScheduleView: View {
 
             if deadlineBuckets.isEmpty && completedDeadlines.isEmpty {
                 ScrollView {
+                    if let bannerMessage = chaoxingBannerMessage {
+                        chaoxingStatusBanner(bannerMessage)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 8)
+                    }
                     ContentUnavailableView {
                         Label("暂无待办 DDL", systemImage: "checkmark.seal")
                     } description: {
@@ -589,11 +621,25 @@ struct ScheduleView: View {
                             Label("添加 DDL", systemImage: "plus")
                         }
                         .buttonStyle(.borderedProminent)
+
+                        if !app.isDemoMode && !app.isChaoxingConnected {
+                            Button {
+                                showingChaoxingSync = true
+                            } label: {
+                                Label("连接学习通同步", systemImage: "arrow.triangle.2.circlepath")
+                            }
+                            .buttonStyle(.bordered)
+                        }
                     }
                     .padding(.top, 56)
                 }
             } else {
                 List {
+                    if let bannerMessage = chaoxingBannerMessage {
+                        Section {
+                            chaoxingStatusBannerRow(bannerMessage)
+                        }
+                    }
                     ForEach(deadlineBuckets, id: \.urgency.id) { bucket in
                         Section {
                             ForEach(bucket.items) { item in
@@ -630,6 +676,11 @@ struct ScheduleView: View {
                     }
                 }
                 .listStyle(.insetGrouped)
+                .refreshable {
+                    if app.isChaoxingConnected {
+                        await app.syncChaoxing(force: true)
+                    }
+                }
             }
         }
     }
@@ -677,6 +728,9 @@ struct ScheduleView: View {
                             .strikethrough(item.isCompleted)
                             .foregroundStyle(item.isCompleted ? .secondary : .primary)
                         kindBadge(item.kind)
+                        if item.source == .chaoxing {
+                            pill(item.remoteStatusText == "待批阅" ? "待批阅" : "学习通", tint: .indigo)
+                        }
                     }
 
                     HStack(spacing: 8) {
@@ -695,7 +749,7 @@ struct ScheduleView: View {
                         }
                     }
 
-                    if let deadline = item.deadline {
+                    if let deadline = item.resolvedDeadline {
                         HStack(spacing: 8) {
                             Text(dateTimeText(deadline))
                                 .font(.caption)
@@ -706,6 +760,10 @@ struct ScheduleView: View {
                                 countdownBadge(for: deadline)
                             }
                         }
+                    } else {
+                        Text("未设截止时间")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -791,11 +849,64 @@ struct ScheduleView: View {
         if !item.location.isEmpty { parts.append(item.location) }
         if item.kind == .customExam && !item.seat.isEmpty { parts.append("座位 \(item.seat)") }
         if let mins = item.durationMinutes, mins > 0 { parts.append("限时 \(mins) 分钟") }
-        if item.kind == .onlineExam, let deadline = item.deadline, item.startDate != nil {
+        if item.kind == .onlineExam, let deadline = item.resolvedDeadline, item.startDate != nil {
             parts.append("\(hmText(deadline)) 截止")
         }
         if !item.note.isEmpty { parts.append(item.note) }
         return parts.joined(separator: " · ")
+    }
+
+    private var chaoxingToolbarIconName: String {
+        if app.chaoxingAuthExpired { return "exclamationmark.icloud" }
+        if app.isChaoxingConnected { return "arrow.triangle.2.circlepath.icloud" }
+        return "icloud.and.arrow.down"
+    }
+
+    private var chaoxingToolbarIconTint: Color {
+        if app.chaoxingAuthExpired { return .orange }
+        if app.isChaoxingConnected { return .accentColor }
+        return .primary
+    }
+
+    private var chaoxingBannerMessage: String? {
+        if app.chaoxingAuthExpired {
+            return "学习通登录态已失效，点击重新登录"
+        }
+        if let err = app.chaoxingError, !err.isEmpty {
+            return "学习通同步提示：\(err)"
+        }
+        return nil
+    }
+
+    private func chaoxingStatusBanner(_ message: String) -> some View {
+        Button {
+            showingChaoxingSync = true
+        } label: {
+            chaoxingStatusBannerRow(message)
+                .padding(12)
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func chaoxingStatusBannerRow(_ message: String) -> some View {
+        Button {
+            showingChaoxingSync = true
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: app.chaoxingAuthExpired ? "exclamationmark.triangle.fill" : "info.circle.fill")
+                    .foregroundStyle(app.chaoxingAuthExpired ? .orange : .secondary)
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .buttonStyle(.plain)
     }
 
     private func hmText(_ date: Date) -> String {

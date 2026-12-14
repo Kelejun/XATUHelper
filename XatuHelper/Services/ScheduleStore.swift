@@ -100,6 +100,20 @@ struct ScheduleStore {
         return sorted
     }
 
+    @discardableResult
+    func replaceItems(_ items: [ScheduleItem], account: String) -> [ScheduleItem] {
+        guard !account.isEmpty else { return [] }
+        var accounts = loadAll()
+        let sorted = Self.sorted(items)
+        if sorted.isEmpty {
+            accounts.removeValue(forKey: account)
+        } else {
+            accounts[account] = sorted
+        }
+        saveAll(accounts)
+        return sorted
+    }
+
     static func sorted(_ items: [ScheduleItem]) -> [ScheduleItem] {
         items.sorted { lhs, rhs in
             let lTime = lhs.effectiveDeadline ?? lhs.createdAt

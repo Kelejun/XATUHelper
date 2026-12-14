@@ -151,6 +151,17 @@ final class AppState: ObservableObject {
     private let scheduleStore = ScheduleStore()
     @Published var scheduleItems: [ScheduleItem] = []
 
+    private let chaoxingStore = ChaoxingStore()
+    @Published var isChaoxingConnected = false
+    @Published var chaoxingAccountHint: String? = nil
+    @Published var chaoxingCourses: [ChaoxingCourseProgress] = []
+    @Published var chaoxingSyncedAt: Date? = nil
+    @Published var chaoxingSyncing = false
+    @Published var chaoxingSyncProgress: String? = nil
+    @Published var chaoxingError: String? = nil
+    @Published var chaoxingWarnings: [String] = []
+    @Published var chaoxingAuthExpired = false
+
     func hasExamContext(_ semester: String) -> Bool { examContext == semester }
     func hasGradeContext(_ semester: String) -> Bool {
         gradeContext == (gradeScope == .all ? "all" : semester)
@@ -521,6 +532,7 @@ final class AppState: ObservableObject {
         peerTimetables = []
         selectedParticipantIDs = [TimetableMemberID.selfID]
         scheduleItems = []
+        clearInMemoryChaoxingState()
         semesters = []
         selectedSemesterID = ""
         currentSemesterID = ""
@@ -1239,6 +1251,7 @@ final class AppState: ObservableObject {
         peerTimetables = []
         selectedParticipantIDs = [TimetableMemberID.selfID]
         scheduleItems = []
+        clearInMemoryChaoxingState()
         occurrences = []
         studentID = ""
         semesters = []
@@ -2648,12 +2661,15 @@ final class AppState: ObservableObject {
 
     var suggestedCourseNames: [String] {
         let source = reminderOccurrences.isEmpty ? occurrences : reminderOccurrences
-        let names = Set(
+        var names = Set(
             source
                 .filter { !$0.isPlaceholder }
                 .map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !$0.isEmpty }
         )
+        for course in chaoxingCourses where !course.courseName.isEmpty {
+            names.insert(course.courseName)
+        }
         return names.sorted()
     }
 
@@ -2662,9 +2678,11 @@ final class AppState: ObservableObject {
         let account = scheduleAccountKey
         guard !account.isEmpty else {
             scheduleItems = []
+            clearInMemoryChaoxingState()
             return
         }
         scheduleItems = scheduleStore.items(account: account)
+        reloadChaoxingState()
     }
 
     func upsertScheduleItem(_ item: ScheduleItem) {
@@ -2710,6 +2728,147 @@ final class AppState: ObservableObject {
         let account = scheduleAccountKey
         guard !account.isEmpty else { return }
         scheduleItems = scheduleStore.toggleCompleted(id: id, account: account, at: now)
+    }
+
+    // MARK: - 学习通（超星）同步
+
+    func clearInMemoryChaoxingState() {
+        isChaoxingConnected = false
+        chaoxingAccountHint = nil
+        chaoxingCourses = []
+        chaoxingSyncedAt = nil
+        chaoxingSyncing = false
+        chaoxingSyncProgress = nil
+        chaoxingError = nil
+        chaoxingWarnings = []
+        chaoxingAuthExpired = false
+    }
+
+    func reloadChaoxingState() {
+        guard !isDemoMode else { return }
+        let account = scheduleAccountKey
+        guard !account.isEmpty else {
+            clearInMemoryChaoxingState()
+            return
+        }
+        let cookie = Keychain.loadChaoxingCookie(account: account)
+        let snapshot = chaoxingStore.snapshot(account: account)
+        isChaoxingConnected = !(cookie ?? "").isEmpty
+        chaoxingAccountHint = snapshot.accountHint
+        chaoxingCourses = snapshot.courses
+        chaoxingSyncedAt = snapshot.syncedAt
+        chaoxingWarnings = snapshot.warnings
+        chaoxingError = nil
+        chaoxingAuthExpired = false
+    }
+
+    func chaoxingCookieHeaderForWebView() -> String? {
+        guard !isDemoMode else { return nil }
+        let account = scheduleAccountKey
+        guard !account.isEmpty else { return nil }
+        return Keychain.loadChaoxingCookie(account: account)
+    }
+
+    func completeChaoxingLogin(cookieHeader: String, uidHint: String?) async {
+        guard !isDemoMode else { return }
+        let account = scheduleAccountKey
+        guard !account.isEmpty else { return }
+        do {
+            try Keychain.saveChaoxingCookie(cookieHeader, account: account)
+        } catch {
+            chaoxingError = "保存学习通登录凭证失败：\(error.localizedDescription)"
+            return
+        }
+
+        isChaoxingConnected = true
+        chaoxingAuthExpired = false
+        chaoxingError = nil
+        if let uidHint, !uidHint.isEmpty {
+            chaoxingAccountHint = uidHint
+            var snapshot = chaoxingStore.snapshot(account: account)
+            snapshot.accountHint = uidHint
+            chaoxingStore.save(snapshot, account: account)
+        }
+        await syncChaoxing(force: true)
+    }
+
+    func syncChaoxing(force: Bool = false) async {
+        guard !isDemoMode, !chaoxingSyncing else { return }
+        let account = scheduleAccountKey
+        guard !account.isEmpty else { return }
+        guard let cookieHeader = Keychain.loadChaoxingCookie(account: account), !cookieHeader.isEmpty else {
+            isChaoxingConnected = false
+            return
+        }
+
+        if !force, let last = chaoxingSyncedAt, Date().timeIntervalSince(last) < 15 * 60 {
+            return
+        }
+
+        chaoxingSyncing = true
+        chaoxingSyncProgress = "正在连接学习通…"
+        chaoxingError = nil
+        defer {
+            chaoxingSyncing = false
+            chaoxingSyncProgress = nil
+        }
+
+        do {
+            let result = try await ChaoxingSyncEngine.syncAll(
+                cookieHeader: cookieHeader,
+                previousCourses: chaoxingCourses
+            ) { [weak self] message in
+                Task { @MainActor [weak self] in
+                    self?.chaoxingSyncProgress = message
+                }
+            }
+
+            let merged = ChaoxingSyncEngine.merge(
+                existingItems: scheduleItems,
+                homework: result.homework,
+                exams: result.exams,
+                courses: result.courses,
+                measuredAt: result.measuredAt,
+                tasksSucceeded: true,
+                coursesSucceeded: true
+            )
+            scheduleItems = scheduleStore.replaceItems(merged, account: account)
+            chaoxingCourses = result.courses
+            chaoxingSyncedAt = result.measuredAt
+            chaoxingWarnings = result.warnings
+            chaoxingAuthExpired = false
+            chaoxingError = nil
+
+            let snapshot = ChaoxingAccountSnapshot(
+                syncedAt: result.measuredAt,
+                courses: result.courses,
+                warnings: result.warnings,
+                accountHint: chaoxingAccountHint
+            )
+            chaoxingStore.save(snapshot, account: account)
+        } catch ChaoxingError.authExpired {
+            Keychain.deleteChaoxingCookie(account: account)
+            isChaoxingConnected = false
+            chaoxingAuthExpired = true
+            chaoxingError = ChaoxingError.authExpired.localizedDescription
+        } catch {
+            chaoxingError = error.localizedDescription
+        }
+    }
+
+    func disconnectChaoxing(removeSyncedItems: Bool) {
+        let account = scheduleAccountKey
+        if !isDemoMode && !account.isEmpty {
+            Keychain.deleteChaoxingCookie(account: account)
+            chaoxingStore.clear(account: account)
+            if removeSyncedItems {
+                let remaining = scheduleItems.filter { $0.source != .chaoxing }
+                scheduleItems = scheduleStore.replaceItems(remaining, account: account)
+            }
+        } else if removeSyncedItems {
+            scheduleItems.removeAll { $0.source == .chaoxing }
+        }
+        clearInMemoryChaoxingState()
     }
 
     // MARK: - 多人课表（按账号与学期独立归档）

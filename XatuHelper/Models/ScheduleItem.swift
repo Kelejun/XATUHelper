@@ -81,6 +81,9 @@ struct ScheduleItem: Identifiable, Codable, Hashable {
     var startDate: Date? = nil
     var endDate: Date? = nil
     var deadline: Date? = nil
+    var deadlineAnchor: Date? = nil
+    var remainingSecondsAtSync: TimeInterval? = nil
+    var remoteStatusText: String? = nil
     var isAllDay: Bool = false
     var location: String = ""
     var seat: String = ""
@@ -96,9 +99,18 @@ struct ScheduleItem: Identifiable, Codable, Hashable {
     var createdAt: Date = Date()
     var updatedAt: Date = Date()
 
+    /// 实际生效的截止时间：优先显式截止时间，其次由“基准时刻 + 同步时相对剩余时间”推算。
+    var resolvedDeadline: Date? {
+        if let deadline { return deadline }
+        if let anchor = deadlineAnchor, let remaining = remainingSecondsAtSync {
+            return anchor.addingTimeInterval(remaining)
+        }
+        return nil
+    }
+
     /// 统一提取用于倒计时或归档的截止时间。
     var effectiveDeadline: Date? {
-        deadline ?? endDate ?? startDate
+        resolvedDeadline ?? endDate ?? startDate
     }
 
     /// 当前条目是否已结束（已完成或超过结束/截止时间）。
@@ -112,7 +124,7 @@ struct ScheduleItem: Identifiable, Codable, Hashable {
                 return now >= nextDay
             }
         }
-        if let end = endDate ?? deadline ?? startDate {
+        if let end = endDate ?? resolvedDeadline ?? startDate {
             return now >= end
         }
         return false
@@ -126,7 +138,7 @@ struct ScheduleItem: Identifiable, Codable, Hashable {
         }
 
         if kind.isDeadlineBased {
-            if let deadline, dayStart <= deadline && deadline < nextDayStart {
+            if let ddl = resolvedDeadline, dayStart <= ddl && ddl < nextDayStart {
                 return true
             }
             if kind == .onlineExam, let startDate, dayStart <= startDate && startDate < nextDayStart {
@@ -169,13 +181,13 @@ struct ScheduleItem: Identifiable, Codable, Hashable {
         if let durationMinutes, durationMinutes > 0 {
             noteParts.append("限时 \(durationMinutes) 分钟")
         }
-        if kind == .onlineExam, let deadline {
+        if kind == .onlineExam, let ddl = resolvedDeadline {
             let formatter = DateFormatter()
             formatter.calendar = calendar
             formatter.timeZone = calendar.timeZone
             formatter.locale = Locale(identifier: "zh_CN")
             formatter.dateFormat = "M月d日 HH:mm"
-            noteParts.append("\(formatter.string(from: deadline)) 截止")
+            noteParts.append("\(formatter.string(from: ddl)) 截止")
         }
         let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedNote.isEmpty {
@@ -222,13 +234,13 @@ struct ScheduleItem: Identifiable, Codable, Hashable {
             return "\(dayText) \(startText)"
         }
 
-        if let deadline {
+        if let ddl = resolvedDeadline {
             if let start = startDate,
-               calendar.isDate(start, inSameDayAs: deadline),
-               deadline > start {
-                return "\(dayFormatter.string(from: start)) \(hmFormatter.string(from: start))-\(hmFormatter.string(from: deadline))"
+               calendar.isDate(start, inSameDayAs: ddl),
+               ddl > start {
+                return "\(dayFormatter.string(from: start)) \(hmFormatter.string(from: start))-\(hmFormatter.string(from: ddl))"
             }
-            return "\(dayFormatter.string(from: deadline)) \(hmFormatter.string(from: deadline)) 截止"
+            return "\(dayFormatter.string(from: ddl)) \(hmFormatter.string(from: ddl)) 截止"
         }
 
         if let start = startDate {
@@ -288,6 +300,7 @@ enum ScheduleAggregator {
         case withinThreeDays
         case withinSevenDays
         case later
+        case noDeadline
 
         var id: Int { rawValue }
 
@@ -298,6 +311,7 @@ enum ScheduleAggregator {
             case .withinThreeDays: return "3 天内"
             case .withinSevenDays: return "7 天内"
             case .later: return "更晚"
+            case .noDeadline: return "未设截止时间"
             }
         }
     }
@@ -322,7 +336,7 @@ enum ScheduleAggregator {
             switch self {
             case .course(_, let start, _): return start
             case .officialExam(_, let start, _): return start
-            case .item(let item): return item.startDate ?? item.deadline ?? .distantFuture
+            case .item(let item): return item.startDate ?? item.resolvedDeadline ?? .distantFuture
             }
         }
 
@@ -330,7 +344,7 @@ enum ScheduleAggregator {
             switch self {
             case .course(_, _, let end): return end
             case .officialExam(_, _, let end): return end
-            case .item(let item): return item.endDate ?? item.deadline
+            case .item(let item): return item.endDate ?? item.resolvedDeadline
             }
         }
     }
@@ -438,7 +452,7 @@ enum ScheduleAggregator {
                 // 当天有明确同日开放+结束时间段的线上考试也可进时间线，其余 DDL 置顶展示
                 if item.kind == .onlineExam,
                    let start = item.startDate,
-                   let end = item.deadline,
+                   let end = item.resolvedDeadline,
                    calendar.isDate(start, inSameDayAs: dayStart),
                    calendar.isDate(end, inSameDayAs: dayStart),
                    end > start {
@@ -495,7 +509,7 @@ enum ScheduleAggregator {
         ).isEmpty
     }
 
-    /// 跨天 DDL 分组：已逾期 → 今天截止 → 3 天内 → 7 天内 → 更晚。
+    /// 跨天 DDL 分组：已逾期 → 今天截止 → 3 天内 → 7 天内 → 更晚 → 未设截止时间。
     static func deadlineBuckets(
         from items: [ScheduleItem],
         filter: ScheduleItemKind? = nil,
@@ -504,7 +518,7 @@ enum ScheduleAggregator {
         calendar: Calendar = ExamRecord.campusCalendar
     ) -> [(urgency: DeadlineUrgency, items: [ScheduleItem])] {
         let filtered = items.filter { item in
-            guard item.kind.isDeadlineBased, item.deadline != nil else { return false }
+            guard item.kind.isDeadlineBased else { return false }
             if let filter, item.kind != filter { return false }
             if !includeCompleted && item.isCompleted { return false }
             return !item.isCompleted
@@ -517,15 +531,18 @@ enum ScheduleAggregator {
 
         var grouped: [DeadlineUrgency: [ScheduleItem]] = [:]
         for item in filtered {
-            guard let deadline = item.deadline else { continue }
+            guard let ddl = item.resolvedDeadline else {
+                grouped[.noDeadline, default: []].append(item)
+                continue
+            }
             let bucket: DeadlineUrgency
-            if deadline < now {
+            if ddl < now {
                 bucket = .overdue
-            } else if deadline < tomorrowStart {
+            } else if ddl < tomorrowStart {
                 bucket = .today
-            } else if deadline < threeDayEnd {
+            } else if ddl < threeDayEnd {
                 bucket = .withinThreeDays
-            } else if deadline < sevenDayEnd {
+            } else if ddl < sevenDayEnd {
                 bucket = .withinSevenDays
             } else {
                 bucket = .later
@@ -535,10 +552,21 @@ enum ScheduleAggregator {
 
         return DeadlineUrgency.allCases.compactMap { urgency in
             guard let list = grouped[urgency], !list.isEmpty else { return nil }
-            let sorted = list.sorted {
-                let l = $0.deadline ?? .distantFuture
-                let r = $1.deadline ?? .distantFuture
-                return l == r ? $0.title < $1.title : l < r
+            let sorted: [ScheduleItem]
+            if urgency == .noDeadline {
+                sorted = list.sorted { lhs, rhs in
+                    let lTasks = lhs.remainingTaskCount ?? -1
+                    let rTasks = rhs.remainingTaskCount ?? -1
+                    if lTasks != rTasks { return lTasks > rTasks }
+                    if lhs.courseName != rhs.courseName { return lhs.courseName < rhs.courseName }
+                    return lhs.title < rhs.title
+                }
+            } else {
+                sorted = list.sorted {
+                    let l = $0.resolvedDeadline ?? .distantFuture
+                    let r = $1.resolvedDeadline ?? .distantFuture
+                    return l == r ? $0.title < $1.title : l < r
+                }
             }
             return (urgency: urgency, items: sorted)
         }
@@ -552,10 +580,10 @@ enum ScheduleAggregator {
         calendar: Calendar = ExamRecord.campusCalendar
     ) -> [ScheduleItem] {
         let candidates = items
-            .filter { $0.kind.isDeadlineBased && !$0.isCompleted && $0.deadline != nil }
+            .filter { $0.kind.isDeadlineBased && !$0.isCompleted && $0.resolvedDeadline != nil }
             .sorted {
-                let l = $0.deadline ?? .distantFuture
-                let r = $1.deadline ?? .distantFuture
+                let l = $0.resolvedDeadline ?? .distantFuture
+                let r = $1.resolvedDeadline ?? .distantFuture
                 return l == r ? $0.title < $1.title : l < r
             }
         return Array(candidates.prefix(max(0, limit)))
@@ -573,10 +601,10 @@ enum ScheduleAggregator {
         var overdue = 0
         var urgent = 0
         for item in items where item.kind.isDeadlineBased && !item.isCompleted {
-            guard let deadline = item.deadline else { continue }
-            if deadline < now {
+            guard let ddl = item.resolvedDeadline else { continue }
+            if ddl < now {
                 overdue += 1
-            } else if deadline < cutoff {
+            } else if ddl < cutoff {
                 urgent += 1
             }
         }
@@ -601,8 +629,8 @@ enum ScheduleAggregator {
 
         for item in scheduleItems where item.kind.isExamKind {
             guard let projected = item.toExamRecord(in: calendar) else { continue }
-            let start = item.startDate ?? item.deadline
-            let end = item.endDate ?? item.deadline ?? start
+            let start = item.startDate ?? item.resolvedDeadline
+            let end = item.endDate ?? item.resolvedDeadline ?? start
             result.append(
                 ExamDisplayItem(
                     exam: projected,

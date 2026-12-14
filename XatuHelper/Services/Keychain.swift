@@ -63,6 +63,22 @@ enum Keychain {
         deletePassword(account: casAccountKey(for: account))
     }
 
+    static func chaoxingAccountKey(for account: String) -> String {
+        "chaoxing:\(account)"
+    }
+
+    static func saveChaoxingCookie(_ cookieHeader: String, account: String) throws {
+        try savePassword(cookieHeader, account: chaoxingAccountKey(for: account))
+    }
+
+    static func loadChaoxingCookie(account: String) -> String? {
+        loadPassword(account: chaoxingAccountKey(for: account))
+    }
+
+    static func deleteChaoxingCookie(account: String) {
+        deletePassword(account: chaoxingAccountKey(for: account))
+    }
+
     static func effectiveCASPassword(account: String, identity: CampusIdentity = Preferences.campusIdentity) -> String? {
         switch identity {
         case .undergraduate:

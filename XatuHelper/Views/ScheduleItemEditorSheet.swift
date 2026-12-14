@@ -15,6 +15,7 @@ struct ScheduleItemEditorSheet: View {
     @State private var isAllDay: Bool
     @State private var startDate: Date
     @State private var endDate: Date
+    @State private var hasDeadline: Bool
     @State private var deadline: Date
     @State private var hasOpenWindow: Bool
     @State private var hasDurationLimit: Bool
@@ -25,6 +26,9 @@ struct ScheduleItemEditorSheet: View {
     @State private var seat: String
     @State private var note: String
     @State private var showsDeleteConfirm = false
+    @State private var showingChaoxingWeb = false
+
+    private let initialResolvedDeadline: Date?
 
     init(
         editingItem: ScheduleItem? = nil,
@@ -51,7 +55,10 @@ struct ScheduleItemEditorSheet: View {
             let s = item.startDate ?? baseStart
             _startDate = State(initialValue: s)
             _endDate = State(initialValue: item.endDate ?? s.addingTimeInterval(item.kind == .customExam ? 7200 : 3600))
-            _deadline = State(initialValue: item.deadline ?? baseDeadline)
+            let resolvedDDL = item.resolvedDeadline
+            self.initialResolvedDeadline = resolvedDDL
+            _hasDeadline = State(initialValue: resolvedDDL != nil || item.source == .manual)
+            _deadline = State(initialValue: resolvedDDL ?? baseDeadline)
             _hasOpenWindow = State(initialValue: item.kind == .onlineExam && item.startDate != nil)
             _hasDurationLimit = State(initialValue: (item.durationMinutes ?? 0) > 0)
             _durationMinutes = State(initialValue: max(15, item.durationMinutes ?? 90))
@@ -68,6 +75,8 @@ struct ScheduleItemEditorSheet: View {
             _isAllDay = State(initialValue: false)
             _startDate = State(initialValue: baseStart)
             _endDate = State(initialValue: baseStart.addingTimeInterval(resolvedKind == .customExam ? 7200 : 3600))
+            self.initialResolvedDeadline = nil
+            _hasDeadline = State(initialValue: true)
             _deadline = State(initialValue: baseDeadline)
             _hasOpenWindow = State(initialValue: false)
             _hasDurationLimit = State(initialValue: false)
@@ -92,6 +101,38 @@ struct ScheduleItemEditorSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let item = editingItem, item.source == .chaoxing {
+                    Section("学习通来源") {
+                        LabeledContent("数据来源", value: "学习通自动同步")
+                        if let statusText = item.remoteStatusText, !statusText.isEmpty {
+                            LabeledContent("远端状态", value: statusText)
+                        }
+                        if let urlString = item.sourceURL, !urlString.isEmpty {
+                            Button {
+                                showingChaoxingWeb = true
+                            } label: {
+                                Label("在学习通中查看", systemImage: "safari")
+                            }
+                        }
+                    }
+
+                    if let leaves = chaoxingCourseLeaves(for: item), !leaves.isEmpty {
+                        Section("待完成章节明细") {
+                            ForEach(leaves) { leaf in
+                                HStack {
+                                    Text(leaf.chapterNumber.isEmpty ? leaf.name : "\(leaf.chapterNumber) \(leaf.name)")
+                                        .font(.caption)
+                                    Spacer()
+                                    Text("\(leaf.pendingCount) 个")
+                                        .font(.caption.weight(.semibold))
+                                        .monospacedDigit()
+                                        .foregroundStyle(.teal)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if allowedKinds.count > 1 {
                     Section {
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -196,6 +237,11 @@ struct ScheduleItemEditorSheet: View {
                 }
                 Button("取消", role: .cancel) {}
             }
+            .sheet(isPresented: $showingChaoxingWeb) {
+                if let urlString = editingItem?.sourceURL {
+                    ChaoxingWebViewSheet(title: title.isEmpty ? "学习通" : title, urlString: urlString)
+                }
+            }
         }
     }
 
@@ -233,7 +279,10 @@ struct ScheduleItemEditorSheet: View {
             DatePicker("结束时间", selection: $endDate, in: startDate..., displayedComponents: [.date, .hourAndMinute])
 
         case .homework:
-            DatePicker("截止时间", selection: $deadline, displayedComponents: [.date, .hourAndMinute])
+            Toggle("设置截止时间", isOn: $hasDeadline)
+            if hasDeadline {
+                DatePicker("截止时间", selection: $deadline, displayedComponents: [.date, .hourAndMinute])
+            }
 
         case .onlineExam:
             Toggle("填写开放时间", isOn: $hasOpenWindow)
@@ -245,19 +294,25 @@ struct ScheduleItemEditorSheet: View {
                         }
                     }
             }
-            DatePicker(
-                "截止时间",
-                selection: $deadline,
-                in: hasOpenWindow ? startDate... : Date.distantPast...,
-                displayedComponents: [.date, .hourAndMinute]
-            )
+            Toggle("设置截止时间", isOn: $hasDeadline)
+            if hasDeadline {
+                DatePicker(
+                    "截止时间",
+                    selection: $deadline,
+                    in: hasOpenWindow ? startDate... : Date.distantPast...,
+                    displayedComponents: [.date, .hourAndMinute]
+                )
+            }
             Toggle("设置答题限时", isOn: $hasDurationLimit)
             if hasDurationLimit {
                 Stepper("限时 \(durationMinutes) 分钟", value: $durationMinutes, in: 10...360, step: 10)
             }
 
         case .onlineStudy:
-            DatePicker("截止时间", selection: $deadline, displayedComponents: [.date, .hourAndMinute])
+            Toggle("设置截止时间", isOn: $hasDeadline)
+            if hasDeadline {
+                DatePicker("截止时间", selection: $deadline, displayedComponents: [.date, .hourAndMinute])
+            }
             Toggle("记录剩余任务点数", isOn: $hasRemainingTasks)
             if hasRemainingTasks {
                 Stepper("剩余 \(remainingTaskCount) 个任务点", value: $remainingTaskCount, in: 0...500)
@@ -339,7 +394,7 @@ struct ScheduleItemEditorSheet: View {
             item.isAllDay = false
             item.startDate = nil
             item.endDate = nil
-            item.deadline = deadline
+            applyDeadlineEdits(to: &item)
             item.durationMinutes = nil
             item.remainingTaskCount = nil
 
@@ -347,7 +402,7 @@ struct ScheduleItemEditorSheet: View {
             item.isAllDay = false
             item.startDate = hasOpenWindow ? startDate : nil
             item.endDate = nil
-            item.deadline = deadline
+            applyDeadlineEdits(to: &item)
             item.durationMinutes = hasDurationLimit ? durationMinutes : nil
             item.remainingTaskCount = nil
 
@@ -355,7 +410,7 @@ struct ScheduleItemEditorSheet: View {
             item.isAllDay = false
             item.startDate = nil
             item.endDate = nil
-            item.deadline = deadline
+            applyDeadlineEdits(to: &item)
             item.durationMinutes = nil
             item.remainingTaskCount = hasRemainingTasks ? remainingTaskCount : nil
         }
@@ -363,6 +418,27 @@ struct ScheduleItemEditorSheet: View {
         app.upsertScheduleItem(item)
         onSaved?()
         dismiss()
+    }
+
+    private func applyDeadlineEdits(to item: inout ScheduleItem) {
+        guard hasDeadline else {
+            item.deadline = nil
+            item.deadlineAnchor = nil
+            item.remainingSecondsAtSync = nil
+            return
+        }
+        if let initial = initialResolvedDeadline, abs(deadline.timeIntervalSince(initial)) < 1 {
+            return
+        }
+        item.deadline = deadline
+        item.deadlineAnchor = nil
+        item.remainingSecondsAtSync = nil
+    }
+
+    private func chaoxingCourseLeaves(for item: ScheduleItem) -> [ChaoxingTaskPointLeaf]? {
+        guard let extID = item.externalID, extID.hasPrefix("course:") else { return nil }
+        let suffix = String(extID.dropFirst("course:".count))
+        return app.chaoxingCourses.first(where: { $0.id == suffix })?.leaves
     }
 
     private static func defaultStartDate(for date: Date, in calendar: Calendar) -> Date {
