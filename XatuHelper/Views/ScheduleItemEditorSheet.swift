@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// 添加或编辑日程、作业、自定义考试、线上考试、线上学习的统一表单。
 struct ScheduleItemEditorSheet: View {
@@ -27,6 +28,9 @@ struct ScheduleItemEditorSheet: View {
     @State private var note: String
     @State private var showsDeleteConfirm = false
     @State private var showingChaoxingWeb = false
+    @State private var showsAllCourses = false
+    @State private var showingCoursePicker = false
+    @State private var resetManualDeadline = false
 
     private let initialResolvedDeadline: Date?
 
@@ -167,31 +171,82 @@ struct ScheduleItemEditorSheet: View {
                     TextField(titlePlaceholder, text: $title)
 
                     if kind == .homework || kind == .onlineExam || kind == .onlineStudy {
-                        TextField("关联课程（可选）", text: $courseName)
+                        HStack(spacing: 8) {
+                            TextField("关联课程（可选）", text: $courseName)
 
-                        if !app.suggestedCourseNames.isEmpty {
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 8) {
-                                    ForEach(app.suggestedCourseNames, id: \.self) { name in
-                                        let active = courseName == name
-                                        Button {
-                                            courseName = active ? "" : name
-                                        } label: {
-                                            Text(name)
-                                                .font(.caption)
-                                                .padding(.horizontal, 10)
-                                                .padding(.vertical, 5)
-                                                .foregroundStyle(active ? .white : .secondary)
-                                                .background(
-                                                    active ? Color.accentColor : Color(.tertiarySystemFill),
-                                                    in: Capsule()
-                                                )
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
+                            if !courseName.isEmpty {
+                                Button {
+                                    courseName = ""
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundStyle(.tertiary)
                                 }
-                                .padding(.vertical, 2)
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("清除关联课程")
                             }
+
+                            if app.suggestedCourseNames.count > 8 {
+                                Button {
+                                    showingCoursePicker = true
+                                } label: {
+                                    Image(systemName: "list.bullet")
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(Color.accentColor)
+                                        .frame(width: 28, height: 28)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("选择课程")
+                            }
+                        }
+
+                        let rankedCourses = rankedSuggestedCourses
+                        if !rankedCourses.isEmpty {
+                            let hasQuery = !courseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            let limit = (showsAllCourses || hasQuery) ? rankedCourses.count : 8
+                            let displayedCourses = Array(rankedCourses.prefix(limit))
+                            let hiddenCount = max(0, rankedCourses.count - displayedCourses.count)
+
+                            ScheduleFlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
+                                ForEach(displayedCourses, id: \.self) { name in
+                                    let active = courseName.trimmingCharacters(in: .whitespacesAndNewlines) == name
+                                    Button {
+                                        UISelectionFeedbackGenerator().selectionChanged()
+                                        withAnimation(.snappy(duration: 0.2)) {
+                                            courseName = active ? "" : name
+                                        }
+                                    } label: {
+                                        Text(name)
+                                            .font(.caption.weight(active ? .semibold : .regular))
+                                            .lineLimit(1)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 6)
+                                            .foregroundStyle(active ? .white : .secondary)
+                                            .background(
+                                                active ? Color.accentColor : Color(.tertiarySystemFill),
+                                                in: Capsule()
+                                            )
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+
+                                if rankedCourses.count > 8 && !hasQuery {
+                                    Button {
+                                        withAnimation(.snappy(duration: 0.22)) {
+                                            showsAllCourses.toggle()
+                                        }
+                                    } label: {
+                                        Text(showsAllCourses ? "收起" : "展开全部 (\(hiddenCount))")
+                                            .font(.caption.weight(.medium))
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 6)
+                                            .foregroundStyle(Color.accentColor)
+                                            .background(Color.accentColor.opacity(0.12), in: Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.vertical, 4)
                         }
                     }
                 }
@@ -242,7 +297,25 @@ struct ScheduleItemEditorSheet: View {
                     ChaoxingWebViewSheet(title: title.isEmpty ? "学习通" : title, urlString: urlString)
                 }
             }
+            .sheet(isPresented: $showingCoursePicker) {
+                ScheduleCoursePickerSheet(
+                    courses: rankedSuggestedCourses,
+                    selectedCourse: $courseName
+                )
+                .presentationDetents([.medium, .large])
+            }
+            .animation(.snappy(duration: 0.22), value: kind)
+            .animation(.snappy(duration: 0.22), value: hasDeadline)
+            .animation(.snappy(duration: 0.22), value: hasOpenWindow)
         }
+    }
+
+    private var rankedSuggestedCourses: [String] {
+        ScheduleCourseMatcher.ranked(
+            candidates: app.suggestedCourseNames,
+            courseName: courseName,
+            title: title
+        )
     }
 
     @ViewBuilder
@@ -282,7 +355,12 @@ struct ScheduleItemEditorSheet: View {
             Toggle("设置截止时间", isOn: $hasDeadline)
             if hasDeadline {
                 DatePicker("截止时间", selection: $deadline, displayedComponents: [.date, .hourAndMinute])
+                    .onChange(of: deadline) { _, _ in
+                        resetManualDeadline = false
+                    }
+                quickDeadlineBar(minimumDate: nil)
             }
+            restoreChaoxingDeadlineRow
 
         case .onlineExam:
             Toggle("填写开放时间", isOn: $hasOpenWindow)
@@ -302,7 +380,12 @@ struct ScheduleItemEditorSheet: View {
                     in: hasOpenWindow ? startDate... : Date.distantPast...,
                     displayedComponents: [.date, .hourAndMinute]
                 )
+                .onChange(of: deadline) { _, _ in
+                    resetManualDeadline = false
+                }
+                quickDeadlineBar(minimumDate: hasOpenWindow ? startDate : nil)
             }
+            restoreChaoxingDeadlineRow
             Toggle("设置答题限时", isOn: $hasDurationLimit)
             if hasDurationLimit {
                 Stepper("限时 \(durationMinutes) 分钟", value: $durationMinutes, in: 10...360, step: 10)
@@ -312,11 +395,81 @@ struct ScheduleItemEditorSheet: View {
             Toggle("设置截止时间", isOn: $hasDeadline)
             if hasDeadline {
                 DatePicker("截止时间", selection: $deadline, displayedComponents: [.date, .hourAndMinute])
+                    .onChange(of: deadline) { _, _ in
+                        resetManualDeadline = false
+                    }
+                quickDeadlineBar(minimumDate: nil)
             }
+            restoreChaoxingDeadlineRow
             Toggle("记录剩余任务点数", isOn: $hasRemainingTasks)
             if hasRemainingTasks {
                 Stepper("剩余 \(remainingTaskCount) 个任务点", value: $remainingTaskCount, in: 0...500)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func quickDeadlineBar(minimumDate: Date?) -> some View {
+        let presets = Self.deadlinePresets()
+        ScheduleFlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
+            ForEach(presets, id: \.title) { preset in
+                let isSelected = abs(deadline.timeIntervalSince(preset.date)) < 60
+                Button {
+                    UISelectionFeedbackGenerator().selectionChanged()
+                    resetManualDeadline = false
+                    if let minimumDate, preset.date < minimumDate {
+                        deadline = minimumDate.addingTimeInterval(7200)
+                    } else {
+                        deadline = preset.date
+                    }
+                } label: {
+                    Text(preset.title)
+                        .font(.caption.weight(isSelected ? .semibold : .regular))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .foregroundStyle(isSelected ? .white : .secondary)
+                        .background(
+                            isSelected ? Color.accentColor : Color(.tertiarySystemFill),
+                            in: Capsule()
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    @ViewBuilder
+    private var restoreChaoxingDeadlineRow: some View {
+        if let item = editingItem,
+           item.source == .chaoxing,
+           item.manualDeadline,
+           !resetManualDeadline {
+            Button {
+                resetManualDeadline = true
+                UISelectionFeedbackGenerator().selectionChanged()
+            } label: {
+                Label("恢复学习通同步时间", systemImage: "arrow.uturn.backward")
+                    .font(.subheadline)
+            }
+        }
+    }
+
+    private static func deadlinePresets() -> [(title: String, date: Date)] {
+        let calendar = ExamRecord.campusCalendar
+        let todayStart = calendar.startOfDay(for: Date())
+        let specs: [(String, Int)] = [
+            ("今晚 23:59", 0),
+            ("明晚 23:59", 1),
+            ("3天后", 3),
+            ("下周", 7)
+        ]
+        return specs.compactMap { title, dayOffset in
+            guard let targetDay = calendar.date(byAdding: .day, value: dayOffset, to: todayStart),
+                  let date = calendar.date(byAdding: DateComponents(hour: 23, minute: 59), to: targetDay) else {
+                return nil
+            }
+            return (title, date)
         }
     }
 
@@ -421,10 +574,17 @@ struct ScheduleItemEditorSheet: View {
     }
 
     private func applyDeadlineEdits(to item: inout ScheduleItem) {
+        if resetManualDeadline {
+            item.manualDeadline = false
+            return
+        }
         guard hasDeadline else {
             item.deadline = nil
             item.deadlineAnchor = nil
             item.remainingSecondsAtSync = nil
+            if initialResolvedDeadline != nil {
+                item.manualDeadline = true
+            }
             return
         }
         if let initial = initialResolvedDeadline, abs(deadline.timeIntervalSince(initial)) < 1 {
@@ -433,6 +593,7 @@ struct ScheduleItemEditorSheet: View {
         item.deadline = deadline
         item.deadlineAnchor = nil
         item.remainingSecondsAtSync = nil
+        item.manualDeadline = true
     }
 
     private func chaoxingCourseLeaves(for item: ScheduleItem) -> [ChaoxingTaskPointLeaf]? {
@@ -455,5 +616,61 @@ struct ScheduleItemEditorSheet: View {
     private static func defaultDeadline(for date: Date, in calendar: Calendar) -> Date {
         let dayStart = calendar.startOfDay(for: date)
         return calendar.date(byAdding: DateComponents(hour: 23, minute: 59), to: dayStart) ?? date
+    }
+}
+
+private struct ScheduleCoursePickerSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    let courses: [String]
+    @Binding var selectedCourse: String
+    @State private var query = ""
+
+    private var filteredCourses: [String] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return courses }
+        return courses.filter { $0.localizedCaseInsensitiveContains(trimmed) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if !selectedCourse.isEmpty {
+                    Section {
+                        Button("清除当前关联课程", role: .destructive) {
+                            selectedCourse = ""
+                            dismiss()
+                        }
+                    }
+                }
+                Section {
+                    ForEach(filteredCourses, id: \.self) { course in
+                        Button {
+                            selectedCourse = course
+                            dismiss()
+                        } label: {
+                            HStack {
+                                Text(course)
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                if selectedCourse == course {
+                                    Image(systemName: "checkmark")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Color.accentColor)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .searchable(text: $query, prompt: "搜索课程")
+            .navigationTitle("选择关联课程")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+        }
     }
 }

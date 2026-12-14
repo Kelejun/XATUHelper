@@ -31,7 +31,7 @@ struct TimetableView: View {
     @State private var queuedScannerPeerAfterManage: PeerTimetable?
     @State private var crossSemesterSavedPeer: PeerTimetable?
 
-    private enum PeerSelectorNextAction {
+    fileprivate enum PeerSelectorNextAction {
         case openShare
         case openScanner(PeerTimetable?)
         case openManualCreate
@@ -44,6 +44,8 @@ struct TimetableView: View {
     @Binding var visibleWeek: Int?
     var embedsNavigationStack: Bool = true
     var showsNavigationTitle: Bool = true
+    var showsToolbar: Bool = true
+    var isActiveInHub: Bool = true
 
     private var isViewingOnlySelf: Bool {
         app.selectedParticipantIDs.count == 1 && app.selectedParticipantIDs.first == TimetableMemberID.selfID
@@ -366,6 +368,79 @@ struct TimetableView: View {
 
     @ViewBuilder
     private var content: some View {
+        coreContent
+            .modifier(ConditionalNavigationTitle(enabled: showsNavigationTitle, title: app.semesterName))
+            .modifier(TimetableToolbarModifier(enabled: showsToolbar) {
+                timetableToolbarContent
+            })
+            .sheet(item: $selection) { selection in
+                CourseDetailSheet(selection: selection)
+                    .presentationDetents([.medium, .large])
+            }
+            .sheet(item: $dualSelection) { selection in
+                DualSlotDetailSheet(selection: selection)
+                    .presentationDetents([.medium, .large])
+            }
+            .sheet(item: $groupSelection) { run in
+                GroupSlotDetailSheet(run: run)
+                    .presentationDetents([.medium, .large])
+            }
+            .sheet(isPresented: $showAddCourse) {
+                TimetableEditSheet(operation: .add, week: week)
+            }
+            .sheet(isPresented: $showTimetableEdits) {
+                TimetableHistorySheet()
+            }
+            .sheet(isPresented: $showSettings) {
+                TimetableSettingsSheet()
+            }
+            .sheet(isPresented: $showSemesterManager) {
+                StandaloneSemesterManagerSheet()
+            }
+            .sheet(isPresented: $showUniversalImport) {
+                UniversalImportSheet {
+                    jump(to: week, animated: false)
+                }
+            }
+            .sheet(isPresented: $showNotificationSetup) {
+                NotificationSetupSheet()
+            }
+            .modifier(TimetablePeerSheetsModifier(
+                week: week,
+                hideWeekend: hideWeekend,
+                participants: participants(for: week),
+                showPeerSelector: $showPeerSelector,
+                showManualPeerCreate: $showManualPeerCreate,
+                managingManualPeer: $managingManualPeer,
+                addingManualCoursePeer: $addingManualCoursePeer,
+                showShareQR: $showShareQR,
+                showScanner: $showScanner,
+                scannerUpdatingPeer: $scannerUpdatingPeer,
+                pendingImport: $pendingImport,
+                queuedImportAfterScanner: $queuedImportAfterScanner,
+                queuedManagePeerIDAfterCreate: $queuedManagePeerIDAfterCreate,
+                queuedActionAfterSelector: $queuedActionAfterSelector,
+                queuedScannerPeerAfterManage: $queuedScannerPeerAfterManage,
+                crossSemesterSavedPeer: $crossSemesterSavedPeer,
+                showCommonFree: $showCommonFree,
+                onJumpWeek: { target, animated in jump(to: target, animated: animated) }
+            ))
+            .task(id: isActiveInHub) {
+                guard isActiveInHub else { return }
+                // 平时靠启动流程按有效期补；这里只在数据过期时兜一次
+                if app.isStale(.timetable) {
+                    await app.refresh()
+                }
+            }
+            .task(id: "\(reviewPending)-\(isActiveInHub)") {
+                guard isActiveInHub, !reviewPending, !courseReminderSuppressed else { return }
+                if !app.isDemoMode && (!NotificationSettings.hasPrompted || !UserDefaults.standard.bool(forKey: CourseActivityController.promptedKey)) {
+                    showNotificationSetup = true
+                }
+            }
+    }
+
+    private var coreContent: some View {
         VStack(spacing: 0) {
             weekBar
 
@@ -390,301 +465,124 @@ struct TimetableView: View {
         .onAppear {
             if visibleWeek == nil { visibleWeek = week }
         }
-        .navigationTitle(showsNavigationTitle ? app.semesterName : "")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Menu {
-                    if app.isStandaloneMode {
-                        Menu("学期") {
-                            ForEach(app.standaloneSemesters) { semester in
-                                Toggle(semester.name, isOn: Binding(
-                                    get: { semester.id == app.selectedSemesterID },
-                                    set: { on in
-                                        if on, semester.id != app.selectedSemesterID {
-                                            Task {
-                                                await app.selectSemester(semester.id)
-                                                jump(to: week, animated: false)
-                                            }
+    }
+
+    @ToolbarContentBuilder
+    private var timetableToolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Menu {
+                if app.isStandaloneMode {
+                    Menu("学期") {
+                        ForEach(app.standaloneSemesters) { semester in
+                            Toggle(semester.name, isOn: Binding(
+                                get: { semester.id == app.selectedSemesterID },
+                                set: { on in
+                                    if on, semester.id != app.selectedSemesterID {
+                                        Task {
+                                            await app.selectSemester(semester.id)
+                                            jump(to: week, animated: false)
                                         }
                                     }
-                                ))
-                            }
-                        }
-                        Button {
-                            showSemesterManager = true
-                        } label: {
-                            Label("管理学期…", systemImage: "folder.badge.gearshape")
-                        }
-                        Button {
-                            showUniversalImport = true
-                        } label: {
-                            Label("从教务系统导入", systemImage: "square.and.arrow.down")
-                        }
-                    } else {
-                        Menu("学年") {
-                            ForEach(years, id: \.self) { year in
-                                Toggle("\(year)学年", isOn: isYearOn(year))
-                            }
-                        }
-
-                        Menu("学期") {
-                            ForEach(terms, id: \.self) { term in
-                                Toggle(term, isOn: isTermOn(term))
-                            }
-                        }
-
-                        if !app.isGraduateMode {
-                            Menu("课表") {
-                                ForEach(TableKind.allCases) { kind in
-                                    Toggle(kind.title, isOn: isKindOn(kind))
                                 }
-                            }
+                            ))
                         }
                     }
-
-                    Section {
-                        Button {
-                            showPeerSelector = true
-                        } label: {
-                            Label("多人课表", systemImage: "person.2")
-                        }
-                        if app.canEditTimetable {
-                            Button {
-                                showTimetableEdits = true
-                            } label: {
-                                Label(app.pendingTimetableEdits.isEmpty ? "我的课表修改" : "我的课表修改 · 待确认",
-                                      systemImage: "clock.arrow.circlepath")
-                            }
-                        }
-                        Button {
-                            showSettings = true
-                        } label: {
-                            Label("设置", systemImage: "gearshape")
-                        }
+                    Button {
+                        showSemesterManager = true
+                    } label: {
+                        Label("管理学期…", systemImage: "folder.badge.gearshape")
                     }
-                } label: {
-                    Image(systemName: "line.3.horizontal")
-                }
-            }
-
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                if app.isStandaloneMode && isViewingOnlySelf {
                     Button {
                         showUniversalImport = true
                     } label: {
-                        Label("导入课表", systemImage: "square.and.arrow.down")
+                        Label("从教务系统导入", systemImage: "square.and.arrow.down")
                     }
-                }
-                if isViewingOnlySelf && app.canEditTimetable {
-                    Button {
-                        showAddCourse = true
-                    } label: {
-                        Label("添加课程", systemImage: "plus")
-                    }
-                } else if let manualPeer = soleSelectedManualPeer {
-                    Button {
-                        addingManualCoursePeer = ManualPeerTarget(id: manualPeer.id)
-                    } label: {
-                        Label("添加课程", systemImage: "plus")
-                    }
-                }
-                if !app.isStandaloneMode, app.isParticipantSelected(TimetableMemberID.selfID) {
-                    Button {
-                        Task {
-                            await app.refresh()
-                            jump(to: week, animated: false)
+                } else {
+                    Menu("学年") {
+                        ForEach(years, id: \.self) { year in
+                            Toggle("\(year)学年", isOn: isYearOn(year))
                         }
+                    }
+
+                    Menu("学期") {
+                        ForEach(terms, id: \.self) { term in
+                            Toggle(term, isOn: isTermOn(term))
+                        }
+                    }
+
+                    if !app.isGraduateMode {
+                        Menu("课表") {
+                            ForEach(TableKind.allCases) { kind in
+                                Toggle(kind.title, isOn: isKindOn(kind))
+                            }
+                        }
+                    }
+                }
+
+                Section {
+                    Button {
+                        showPeerSelector = true
                     } label: {
+                        Label("多人课表", systemImage: "person.2")
+                    }
+                    if app.canEditTimetable {
+                        Button {
+                            showTimetableEdits = true
+                        } label: {
+                            Label(app.pendingTimetableEdits.isEmpty ? "我的课表修改" : "我的课表修改 · 待确认",
+                                  systemImage: "clock.arrow.circlepath")
+                        }
+                    }
+                    Button {
+                        showSettings = true
+                    } label: {
+                        Label("设置", systemImage: "gearshape")
+                    }
+                }
+            } label: {
+                Image(systemName: "line.3.horizontal")
+            }
+        }
+
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if app.isStandaloneMode && isViewingOnlySelf {
+                Button {
+                    showUniversalImport = true
+                } label: {
+                    Label("导入课表", systemImage: "square.and.arrow.down")
+                }
+            }
+            if isViewingOnlySelf && app.canEditTimetable {
+                Button {
+                    showAddCourse = true
+                } label: {
+                    Label("添加课程", systemImage: "plus")
+                }
+            } else if let manualPeer = soleSelectedManualPeer {
+                Button {
+                    addingManualCoursePeer = ManualPeerTarget(id: manualPeer.id)
+                } label: {
+                    Label("添加课程", systemImage: "plus")
+                }
+            }
+            if !app.isStandaloneMode, app.isParticipantSelected(TimetableMemberID.selfID) {
+                Button {
+                    Task {
+                        await app.refresh()
+                        jump(to: week, animated: false)
+                    }
+                } label: {
+                    Group {
                         if app.isLoading {
                             ProgressView()
+                                .controlSize(.small)
                         } else {
                             Image(systemName: "arrow.clockwise")
                         }
                     }
-                    .disabled(app.isLoading)
+                    .frame(width: 22, height: 22)
                 }
-            }
-        }
-        .sheet(item: $selection) { selection in
-            CourseDetailSheet(selection: selection)
-                .presentationDetents([.medium, .large])
-        }
-        .sheet(item: $dualSelection) { selection in
-            DualSlotDetailSheet(selection: selection)
-                .presentationDetents([.medium, .large])
-        }
-        .sheet(item: $groupSelection) { run in
-            GroupSlotDetailSheet(run: run)
-                .presentationDetents([.medium, .large])
-        }
-        .sheet(isPresented: $showAddCourse) {
-            TimetableEditSheet(operation: .add, week: week)
-        }
-        .sheet(isPresented: $showTimetableEdits) {
-            TimetableHistorySheet()
-        }
-        .sheet(isPresented: $showSettings) {
-            TimetableSettingsSheet()
-        }
-        .sheet(isPresented: $showSemesterManager) {
-            StandaloneSemesterManagerSheet()
-        }
-        .sheet(isPresented: $showUniversalImport) {
-            UniversalImportSheet {
-                jump(to: week, animated: false)
-            }
-        }
-        .sheet(isPresented: $showNotificationSetup) {
-            NotificationSetupSheet()
-        }
-        .sheet(isPresented: $showPeerSelector, onDismiss: {
-            guard let action = queuedActionAfterSelector else { return }
-            queuedActionAfterSelector = nil
-            switch action {
-            case .openShare:
-                showShareQR = true
-            case .openScanner(let peer):
-                scannerUpdatingPeer = peer
-                showScanner = true
-            case .openManualCreate:
-                showManualPeerCreate = true
-            case .openManualManage(let peerID):
-                managingManualPeer = ManualPeerTarget(id: peerID)
-            case .openCommonFree:
-                showCommonFree = true
-            }
-        }) {
-            PeerSelectorSheet(
-                week: week,
-                showWeekend: !hideWeekend,
-                participants: participants(for: week),
-                onOpenShare: { queuedActionAfterSelector = .openShare },
-                onOpenScanner: { peer in queuedActionAfterSelector = .openScanner(peer) },
-                onOpenManualCreate: { queuedActionAfterSelector = .openManualCreate },
-                onOpenManualManage: { peer in queuedActionAfterSelector = .openManualManage(peer.id) },
-                onOpenCommonFree: { queuedActionAfterSelector = .openCommonFree }
-            )
-            .presentationDetents([.medium, .large])
-        }
-        .sheet(isPresented: $showManualPeerCreate, onDismiss: {
-            guard let peerID = queuedManagePeerIDAfterCreate else { return }
-            queuedManagePeerIDAfterCreate = nil
-            managingManualPeer = ManualPeerTarget(id: peerID)
-        }) {
-            ManualPeerCreateSheet(
-                suggestedColorIndex: app.suggestedPeerColorIndex(for: app.activeTimetableSemesterID),
-                onCreated: { created in
-                    queuedManagePeerIDAfterCreate = created.id
-                }
-            )
-            .presentationDetents([.medium, .large])
-        }
-        .sheet(item: $managingManualPeer, onDismiss: {
-            guard let peer = queuedScannerPeerAfterManage else { return }
-            queuedScannerPeerAfterManage = nil
-            scannerUpdatingPeer = peer
-            showScanner = true
-        }) { target in
-            ManualPeerCourseManagerSheet(
-                peerID: target.id,
-                defaultWeek: week,
-                onRequestQRUpdate: { peer in
-                    queuedScannerPeerAfterManage = peer
-                }
-            )
-            .presentationDetents([.medium, .large])
-        }
-        .sheet(item: $addingManualCoursePeer) { target in
-            ManualPeerCourseEditorSheet(peerID: target.id, editingBlock: nil, defaultWeek: week)
-        }
-        .sheet(isPresented: $showShareQR) {
-            TimetableShareSheet()
-        }
-        .fullScreenCover(isPresented: $showScanner, onDismiss: {
-            scannerUpdatingPeer = nil
-            guard let queued = queuedImportAfterScanner else { return }
-            queuedImportAfterScanner = nil
-            pendingImport = queued
-        }) {
-            TimetableQRScannerView(updatingPeerName: scannerUpdatingPeer?.nickname) { payload in
-                queuedImportAfterScanner = DecodedPeerPayload(payload: payload, replacingPeer: scannerUpdatingPeer)
-                scannerUpdatingPeer = nil
-                showScanner = false
-            }
-        }
-        .sheet(item: $pendingImport) { decoded in
-            let activeID = app.activeTimetableSemesterID
-            let hasMatching = app.semesters.contains(where: { $0.id == decoded.payload.semesterID })
-            let targetSemID = (!activeID.isEmpty && decoded.payload.semesterID != activeID && !hasMatching)
-                ? activeID
-                : decoded.payload.semesterID
-            PeerImportConfirmSheet(
-                payload: decoded.payload,
-                activeSemesterID: activeID,
-                activeSemesterName: app.semesterName,
-                hasMatchingLocalSemester: hasMatching,
-                localWeekOneMonday: PeerTimetable.formatWeekOneMonday(app.weekOneMonday),
-                existingPeer: app.existingPeer(id: decoded.payload.memberID, semesterID: targetSemID),
-                replacingPeer: decoded.replacingPeer,
-                suggestedColorIndex: app.suggestedPeerColorIndex(for: targetSemID),
-                onSaved: { peer, isDifferentLocalSemester in
-                    if isDifferentLocalSemester, app.semesters.contains(where: { $0.id == peer.semesterID }) {
-                        crossSemesterSavedPeer = peer
-                    }
-                }
-            )
-            .presentationDetents([.medium, .large])
-        }
-        .sheet(isPresented: $showCommonFree) {
-            let active = participants(for: week)
-            let periodCount = max(active.flatMap(\.blocks).map(\.endPeriod).max() ?? 0, max(app.unitCount, 8))
-            let slots = MultiTimetablePlanner.commonFreeSlots(
-                participants: active,
-                dayCount: hideWeekend ? 5 : 7,
-                periodCount: periodCount
-            )
-            CommonFreeSlotsSheet(
-                week: week,
-                semesterName: app.semesterName,
-                participants: active,
-                slots: slots
-            )
-            .presentationDetents([.medium, .large])
-        }
-        .alert(
-            "已归档到对应学期",
-            isPresented: Binding(
-                get: { crossSemesterSavedPeer != nil },
-                set: { if !$0 { crossSemesterSavedPeer = nil } }
-            ),
-            presenting: crossSemesterSavedPeer
-        ) { peer in
-            Button("切换查看") {
-                let targetPeer = peer
-                crossSemesterSavedPeer = nil
-                Task {
-                    await app.selectSemester(targetPeer.semesterID)
-                    app.selectPeerInCurrentSemester(targetPeer.id, includeSelf: true)
-                    jump(to: week, animated: false)
-                }
-            }
-            Button("稍后", role: .cancel) {
-                crossSemesterSavedPeer = nil
-            }
-        } message: { peer in
-            Text("「\(peer.nickname)」的课表属于 \(peer.semesterName)，已自动归档到该学期。")
-        }
-        .task {
-            // 平时靠启动流程按有效期补；这里只在数据过期时兜一次
-            if app.isStale(.timetable) {
-                await app.refresh()
-            }
-        }
-        .task(id: reviewPending) {
-            guard !reviewPending, !courseReminderSuppressed else { return }
-            if !app.isDemoMode && (!NotificationSettings.hasPrompted || !UserDefaults.standard.bool(forKey: CourseActivityController.promptedKey)) {
-                showNotificationSetup = true
+                .disabled(app.isLoading)
             }
         }
     }
@@ -859,31 +757,72 @@ struct CourseDetailSheet: View {
                     }()
                     Section(block.name) {
                         if let owner = selection.ownerName {
-                            LabeledContent("成员", value: owner)
+                            LabeledContent {
+                                Text(owner)
+                            } label: {
+                                detailLabel("成员", systemImage: "person")
+                            }
                         }
-                        LabeledContent("时间", value: "周\(block.weekdayLabel) \(block.periodText)")
-                        LabeledContent("周次", value: block.weeksText)
-                        LabeledContent("教室", value: block.room.isEmpty ? "—" : block.room)
-                        LabeledContent("教师", value: block.teacher.isEmpty ? "—" : block.teacher)
+                        LabeledContent {
+                            Text("周\(block.weekdayLabel) \(block.periodText)")
+                        } label: {
+                            detailLabel("时间", systemImage: "clock")
+                        }
+                        LabeledContent {
+                            Text(block.weeksText)
+                        } label: {
+                            detailLabel("周次", systemImage: "calendar")
+                        }
+                        LabeledContent {
+                            Text(block.room.isEmpty ? "—" : block.room)
+                        } label: {
+                            detailLabel("教室", systemImage: "mappin.and.ellipse")
+                        }
+                        LabeledContent {
+                            Text(block.teacher.isEmpty ? "—" : block.teacher)
+                        } label: {
+                            detailLabel("教师", systemImage: "person.text.rectangle")
+                        }
                         if !selection.readOnly, !block.courseKey.hasPrefix("local-"), !block.courseKey.isEmpty {
-                            LabeledContent("课程号", value: block.courseKey)
+                            LabeledContent {
+                                Text(block.courseKey)
+                            } label: {
+                                detailLabel("课程号", systemImage: "number")
+                            }
                         }
                         if !selection.readOnly {
                             Button {
                                 addingDDLForCourse = block.name
                             } label: {
-                                Label("为此课程添加作业 / DDL", systemImage: "checklist")
+                                detailLabel("为此课程添加作业 / DDL", systemImage: "checklist", tint: .accentColor)
                             }
                         }
                         if !selection.readOnly, app.canEditTimetable {
-                            Button("修改课程") { editMode = .move(block) }
-                            Button(block.courseKey.hasPrefix("local-") ? "删除课程" : "从我的课表移除",
-                                   role: .destructive) { editMode = .remove(block) }
+                            Button {
+                                editMode = .move(block)
+                            } label: {
+                                detailLabel("修改课程", systemImage: "pencil", tint: .accentColor)
+                            }
+                            Button(role: .destructive) {
+                                editMode = .remove(block)
+                            } label: {
+                                detailLabel(
+                                    block.courseKey.hasPrefix("local-") ? "删除课程" : "从我的课表移除",
+                                    systemImage: "trash",
+                                    tint: .red
+                                )
+                            }
                         } else if let peerID = selection.manualPeerID {
-                            Button("编辑课程") { editingManualBlock = block }
-                            Button("删除课程", role: .destructive) {
+                            Button {
+                                editingManualBlock = block
+                            } label: {
+                                detailLabel("编辑课程", systemImage: "pencil", tint: .accentColor)
+                            }
+                            Button(role: .destructive) {
                                 app.removeManualPeerCourse(peerID: peerID, occurrenceIDs: block.occurrenceIDs)
                                 dismiss()
+                            } label: {
+                                detailLabel("删除课程", systemImage: "trash", tint: .red)
                             }
                         }
                     }
@@ -920,10 +859,220 @@ struct CourseDetailSheet: View {
             }
         }
     }
+
+    private func detailIcon(_ systemName: String, tint: Color = .secondary) -> some View {
+        Image(systemName: systemName)
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(width: 20, alignment: .center)
+    }
+
+    private func detailLabel(_ title: String, systemImage: String, tint: Color = .secondary) -> some View {
+        HStack(spacing: 10) {
+            detailIcon(systemImage, tint: tint)
+            Text(title)
+        }
+    }
+}
+
+private struct ConditionalNavigationTitle: ViewModifier {
+    let enabled: Bool
+    let title: String
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+        } else {
+            content
+        }
+    }
+}
+
+private struct TimetableToolbarModifier<ToolbarBody: ToolbarContent>: ViewModifier {
+    let enabled: Bool
+    @ToolbarContentBuilder let toolbarBody: () -> ToolbarBody
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            content.toolbar(content: toolbarBody)
+        } else {
+            content
+        }
+    }
+}
+
+private struct TimetablePeerSheetsModifier: ViewModifier {
+    @EnvironmentObject private var app: AppState
+
+    let week: Int
+    let hideWeekend: Bool
+    let participants: [TimetableParticipant]
+
+    @Binding var showPeerSelector: Bool
+    @Binding var showManualPeerCreate: Bool
+    @Binding var managingManualPeer: ManualPeerTarget?
+    @Binding var addingManualCoursePeer: ManualPeerTarget?
+    @Binding var showShareQR: Bool
+    @Binding var showScanner: Bool
+    @Binding var scannerUpdatingPeer: PeerTimetable?
+    @Binding var pendingImport: DecodedPeerPayload?
+    @Binding var queuedImportAfterScanner: DecodedPeerPayload?
+    @Binding var queuedManagePeerIDAfterCreate: String?
+    @Binding var queuedActionAfterSelector: TimetableView.PeerSelectorNextAction?
+    @Binding var queuedScannerPeerAfterManage: PeerTimetable?
+    @Binding var crossSemesterSavedPeer: PeerTimetable?
+    @Binding var showCommonFree: Bool
+    let onJumpWeek: (Int, Bool) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $showPeerSelector, onDismiss: {
+                guard let action = queuedActionAfterSelector else { return }
+                queuedActionAfterSelector = nil
+                switch action {
+                case .openShare:
+                    showShareQR = true
+                case .openScanner(let peer):
+                    scannerUpdatingPeer = peer
+                    showScanner = true
+                case .openManualCreate:
+                    showManualPeerCreate = true
+                case .openManualManage(let peerID):
+                    managingManualPeer = ManualPeerTarget(id: peerID)
+                case .openCommonFree:
+                    showCommonFree = true
+                }
+            }) {
+                PeerSelectorSheet(
+                    week: week,
+                    showWeekend: !hideWeekend,
+                    participants: participants,
+                    onOpenShare: { queuedActionAfterSelector = .openShare },
+                    onOpenScanner: { peer in queuedActionAfterSelector = .openScanner(peer) },
+                    onOpenManualCreate: { queuedActionAfterSelector = .openManualCreate },
+                    onOpenManualManage: { peer in queuedActionAfterSelector = .openManualManage(peer.id) },
+                    onOpenCommonFree: { queuedActionAfterSelector = .openCommonFree }
+                )
+                .presentationDetents([.medium, .large])
+            }
+            .sheet(isPresented: $showManualPeerCreate, onDismiss: {
+                guard let peerID = queuedManagePeerIDAfterCreate else { return }
+                queuedManagePeerIDAfterCreate = nil
+                managingManualPeer = ManualPeerTarget(id: peerID)
+            }) {
+                ManualPeerCreateSheet(
+                    suggestedColorIndex: app.suggestedPeerColorIndex(for: app.activeTimetableSemesterID),
+                    onCreated: { created in
+                        queuedManagePeerIDAfterCreate = created.id
+                    }
+                )
+                .presentationDetents([.medium, .large])
+            }
+            .sheet(item: $managingManualPeer, onDismiss: {
+                guard let peer = queuedScannerPeerAfterManage else { return }
+                queuedScannerPeerAfterManage = nil
+                scannerUpdatingPeer = peer
+                showScanner = true
+            }) { target in
+                ManualPeerCourseManagerSheet(
+                    peerID: target.id,
+                    defaultWeek: week,
+                    onRequestQRUpdate: { peer in
+                        queuedScannerPeerAfterManage = peer
+                    }
+                )
+                .presentationDetents([.medium, .large])
+            }
+            .sheet(item: $addingManualCoursePeer) { target in
+                ManualPeerCourseEditorSheet(peerID: target.id, editingBlock: nil, defaultWeek: week)
+            }
+            .sheet(isPresented: $showShareQR) {
+                TimetableShareSheet()
+            }
+            .fullScreenCover(isPresented: $showScanner, onDismiss: {
+                scannerUpdatingPeer = nil
+                guard let queued = queuedImportAfterScanner else { return }
+                queuedImportAfterScanner = nil
+                pendingImport = queued
+            }) {
+                TimetableQRScannerView(updatingPeerName: scannerUpdatingPeer?.nickname) { payload in
+                    queuedImportAfterScanner = DecodedPeerPayload(payload: payload, replacingPeer: scannerUpdatingPeer)
+                    scannerUpdatingPeer = nil
+                    showScanner = false
+                }
+            }
+            .sheet(item: $pendingImport) { decoded in
+                let activeID = app.activeTimetableSemesterID
+                let hasMatching = app.semesters.contains(where: { $0.id == decoded.payload.semesterID })
+                let targetSemID = (!activeID.isEmpty && decoded.payload.semesterID != activeID && !hasMatching)
+                    ? activeID
+                    : decoded.payload.semesterID
+                PeerImportConfirmSheet(
+                    payload: decoded.payload,
+                    activeSemesterID: activeID,
+                    activeSemesterName: app.semesterName,
+                    hasMatchingLocalSemester: hasMatching,
+                    localWeekOneMonday: PeerTimetable.formatWeekOneMonday(app.weekOneMonday),
+                    existingPeer: app.existingPeer(id: decoded.payload.memberID, semesterID: targetSemID),
+                    replacingPeer: decoded.replacingPeer,
+                    suggestedColorIndex: app.suggestedPeerColorIndex(for: targetSemID),
+                    onSaved: { peer, isDifferentLocalSemester in
+                        if isDifferentLocalSemester, app.semesters.contains(where: { $0.id == peer.semesterID }) {
+                            crossSemesterSavedPeer = peer
+                        }
+                    }
+                )
+                .presentationDetents([.medium, .large])
+            }
+            .sheet(isPresented: $showCommonFree) {
+                let periodCount = max(participants.flatMap(\.blocks).map(\.endPeriod).max() ?? 0, max(app.unitCount, 8))
+                let slots = MultiTimetablePlanner.commonFreeSlots(
+                    participants: participants,
+                    dayCount: hideWeekend ? 5 : 7,
+                    periodCount: periodCount
+                )
+                CommonFreeSlotsSheet(
+                    week: week,
+                    semesterName: app.semesterName,
+                    participants: participants,
+                    slots: slots
+                )
+                .presentationDetents([.medium, .large])
+            }
+            .alert(
+                "已归档到对应学期",
+                isPresented: Binding(
+                    get: { crossSemesterSavedPeer != nil },
+                    set: { if !$0 { crossSemesterSavedPeer = nil } }
+                ),
+                presenting: crossSemesterSavedPeer
+            ) { peer in
+                Button("切换查看") {
+                    let targetPeer = peer
+                    crossSemesterSavedPeer = nil
+                    Task {
+                        await app.selectSemester(targetPeer.semesterID)
+                        app.selectPeerInCurrentSemester(targetPeer.id, includeSelf: true)
+                        onJumpWeek(week, false)
+                    }
+                }
+                Button("稍后", role: .cancel) {
+                    crossSemesterSavedPeer = nil
+                }
+            } message: { peer in
+                Text("「\(peer.nickname)」的课表属于 \(peer.semesterName)，已自动归档到该学期。")
+            }
+    }
 }
 
 /// 窄屏底栏「课表 / 日程」二级分段切换容器。
 struct TimetableScheduleHubView: View {
+    static let segmentStorageKey = "timetableHubSegment"
+
     enum Segment: String, CaseIterable, Identifiable {
         case timetable
         case schedule
@@ -939,21 +1088,45 @@ struct TimetableScheduleHubView: View {
     }
 
     @Binding var visibleWeek: Int?
-    @State private var segment: Segment = .timetable
+    @AppStorage(TimetableScheduleHubView.segmentStorageKey) private var segment: Segment = .timetable
+    @State private var hasMountedTimetable = false
+    @State private var hasMountedSchedule = false
 
     var body: some View {
         NavigationStack {
-            Group {
-                if segment == .timetable {
+            ZStack {
+                if hasMountedTimetable || segment == .timetable {
+                    let isActive = segment == .timetable
                     TimetableView(
                         visibleWeek: $visibleWeek,
                         embedsNavigationStack: false,
-                        showsNavigationTitle: false
+                        showsNavigationTitle: false,
+                        showsToolbar: isActive,
+                        isActiveInHub: isActive
                     )
-                } else {
-                    ScheduleView(initialMode: .day, embeddedInTimetableTab: true)
+                    .opacity(isActive ? 1 : 0)
+                    .allowsHitTesting(isActive)
+                    .accessibilityHidden(!isActive)
+                    .zIndex(isActive ? 1 : 0)
+                }
+
+                if hasMountedSchedule || segment == .schedule {
+                    let isActive = segment == .schedule
+                    ScheduleView(
+                        initialMode: .day,
+                        embeddedInTimetableTab: true,
+                        showsToolbar: isActive,
+                        isActiveInHub: isActive
+                    )
+                    .opacity(isActive ? 1 : 0)
+                    .allowsHitTesting(isActive)
+                    .accessibilityHidden(!isActive)
+                    .zIndex(isActive ? 1 : 0)
                 }
             }
+            .animation(.easeOut(duration: 0.14), value: segment)
+            .navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     Picker("视图切换", selection: $segment) {
@@ -962,7 +1135,28 @@ struct TimetableScheduleHubView: View {
                         }
                     }
                     .pickerStyle(.segmented)
-                    .frame(width: 156)
+                    .frame(width: 120)
+                }
+            }
+            .onAppear {
+                if segment == .timetable {
+                    hasMountedTimetable = true
+                } else {
+                    hasMountedSchedule = true
+                }
+            }
+            .task {
+                // 空闲时在后台静默预热另一页，避免首次点击分段时卡顿
+                try? await Task.sleep(for: .milliseconds(350))
+                guard !Task.isCancelled else { return }
+                hasMountedTimetable = true
+                hasMountedSchedule = true
+            }
+            .onChange(of: segment) { _, next in
+                if next == .timetable {
+                    hasMountedTimetable = true
+                } else {
+                    hasMountedSchedule = true
                 }
             }
         }

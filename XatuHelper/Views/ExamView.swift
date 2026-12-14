@@ -322,16 +322,17 @@ struct ExamView: View {
                 }
                 Spacer(minLength: 0)
                 if let custom = item.scheduleItem, custom.kind == .onlineExam {
-                    Button {
-                        app.toggleScheduleItemCompleted(id: custom.id)
-                    } label: {
-                        Image(systemName: custom.isCompleted ? "checkmark.circle.fill" : "circle")
-                            .font(.system(size: 24))
-                            .foregroundStyle(custom.isCompleted ? tint : .secondary)
-                            .frame(width: 48, height: 48)
+                    DeadlineCheckButton(
+                        isCompleted: custom.isCompleted,
+                        tint: tint,
+                        uncheckedTint: .secondary,
+                        size: 24,
+                        hitTarget: 48
+                    ) {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                            app.toggleScheduleItemCompleted(id: custom.id)
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(custom.isCompleted ? "标记未完成" : "标记已完成")
                 } else {
                     Image(systemName: "calendar.badge.clock")
                         .font(.system(size: 22, weight: .semibold))
@@ -411,15 +412,17 @@ struct ExamView: View {
         if let custom = item.scheduleItem {
             HStack(alignment: .top, spacing: 10) {
                 if custom.kind == .onlineExam {
-                    Button {
-                        app.toggleScheduleItemCompleted(id: custom.id)
-                    } label: {
-                        Image(systemName: custom.isCompleted ? "checkmark.circle.fill" : "circle")
-                            .font(.title3)
-                            .foregroundStyle(custom.isCompleted ? CampusFeatureColors.exam : .secondary)
+                    DeadlineCheckButton(
+                        isCompleted: custom.isCompleted,
+                        tint: CampusFeatureColors.exam,
+                        uncheckedTint: .secondary,
+                        size: 20,
+                        hitTarget: 28
+                    ) {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                            app.toggleScheduleItemCompleted(id: custom.id)
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .padding(.top, 1)
                 }
                 examDetails(item, pending: pending, countdown: countdown)
                     .contentShape(Rectangle())

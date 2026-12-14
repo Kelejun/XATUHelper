@@ -93,11 +93,123 @@ struct ScheduleItem: Identifiable, Codable, Hashable {
     var isCompleted: Bool = false
     var completedAt: Date? = nil
     var manualCompleted: Bool = false
+    var manualDeadline: Bool = false
     var source: ScheduleItemSource = .manual
     var externalID: String? = nil
     var sourceURL: String? = nil
     var createdAt: Date = Date()
     var updatedAt: Date = Date()
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case kind
+        case title
+        case courseName
+        case startDate
+        case endDate
+        case deadline
+        case deadlineAnchor
+        case remainingSecondsAtSync
+        case remoteStatusText
+        case isAllDay
+        case location
+        case seat
+        case durationMinutes
+        case remainingTaskCount
+        case note
+        case isCompleted
+        case completedAt
+        case manualCompleted
+        case manualDeadline
+        case source
+        case externalID
+        case sourceURL
+        case createdAt
+        case updatedAt
+    }
+
+    init(
+        id: String = UUID().uuidString,
+        kind: ScheduleItemKind,
+        title: String,
+        courseName: String = "",
+        startDate: Date? = nil,
+        endDate: Date? = nil,
+        deadline: Date? = nil,
+        deadlineAnchor: Date? = nil,
+        remainingSecondsAtSync: TimeInterval? = nil,
+        remoteStatusText: String? = nil,
+        isAllDay: Bool = false,
+        location: String = "",
+        seat: String = "",
+        durationMinutes: Int? = nil,
+        remainingTaskCount: Int? = nil,
+        note: String = "",
+        isCompleted: Bool = false,
+        completedAt: Date? = nil,
+        manualCompleted: Bool = false,
+        manualDeadline: Bool = false,
+        source: ScheduleItemSource = .manual,
+        externalID: String? = nil,
+        sourceURL: String? = nil,
+        createdAt: Date = Date(),
+        updatedAt: Date = Date()
+    ) {
+        self.id = id
+        self.kind = kind
+        self.title = title
+        self.courseName = courseName
+        self.startDate = startDate
+        self.endDate = endDate
+        self.deadline = deadline
+        self.deadlineAnchor = deadlineAnchor
+        self.remainingSecondsAtSync = remainingSecondsAtSync
+        self.remoteStatusText = remoteStatusText
+        self.isAllDay = isAllDay
+        self.location = location
+        self.seat = seat
+        self.durationMinutes = durationMinutes
+        self.remainingTaskCount = remainingTaskCount
+        self.note = note
+        self.isCompleted = isCompleted
+        self.completedAt = completedAt
+        self.manualCompleted = manualCompleted
+        self.manualDeadline = manualDeadline
+        self.source = source
+        self.externalID = externalID
+        self.sourceURL = sourceURL
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
+        kind = try container.decode(ScheduleItemKind.self, forKey: .kind)
+        title = try container.decode(String.self, forKey: .title)
+        courseName = try container.decodeIfPresent(String.self, forKey: .courseName) ?? ""
+        startDate = try container.decodeIfPresent(Date.self, forKey: .startDate)
+        endDate = try container.decodeIfPresent(Date.self, forKey: .endDate)
+        deadline = try container.decodeIfPresent(Date.self, forKey: .deadline)
+        deadlineAnchor = try container.decodeIfPresent(Date.self, forKey: .deadlineAnchor)
+        remainingSecondsAtSync = try container.decodeIfPresent(TimeInterval.self, forKey: .remainingSecondsAtSync)
+        remoteStatusText = try container.decodeIfPresent(String.self, forKey: .remoteStatusText)
+        isAllDay = try container.decodeIfPresent(Bool.self, forKey: .isAllDay) ?? false
+        location = try container.decodeIfPresent(String.self, forKey: .location) ?? ""
+        seat = try container.decodeIfPresent(String.self, forKey: .seat) ?? ""
+        durationMinutes = try container.decodeIfPresent(Int.self, forKey: .durationMinutes)
+        remainingTaskCount = try container.decodeIfPresent(Int.self, forKey: .remainingTaskCount)
+        note = try container.decodeIfPresent(String.self, forKey: .note) ?? ""
+        isCompleted = try container.decodeIfPresent(Bool.self, forKey: .isCompleted) ?? false
+        completedAt = try container.decodeIfPresent(Date.self, forKey: .completedAt)
+        manualCompleted = try container.decodeIfPresent(Bool.self, forKey: .manualCompleted) ?? false
+        manualDeadline = try container.decodeIfPresent(Bool.self, forKey: .manualDeadline) ?? false
+        source = try container.decodeIfPresent(ScheduleItemSource.self, forKey: .source) ?? .manual
+        externalID = try container.decodeIfPresent(String.self, forKey: .externalID)
+        sourceURL = try container.decodeIfPresent(String.self, forKey: .sourceURL)
+        createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
+    }
 
     /// 实际生效的截止时间：优先显式截止时间，其次由“基准时刻 + 同步时相对剩余时间”推算。
     var resolvedDeadline: Date? {
@@ -182,11 +294,7 @@ struct ScheduleItem: Identifiable, Codable, Hashable {
             noteParts.append("限时 \(durationMinutes) 分钟")
         }
         if kind == .onlineExam, let ddl = resolvedDeadline {
-            let formatter = DateFormatter()
-            formatter.calendar = calendar
-            formatter.timeZone = calendar.timeZone
-            formatter.locale = Locale(identifier: "zh_CN")
-            formatter.dateFormat = "M月d日 HH:mm"
+            let formatter = Self.deadlineNoteFormatter(for: calendar)
             noteParts.append("\(formatter.string(from: ddl)) 截止")
         }
         let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -210,17 +318,8 @@ struct ScheduleItem: Identifiable, Codable, Hashable {
     }
 
     private func formattedExamTime(in calendar: Calendar) -> String {
-        let dayFormatter = DateFormatter()
-        dayFormatter.calendar = calendar
-        dayFormatter.timeZone = calendar.timeZone
-        dayFormatter.locale = Locale(identifier: "en_US_POSIX")
-        dayFormatter.dateFormat = "yyyy-MM-dd"
-
-        let hmFormatter = DateFormatter()
-        hmFormatter.calendar = calendar
-        hmFormatter.timeZone = calendar.timeZone
-        hmFormatter.locale = Locale(identifier: "en_US_POSIX")
-        hmFormatter.dateFormat = "HH:mm"
+        let dayFormatter = Self.examDayFormatter(for: calendar)
+        let hmFormatter = Self.examHMFormatter(for: calendar)
 
         if kind == .customExam, let start = startDate {
             let dayText = dayFormatter.string(from: start)
@@ -247,6 +346,69 @@ struct ScheduleItem: Identifiable, Codable, Hashable {
             return "\(dayFormatter.string(from: start)) \(hmFormatter.string(from: start))"
         }
         return ""
+    }
+
+    private static let cachedDeadlineNoteFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = ExamRecord.campusCalendar
+        formatter.timeZone = ExamRecord.campusCalendar.timeZone
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "M月d日 HH:mm"
+        return formatter
+    }()
+
+    private static let cachedExamDayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = ExamRecord.campusCalendar
+        formatter.timeZone = ExamRecord.campusCalendar.timeZone
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
+    private static let cachedExamHMFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = ExamRecord.campusCalendar
+        formatter.timeZone = ExamRecord.campusCalendar.timeZone
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "HH:mm"
+        return formatter
+    }()
+
+    private static func deadlineNoteFormatter(for calendar: Calendar) -> DateFormatter {
+        if calendar == ExamRecord.campusCalendar {
+            return cachedDeadlineNoteFormatter
+        }
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "M月d日 HH:mm"
+        return formatter
+    }
+
+    private static func examDayFormatter(for calendar: Calendar) -> DateFormatter {
+        if calendar == ExamRecord.campusCalendar {
+            return cachedExamDayFormatter
+        }
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }
+
+    private static func examHMFormatter(for calendar: Calendar) -> DateFormatter {
+        if calendar == ExamRecord.campusCalendar {
+            return cachedExamHMFormatter
+        }
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "HH:mm"
+        return formatter
     }
 }
 
@@ -497,16 +659,30 @@ enum ScheduleAggregator {
         items: [ScheduleItem],
         calendar: Calendar = ExamRecord.campusCalendar
     ) -> Bool {
-        !daySchedule(
-            for: date,
-            occurrences: occurrences,
-            weekOneMonday: weekOneMonday,
-            periodSchedule: periodSchedule,
-            hideRemoteCourses: hideRemoteCourses,
-            officialExams: officialExams,
-            items: items,
-            calendar: calendar
-        ).isEmpty
+        let dayStart = calendar.startOfDay(for: date)
+        let weekday = isoWeekday(of: dayStart, in: calendar)
+        let week = weekIndex(of: dayStart, monday: weekOneMonday, in: calendar)
+
+        if TimetableDates.weeks.contains(week),
+           occurrences.contains(where: {
+               $0.day == weekday
+                   && $0.weeks.contains(week)
+                   && TimetableDisplaySettings.shouldDisplay($0, hideRemoteCourses: hideRemoteCourses)
+           }) {
+            return true
+        }
+
+        if officialExams.contains(where: { exam in
+            guard let examDay = exam.dayDate(in: calendar),
+                  calendar.isDate(examDay, inSameDayAs: dayStart) else {
+                return false
+            }
+            return exam.startDate(in: calendar) != nil
+        }) {
+            return true
+        }
+
+        return items.contains { $0.occurs(on: dayStart, in: calendar) }
     }
 
     /// 跨天 DDL 分组：已逾期 → 今天截止 → 3 天内 → 7 天内 → 更晚 → 未设截止时间。
@@ -663,5 +839,89 @@ enum ScheduleAggregator {
                 return lhs.exam.course < rhs.exam.course
             }
             .first
+    }
+}
+
+/// 预计算的日历活动索引，供周历分页条 O(1) 查询课程与教务考试红点。
+struct ScheduleActivityIndex: Equatable {
+    let courseWeekdaysByWeek: [Int: Set<Int>]
+    let examDays: Set<Date>
+
+    init(
+        occurrences: [CourseOccurrence],
+        hideRemoteCourses: Bool,
+        officialExams: [ExamRecord],
+        calendar: Calendar = ExamRecord.campusCalendar
+    ) {
+        var weekMap: [Int: Set<Int>] = [:]
+        for occ in occurrences where TimetableDisplaySettings.shouldDisplay(occ, hideRemoteCourses: hideRemoteCourses) {
+            for week in occ.weeks where TimetableDates.weeks.contains(week) {
+                weekMap[week, default: []].insert(occ.day)
+            }
+        }
+        self.courseWeekdaysByWeek = weekMap
+
+        var days = Set<Date>()
+        for exam in officialExams {
+            if let examDay = exam.dayDate(in: calendar), exam.startDate(in: calendar) != nil {
+                days.insert(calendar.startOfDay(for: examDay))
+            }
+        }
+        self.examDays = days
+    }
+
+    func hasActivity(
+        on date: Date,
+        weekOneMonday: Date,
+        items: [ScheduleItem],
+        calendar: Calendar = ExamRecord.campusCalendar
+    ) -> Bool {
+        let dayStart = calendar.startOfDay(for: date)
+        let weekday = ScheduleAggregator.isoWeekday(of: dayStart, in: calendar)
+        let week = ScheduleAggregator.weekIndex(of: dayStart, monday: weekOneMonday, in: calendar)
+        if TimetableDates.weeks.contains(week), courseWeekdaysByWeek[week]?.contains(weekday) == true {
+            return true
+        }
+        if examDays.contains(dayStart) {
+            return true
+        }
+        return items.contains { $0.occurs(on: dayStart, in: calendar) }
+    }
+}
+
+/// 课程建议匹配排序器：精确/前缀/包含匹配课程名及标题命中课程置顶。
+enum ScheduleCourseMatcher {
+    static func ranked(candidates: [String], courseName: String, title: String = "") -> [String] {
+        var seen = Set<String>()
+        let unique = candidates
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+
+        let queryCourse = courseName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let queryTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        return unique.sorted { lhs, rhs in
+            let lRank = matchRank(candidate: lhs, queryCourse: queryCourse, queryTitle: queryTitle)
+            let rRank = matchRank(candidate: rhs, queryCourse: queryCourse, queryTitle: queryTitle)
+            if lRank != rRank { return lRank < rRank }
+            return lhs.localizedStandardCompare(rhs) == .orderedAscending
+        }
+    }
+
+    private static func matchRank(candidate: String, queryCourse: String, queryTitle: String) -> Int {
+        let lowCandidate = candidate.lowercased()
+        let lowCourse = queryCourse.lowercased()
+        if !lowCourse.isEmpty {
+            if lowCandidate == lowCourse { return 0 }
+            if lowCandidate.hasPrefix(lowCourse) || lowCourse.hasPrefix(lowCandidate) { return 1 }
+            if lowCandidate.contains(lowCourse) || lowCourse.contains(lowCandidate) { return 2 }
+        }
+        let lowTitle = queryTitle.lowercased()
+        if !lowTitle.isEmpty {
+            if lowTitle.contains(lowCandidate) || (lowCandidate.count >= 2 && lowCandidate.contains(lowTitle)) {
+                return 3
+            }
+        }
+        return 4
     }
 }

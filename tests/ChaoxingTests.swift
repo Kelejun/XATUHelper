@@ -11,6 +11,7 @@ struct ChaoxingTests {
         testCookieHelper()
         testSyncEngineMerge()
         testDeadlineNoDeadlineBucket()
+        testAutoSyncThrottleAndManualDeadlinePreservation()
         print("Passed ChaoxingTests")
     }
 
@@ -360,5 +361,84 @@ struct ChaoxingTests {
         let buckets = ScheduleAggregator.deadlineBuckets(from: [studyNoDDL, hwWithDDL], now: now)
         precondition(buckets.map(\.urgency) == [.today, .noDeadline])
         precondition(buckets.last?.items.map(\.id) == ["cx-course-1-1"])
+    }
+
+    private static func testAutoSyncThrottleAndManualDeadlinePreservation() {
+        let now = Date(timeIntervalSince1970: 1_797_300_000)
+        precondition(ChaoxingSyncEngine.shouldAutoSync(lastSyncedAt: nil, now: now) == true)
+        precondition(ChaoxingSyncEngine.shouldAutoSync(lastSyncedAt: now.addingTimeInterval(-59 * 60), now: now) == false)
+        precondition(ChaoxingSyncEngine.shouldAutoSync(lastSyncedAt: now.addingTimeInterval(-60 * 60), now: now) == true)
+
+        let customDeadline = now.addingTimeInterval(48 * 3600)
+        let manualDDLTask = ScheduleItem(
+            id: "cx-work-2001",
+            kind: .homework,
+            title: "定制截止时间作业",
+            courseName: "高等数学",
+            deadline: customDeadline,
+            manualDeadline: true,
+            source: .chaoxing,
+            externalID: "work:2001"
+        )
+        let clearedDDLTask = ScheduleItem(
+            id: "cx-work-2002",
+            kind: .homework,
+            title: "用户主动清空截止时间",
+            courseName: "高等数学",
+            deadline: nil,
+            manualDeadline: true,
+            source: .chaoxing,
+            externalID: "work:2002"
+        )
+        let autoDDLTask = ScheduleItem(
+            id: "cx-work-2003",
+            kind: .homework,
+            title: "跟随远端作业",
+            courseName: "高等数学",
+            deadline: now.addingTimeInterval(3600),
+            manualDeadline: false,
+            source: .chaoxing,
+            externalID: "work:2003"
+        )
+
+        let remoteTasks = [
+            ChaoxingRawTask(
+                taskRefID: 2001, courseID: 1, title: "定制截止时间作业", courseName: "高等数学",
+                rawStatus: "未提交", status: .notStarted, remainingSeconds: 7200,
+                sourceURL: "https://mooc1-api.chaoxing.com/work/2001", isExam: false
+            ),
+            ChaoxingRawTask(
+                taskRefID: 2002, courseID: 1, title: "用户主动清空截止时间", courseName: "高等数学",
+                rawStatus: "未提交", status: .notStarted, remainingSeconds: 7200,
+                sourceURL: "https://mooc1-api.chaoxing.com/work/2002", isExam: false
+            ),
+            ChaoxingRawTask(
+                taskRefID: 2003, courseID: 1, title: "跟随远端作业", courseName: "高等数学",
+                rawStatus: "未提交", status: .notStarted, remainingSeconds: 10800,
+                sourceURL: "https://mooc1-api.chaoxing.com/work/2003", isExam: false
+            )
+        ]
+
+        let merged = ChaoxingSyncEngine.merge(
+            existingItems: [manualDDLTask, clearedDDLTask, autoDDLTask],
+            homework: remoteTasks,
+            exams: [],
+            courses: [],
+            measuredAt: now,
+            tasksSucceeded: true,
+            coursesSucceeded: true
+        )
+
+        let item2001 = merged.first(where: { $0.externalID == "work:2001" })!
+        precondition(item2001.manualDeadline == true)
+        precondition(item2001.resolvedDeadline == customDeadline)
+
+        let item2002 = merged.first(where: { $0.externalID == "work:2002" })!
+        precondition(item2002.manualDeadline == true)
+        precondition(item2002.resolvedDeadline == nil)
+
+        let item2003 = merged.first(where: { $0.externalID == "work:2003" })!
+        precondition(item2003.manualDeadline == false)
+        precondition(item2003.resolvedDeadline == now.addingTimeInterval(10800))
     }
 }

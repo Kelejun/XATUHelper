@@ -125,6 +125,7 @@ struct MainTabView: View {
     @State private var sidebarSelection: CampusPage? = .home
     @State private var preferredCompactColumn: NavigationSplitViewColumn = .detail
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @AppStorage(TimetableScheduleHubView.segmentStorageKey) private var timetableHubSegmentRaw: String = TimetableScheduleHubView.Segment.timetable.rawValue
 
     enum Tab: Hashable {
         case home, timetable, info, settings
@@ -148,6 +149,7 @@ struct MainTabView: View {
             guard url.scheme == "xatuhelper", url.host == "timetable" else { return }
             timetableWeek = nil
             showsSettings = false
+            timetableHubSegmentRaw = TimetableScheduleHubView.Segment.timetable.rawValue
             sidebarSelection = .timetable
             selection = .timetable
         }
@@ -235,11 +237,14 @@ struct MainTabView: View {
     private func navigateToPage(_ resolved: CampusPage) {
         if resolved == .timetable {
             timetableWeek = nil
+            timetableHubSegmentRaw = TimetableScheduleHubView.Segment.timetable.rawValue
+        } else if resolved == .schedule {
+            timetableHubSegmentRaw = TimetableScheduleHubView.Segment.schedule.rawValue
         }
         sidebarSelection = resolved
         switch resolved {
         case .home: selection = .home
-        case .timetable: selection = .timetable
+        case .timetable, .schedule: selection = .timetable
         case .settings: selection = app.isStandaloneMode ? .settings : .info
         default: selection = .info
         }

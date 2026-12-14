@@ -179,5 +179,85 @@ struct ScheduleTests {
             calendar: calendar
         )
         precondition(next2?.exam.id == "off-1")
+
+        // 6. 旧版 JSON（不含 manualDeadline）向前兼容解码与往返
+        let legacyJSON = """
+        {
+          "id": "legacy-hw-1",
+          "kind": "homework",
+          "title": "旧版作业",
+          "courseName": "高等数学",
+          "isAllDay": false,
+          "location": "学习通",
+          "seat": "",
+          "note": "",
+          "isCompleted": false,
+          "manualCompleted": false,
+          "source": "chaoxing"
+        }
+        """
+        let legacyDecoded = try! decoder.decode(ScheduleItem.self, from: Data(legacyJSON.utf8))
+        precondition(legacyDecoded.id == "legacy-hw-1")
+        precondition(legacyDecoded.manualDeadline == false)
+
+        var manualDDLItem = legacyDecoded
+        manualDDLItem.manualDeadline = true
+        manualDDLItem.deadline = deadlineDate
+        let roundTripData = try! encoder.encode(manualDDLItem)
+        let roundTripItem = try! decoder.decode(ScheduleItem.self, from: roundTripData)
+        precondition(roundTripItem.manualDeadline == true)
+        precondition(roundTripItem.deadline == deadlineDate)
+
+        // 7. hasActivity 与 ScheduleActivityIndex 一致性
+        let activityIndex = ScheduleActivityIndex(
+            occurrences: occurrences,
+            hideRemoteCourses: true,
+            officialExams: [officialExam],
+            calendar: calendar
+        )
+        let itemsForActivity = [cetExam, allDayEvent, timedEvent, todayDDL]
+        for dayShift in -2...5 {
+            let probeDay = calendar.date(byAdding: .day, value: dayShift, to: monday)!
+            let dayResult = ScheduleAggregator.daySchedule(
+                for: probeDay,
+                occurrences: occurrences,
+                weekOneMonday: monday,
+                periodSchedule: .xatuDefault,
+                hideRemoteCourses: true,
+                officialExams: [officialExam],
+                items: itemsForActivity,
+                calendar: calendar
+            )
+            let shortCircuit = ScheduleAggregator.hasActivity(
+                on: probeDay,
+                occurrences: occurrences,
+                weekOneMonday: monday,
+                periodSchedule: .xatuDefault,
+                hideRemoteCourses: true,
+                officialExams: [officialExam],
+                items: itemsForActivity,
+                calendar: calendar
+            )
+            let indexed = activityIndex.hasActivity(
+                on: probeDay,
+                weekOneMonday: monday,
+                items: itemsForActivity,
+                calendar: calendar
+            )
+            precondition(shortCircuit == !dayResult.isEmpty)
+            precondition(indexed == !dayResult.isEmpty)
+        }
+
+        // 8. ScheduleCourseMatcher 匹配排序
+        let candidates = ["大学英语", "数据结构与算法", "信号与系统(2026秋)", "数据结构", "离散数学"]
+        let exactFirst = ScheduleCourseMatcher.ranked(candidates: candidates, courseName: "数据结构")
+        precondition(exactFirst.first == "数据结构")
+        precondition(exactFirst[1] == "数据结构与算法")
+
+        let containsFirst = ScheduleCourseMatcher.ranked(candidates: candidates, courseName: "信号与系统")
+        precondition(containsFirst.first == "信号与系统(2026秋)")
+
+        let titleAssisted = ScheduleCourseMatcher.ranked(candidates: candidates, courseName: "", title: "离散数学第三章作业")
+        precondition(titleAssisted.first == "离散数学")
     }
 }

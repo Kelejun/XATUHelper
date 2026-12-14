@@ -19,6 +19,8 @@ struct HomeView: View {
     @State private var showsAddScheduleItem = false
     @State private var addingScheduleKind: ScheduleItemKind = .homework
     @State private var editingScheduleItem: ScheduleItem?
+    @State private var pendingToggleIDs: Set<String> = []
+    @State private var pendingToggleTasks: [String: Task<Void, Never>] = [:]
     @AppStorage(TimetableDisplaySettings.hideRemoteCoursesKey) private var hideRemoteCourses = true
 
     private let campusCalendar = ExamRecord.campusCalendar
@@ -557,15 +559,18 @@ struct HomeView: View {
             Divider()
 
             ForEach(upcomingDeadlines) { item in
+                let displayCompleted = pendingToggleIDs.contains(item.id) ? !item.isCompleted : item.isCompleted
+                let tint = deadlineTint(item)
                 HStack(spacing: 10) {
-                    Button {
-                        app.toggleScheduleItemCompleted(id: item.id)
-                    } label: {
-                        Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
-                            .font(.title3)
-                            .foregroundStyle(deadlineTint(item))
+                    DeadlineCheckButton(
+                        isCompleted: displayCompleted,
+                        tint: .accentColor,
+                        uncheckedTint: tint,
+                        size: 20,
+                        hitTarget: 28
+                    ) {
+                        handleHomeToggleCompleted(item)
                     }
-                    .buttonStyle(.plain)
 
                     Button {
                         editingScheduleItem = item
@@ -574,6 +579,8 @@ struct HomeView: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(item.title)
                                     .font(.subheadline.weight(.medium))
+                                    .strikethrough(displayCompleted)
+                                    .foregroundStyle(displayCompleted ? .secondary : .primary)
                                     .lineLimit(1)
                                 HStack(spacing: 6) {
                                     if !item.courseName.isEmpty {
@@ -589,12 +596,15 @@ struct HomeView: View {
                                 .lineLimit(1)
                             }
                             Spacer(minLength: 8)
-                            if let deadline = item.deadline {
+                            if let deadline = item.resolvedDeadline {
                                 Text(ddlRelativeText(deadline))
                                     .font(.caption.weight(.medium))
+                                    .monospacedDigit()
                                     .foregroundStyle(deadline < now ? .red : .secondary)
                             }
                         }
+                        .opacity(displayCompleted ? 0.65 : 1.0)
+                        .animation(.easeInOut(duration: 0.2), value: displayCompleted)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -608,6 +618,37 @@ struct HomeView: View {
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemGroupedBackground), in: shape)
+    }
+
+    private func handleHomeToggleCompleted(_ item: ScheduleItem) {
+        if let existingTask = pendingToggleTasks[item.id] {
+            existingTask.cancel()
+            pendingToggleTasks.removeValue(forKey: item.id)
+            withAnimation(.easeInOut(duration: 0.18)) {
+                _ = pendingToggleIDs.remove(item.id)
+            }
+            return
+        }
+
+        if !item.isCompleted {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                _ = pendingToggleIDs.insert(item.id)
+            }
+            let itemID = item.id
+            pendingToggleTasks[itemID] = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(320))
+                guard !Task.isCancelled else { return }
+                pendingToggleTasks.removeValue(forKey: itemID)
+                withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
+                    app.toggleScheduleItemCompleted(id: itemID)
+                    pendingToggleIDs.remove(itemID)
+                }
+            }
+        } else {
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
+                app.toggleScheduleItemCompleted(id: item.id)
+            }
+        }
     }
 
     private func deadlineTint(_ item: ScheduleItem) -> Color {
@@ -719,13 +760,16 @@ struct HomeView: View {
 
             HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(item.title)
                             .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         Text(item.kind.shortLabel)
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(tint)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .background(tint.opacity(0.14), in: Capsule())
@@ -742,8 +786,7 @@ struct HomeView: View {
                             .lineLimit(1)
                     }
                 }
-                Spacer(minLength: 0)
-                if let deadline = item.deadline {
+                if let deadline = item.resolvedDeadline {
                     Text(hmText(deadline))
                         .font(.caption.weight(.medium))
                         .monospacedDigit()
@@ -780,8 +823,8 @@ struct HomeView: View {
             )
 
         case .item(let item):
-            let start = item.startDate ?? item.deadline ?? now
-            let end = item.endDate ?? item.deadline
+            let start = item.startDate ?? item.resolvedDeadline ?? now
+            let end = item.endDate ?? item.resolvedDeadline
             let active = !showingTomorrow && (end.map { start <= now && now < $0 } ?? false)
             let tint = deadlineTint(item)
             scheduleTimelineRow(

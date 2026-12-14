@@ -2,6 +2,14 @@ import Foundation
 
 /// 学习通全量同步与本地 ScheduleItem 合并引擎（纯 Foundation，无 UI 依赖）。
 enum ChaoxingSyncEngine {
+    /// 自动同步最小间隔：每小时最多自动 1 次。
+    static let autoSyncMinimumInterval: TimeInterval = 60 * 60
+
+    static func shouldAutoSync(lastSyncedAt: Date?, now: Date = Date()) -> Bool {
+        guard let lastSyncedAt else { return true }
+        return now.timeIntervalSince(lastSyncedAt) >= autoSyncMinimumInterval
+    }
+
     struct SyncResult {
         var homework: [ChaoxingRawTask]
         var exams: [ChaoxingRawTask]
@@ -125,10 +133,15 @@ enum ChaoxingSyncEngine {
                     resolvedCourseName = task.courseName
                 }
 
+                let preserveManualDeadline = existing?.manualDeadline == true
                 let computedDeadline: Date?
                 let anchor: Date?
                 let remaining: TimeInterval?
-                if let left = task.remainingSeconds {
+                if preserveManualDeadline {
+                    computedDeadline = existing?.deadline
+                    anchor = existing?.deadlineAnchor
+                    remaining = existing?.remainingSecondsAtSync
+                } else if let left = task.remainingSeconds {
                     computedDeadline = measuredAt.addingTimeInterval(left)
                     anchor = measuredAt
                     remaining = left
@@ -163,6 +176,7 @@ enum ChaoxingSyncEngine {
                     isCompleted: isCompleted,
                     completedAt: completedAt,
                     manualCompleted: manualDone,
+                    manualDeadline: preserveManualDeadline,
                     source: .chaoxing,
                     externalID: extID,
                     sourceURL: task.sourceURL,
@@ -204,6 +218,7 @@ enum ChaoxingSyncEngine {
                         isCompleted: manualDone,
                         completedAt: completedAt,
                         manualCompleted: manualDone,
+                        manualDeadline: existing?.manualDeadline ?? false,
                         source: .chaoxing,
                         externalID: extID,
                         sourceURL: course.coursePageURL ?? existing?.sourceURL,

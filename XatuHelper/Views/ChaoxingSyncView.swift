@@ -288,13 +288,17 @@ struct ChaoxingSyncView: View {
         return "登录后自动同步学习通作业、线上考试与课程未完成任务点"
     }
 
-    private static func syncTimeText(_ date: Date) -> String {
+    private static let syncTimeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.calendar = ExamRecord.campusCalendar
         formatter.timeZone = ExamRecord.campusCalendar.timeZone
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "M月d日 HH:mm"
-        return formatter.string(from: date)
+        return formatter
+    }()
+
+    private static func syncTimeText(_ date: Date) -> String {
+        syncTimeFormatter.string(from: date)
     }
 }
 

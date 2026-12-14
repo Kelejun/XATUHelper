@@ -2730,6 +2730,18 @@ final class AppState: ObservableObject {
         scheduleItems = scheduleStore.toggleCompleted(id: id, account: account, at: now)
     }
 
+    func postponeScheduleItemDeadline(id: String, byDays days: Int = 1) {
+        guard let existing = scheduleItems.first(where: { $0.id == id }) else { return }
+        let base = existing.resolvedDeadline ?? Date()
+        guard let nextDeadline = ExamRecord.campusCalendar.date(byAdding: .day, value: days, to: base) else { return }
+        var updated = existing
+        updated.deadline = nextDeadline
+        updated.deadlineAnchor = nil
+        updated.remainingSecondsAtSync = nil
+        updated.manualDeadline = true
+        upsertScheduleItem(updated)
+    }
+
     // MARK: - 学习通（超星）同步
 
     func clearInMemoryChaoxingState() {
@@ -2801,7 +2813,7 @@ final class AppState: ObservableObject {
             return
         }
 
-        if !force, let last = chaoxingSyncedAt, Date().timeIntervalSince(last) < 15 * 60 {
+        if !force, !ChaoxingSyncEngine.shouldAutoSync(lastSyncedAt: chaoxingSyncedAt) {
             return
         }
 
