@@ -792,39 +792,48 @@ struct CourseDetailSheet: View {
                                 detailLabel("课程号", systemImage: "number")
                             }
                         }
-                        if !selection.readOnly {
-                            Button {
-                                addingDDLForCourse = block.name
-                            } label: {
-                                detailLabel("为此课程添加作业 / DDL", systemImage: "checklist", tint: .accentColor)
+                    }
+
+                    if !selection.readOnly || selection.manualPeerID != nil {
+                        Section {
+                            if !selection.readOnly {
+                                Button {
+                                    addingDDLForCourse = block.name
+                                } label: {
+                                    detailLabel("为此课程添加作业 / DDL", systemImage: "checklist", tint: .accentColor)
+                                }
                             }
-                        }
-                        if !selection.readOnly, app.canEditTimetable {
-                            Button {
-                                editMode = .move(block)
-                            } label: {
-                                detailLabel("修改课程", systemImage: "pencil", tint: .accentColor)
+                            if !selection.readOnly, app.canEditTimetable {
+                                Button {
+                                    editMode = .move(block)
+                                } label: {
+                                    detailLabel("修改课程", systemImage: "pencil", tint: .accentColor)
+                                }
+                                Button(role: .destructive) {
+                                    editMode = .remove(block)
+                                } label: {
+                                    detailLabel(
+                                        block.courseKey.hasPrefix("local-") ? "删除课程" : "从我的课表移除",
+                                        systemImage: "trash",
+                                        tint: .red
+                                    )
+                                }
+                            } else if let peerID = selection.manualPeerID {
+                                Button {
+                                    editingManualBlock = block
+                                } label: {
+                                    detailLabel("编辑课程", systemImage: "pencil", tint: .accentColor)
+                                }
+                                Button(role: .destructive) {
+                                    app.removeManualPeerCourse(peerID: peerID, occurrenceIDs: block.occurrenceIDs)
+                                    dismiss()
+                                } label: {
+                                    detailLabel("删除课程", systemImage: "trash", tint: .red)
+                                }
                             }
-                            Button(role: .destructive) {
-                                editMode = .remove(block)
-                            } label: {
-                                detailLabel(
-                                    block.courseKey.hasPrefix("local-") ? "删除课程" : "从我的课表移除",
-                                    systemImage: "trash",
-                                    tint: .red
-                                )
-                            }
-                        } else if let peerID = selection.manualPeerID {
-                            Button {
-                                editingManualBlock = block
-                            } label: {
-                                detailLabel("编辑课程", systemImage: "pencil", tint: .accentColor)
-                            }
-                            Button(role: .destructive) {
-                                app.removeManualPeerCourse(peerID: peerID, occurrenceIDs: block.occurrenceIDs)
-                                dismiss()
-                            } label: {
-                                detailLabel("删除课程", systemImage: "trash", tint: .red)
+                        } header: {
+                            if selection.blocks.count == 1 {
+                                Text("操作")
                             }
                         }
                     }

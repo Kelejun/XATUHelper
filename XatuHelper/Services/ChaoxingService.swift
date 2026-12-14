@@ -124,8 +124,7 @@ enum ChaoxingCookieHelper {
                 .domain: ".chaoxing.com",
                 .path: "/",
                 .name: name,
-                .value: value,
-                .secure: true
+                .value: value
             ]) {
                 cookies.append(cookie)
             }

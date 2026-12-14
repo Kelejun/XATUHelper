@@ -91,11 +91,12 @@ struct HomeView: View {
     }
 
     private var todayRemainingTimeline: [ScheduleAggregator.DayEntry] {
-        todaySchedule.timelineEntries.filter { entry in
+        let dayStart = campusCalendar.startOfDay(for: now)
+        return todaySchedule.timelineEntries.filter { entry in
             if case .item(let item) = entry, item.isCompleted {
                 return false
             }
-            let end = entry.endDate ?? entry.sortDate
+            let end = entry.endDate(on: dayStart, in: campusCalendar) ?? entry.sortDate(on: dayStart, in: campusCalendar)
             return end > now
         }
     }
@@ -823,16 +824,28 @@ struct HomeView: View {
             )
 
         case .item(let item):
-            let start = item.startDate ?? item.resolvedDeadline ?? now
-            let end = item.endDate ?? item.resolvedDeadline
-            let active = !showingTomorrow && (end.map { start <= now && now < $0 } ?? false)
+            let displayDay = campusCalendar.startOfDay(for: showingTomorrow ? (nextDay ?? now) : now)
+            let moment = item.timelineMoment(on: displayDay, in: campusCalendar)
+            let start = moment?.sortDate ?? item.startDate ?? item.resolvedDeadline ?? now
+            let end = moment?.endDate ?? item.endDate ?? item.resolvedDeadline
+            let endText: String = {
+                if let secondary = moment?.secondaryLabel {
+                    return secondary
+                }
+                if let end, end > start {
+                    return hmText(end)
+                }
+                return ""
+            }()
+            let active = !showingTomorrow && moment?.secondaryLabel == nil && (end.map { start <= now && now < $0 } ?? false)
             let tint = deadlineTint(item)
             scheduleTimelineRow(
                 startText: hmText(start),
-                endText: end.map(hmText) ?? "",
+                endText: endText,
                 title: item.title,
                 subtitle: [
                     item.courseName.isEmpty ? nil : item.courseName,
+                    item.remainingTaskLabel,
                     item.location.isEmpty ? nil : item.location
                 ].compactMap { $0 }.joined(separator: " · "),
                 tint: tint,

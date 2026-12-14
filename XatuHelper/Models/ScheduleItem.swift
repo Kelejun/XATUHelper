@@ -277,6 +277,43 @@ struct ScheduleItem: Identifiable, Codable, Hashable {
         return start < nextDayStart && end > dayStart
     }
 
+    /// 计算在指定日期上的时间线起止时刻（全天或无时间基准的条目返回 `nil`，归入置顶区）。
+    func timelineMoment(
+        on dayStart: Date,
+        in calendar: Calendar = ExamRecord.campusCalendar
+    ) -> (sortDate: Date, endDate: Date?, secondaryLabel: String?)? {
+        guard let nextDayStart = calendar.date(byAdding: .day, value: 1, to: dayStart) else {
+            return nil
+        }
+
+        if kind.isDeadlineBased {
+            if kind == .onlineExam,
+               let start = startDate,
+               let ddl = resolvedDeadline,
+               dayStart <= start && start < nextDayStart,
+               dayStart <= ddl && ddl < nextDayStart,
+               ddl > start {
+                return (sortDate: start, endDate: ddl, secondaryLabel: nil)
+            }
+            if let ddl = resolvedDeadline, dayStart <= ddl && ddl < nextDayStart {
+                return (sortDate: ddl, endDate: ddl, secondaryLabel: "截止")
+            }
+            if kind == .onlineExam, let start = startDate, dayStart <= start && start < nextDayStart {
+                return (sortDate: start, endDate: start, secondaryLabel: "开放")
+            }
+            return nil
+        }
+
+        if isAllDay {
+            return nil
+        }
+        guard let start = startDate else {
+            return nil
+        }
+        let end = endDate.map { max(start, $0) }
+        return (sortDate: start, endDate: end, secondaryLabel: nil)
+    }
+
     /// 线上学习任务点提示文案。
     var remainingTaskLabel: String? {
         guard kind == .onlineStudy, let count = remainingTaskCount, count >= 0 else {
@@ -509,6 +546,24 @@ enum ScheduleAggregator {
             case .item(let item): return item.endDate ?? item.resolvedDeadline
             }
         }
+
+        func sortDate(on dayStart: Date, in calendar: Calendar = ExamRecord.campusCalendar) -> Date {
+            switch self {
+            case .course(_, let start, _): return start
+            case .officialExam(_, let start, _): return start
+            case .item(let item):
+                return item.timelineMoment(on: dayStart, in: calendar)?.sortDate ?? sortDate
+            }
+        }
+
+        func endDate(on dayStart: Date, in calendar: Calendar = ExamRecord.campusCalendar) -> Date? {
+            switch self {
+            case .course(_, _, let end): return end
+            case .officialExam(_, _, let end): return end
+            case .item(let item):
+                return item.timelineMoment(on: dayStart, in: calendar)?.endDate ?? endDate
+            }
+        }
     }
 
     struct DaySchedule: Equatable {
@@ -610,22 +665,10 @@ enum ScheduleAggregator {
 
         var pinned: [ScheduleItem] = []
         for item in items where item.occurs(on: dayStart, in: calendar) {
-            if item.kind.isDeadlineBased {
-                // 当天有明确同日开放+结束时间段的线上考试也可进时间线，其余 DDL 置顶展示
-                if item.kind == .onlineExam,
-                   let start = item.startDate,
-                   let end = item.resolvedDeadline,
-                   calendar.isDate(start, inSameDayAs: dayStart),
-                   calendar.isDate(end, inSameDayAs: dayStart),
-                   end > start {
-                    timeline.append(.item(item))
-                } else {
-                    pinned.append(item)
-                }
-            } else if item.isAllDay || item.startDate == nil {
-                pinned.append(item)
-            } else {
+            if item.timelineMoment(on: dayStart, in: calendar) != nil {
                 timeline.append(.item(item))
+            } else {
+                pinned.append(item)
             }
         }
 
@@ -640,8 +683,10 @@ enum ScheduleAggregator {
         }
 
         timeline.sort { lhs, rhs in
-            if lhs.sortDate != rhs.sortDate {
-                return lhs.sortDate < rhs.sortDate
+            let leftDate = lhs.sortDate(on: dayStart, in: calendar)
+            let rightDate = rhs.sortDate(on: dayStart, in: calendar)
+            if leftDate != rightDate {
+                return leftDate < rightDate
             }
             return lhs.id < rhs.id
         }
@@ -910,6 +955,7 @@ struct ScheduleDataIndex: Equatable {
     let officialExamsByDay: [Date: [IndexedOfficialExam]]
     let itemsByDay: [Date: [ScheduleItem]]
     let multiDayItems: [ScheduleItem]
+    let activeDays: [Date]
     let weekOneMonday: Date
     let periodSchedule: PeriodScheduleConfig
 
@@ -922,7 +968,8 @@ struct ScheduleDataIndex: Equatable {
         items: [ScheduleItem],
         calendar: Calendar = ExamRecord.campusCalendar
     ) {
-        self.weekOneMonday = calendar.startOfDay(for: weekOneMonday)
+        let normalizedWeekOneMonday = calendar.startOfDay(for: weekOneMonday)
+        self.weekOneMonday = normalizedWeekOneMonday
         self.periodSchedule = periodSchedule
 
         let visibleOccurrences = occurrences.filter {
@@ -1011,6 +1058,72 @@ struct ScheduleDataIndex: Equatable {
 
         self.itemsByDay = dayItemsMap
         self.multiDayItems = multiDay
+
+        var activeDaySet = Set<Date>()
+        for (week, dayMap) in weekMap where TimetableDates.weeks.contains(week) {
+            for (weekday, blocks) in dayMap where !blocks.isEmpty {
+                let offsetDays = (week - 1) * 7 + (weekday - 1)
+                if let day = calendar.date(byAdding: .day, value: offsetDays, to: normalizedWeekOneMonday) {
+                    activeDaySet.insert(calendar.startOfDay(for: day))
+                }
+            }
+        }
+        for (day, exams) in examMap where !exams.isEmpty {
+            activeDaySet.insert(day)
+        }
+        for (day, dayItems) in dayItemsMap where !dayItems.isEmpty {
+            activeDaySet.insert(day)
+        }
+        for item in multiDay {
+            guard let start = item.startDate else { continue }
+            let startDay = calendar.startOfDay(for: start)
+            let rawEnd = max(start, item.endDate ?? start)
+            let endDay = calendar.startOfDay(for: rawEnd)
+            let spanDays = max(0, min(365, calendar.dateComponents([.day], from: startDay, to: endDay).day ?? 0))
+            for offset in 0...spanDays {
+                guard let day = calendar.date(byAdding: .day, value: offset, to: startDay) else { continue }
+                let normalized = calendar.startOfDay(for: day)
+                if item.occurs(on: normalized, in: calendar) {
+                    activeDaySet.insert(normalized)
+                }
+            }
+        }
+        self.activeDays = activeDaySet.sorted()
+    }
+
+    func exactRowIndex(for date: Date, calendar: Calendar = ExamRecord.campusCalendar) -> Int? {
+        guard !activeDays.isEmpty else { return nil }
+        let target = calendar.startOfDay(for: date)
+        var low = 0
+        var high = activeDays.count - 1
+        while low <= high {
+            let mid = (low + high) / 2
+            let midDay = activeDays[mid]
+            if midDay == target {
+                return mid
+            } else if midDay < target {
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+        return nil
+    }
+
+    func targetRowIndex(for date: Date, calendar: Calendar = ExamRecord.campusCalendar) -> Int? {
+        guard !activeDays.isEmpty else { return nil }
+        let target = calendar.startOfDay(for: date)
+        var low = 0
+        var high = activeDays.count
+        while low < high {
+            let mid = (low + high) / 2
+            if activeDays[mid] < target {
+                low = mid + 1
+            } else {
+                high = mid
+            }
+        }
+        return low < activeDays.count ? low : activeDays.count - 1
     }
 
     func hasActivity(on date: Date, calendar: Calendar = ExamRecord.campusCalendar) -> Bool {
@@ -1062,21 +1175,10 @@ struct ScheduleDataIndex: Equatable {
         var pinned: [ScheduleItem] = []
 
         func appendItem(_ item: ScheduleItem) {
-            if item.kind.isDeadlineBased {
-                if item.kind == .onlineExam,
-                   let start = item.startDate,
-                   let end = item.resolvedDeadline,
-                   calendar.isDate(start, inSameDayAs: dayStart),
-                   calendar.isDate(end, inSameDayAs: dayStart),
-                   end > start {
-                    timeline.append(.item(item))
-                } else {
-                    pinned.append(item)
-                }
-            } else if item.isAllDay || item.startDate == nil {
-                pinned.append(item)
-            } else {
+            if item.timelineMoment(on: dayStart, in: calendar) != nil {
                 timeline.append(.item(item))
+            } else {
+                pinned.append(item)
             }
         }
 
@@ -1103,8 +1205,10 @@ struct ScheduleDataIndex: Equatable {
 
         if timeline.count > 1 {
             timeline.sort { lhs, rhs in
-                if lhs.sortDate != rhs.sortDate {
-                    return lhs.sortDate < rhs.sortDate
+                let leftDate = lhs.sortDate(on: dayStart, in: calendar)
+                let rightDate = rhs.sortDate(on: dayStart, in: calendar)
+                if leftDate != rightDate {
+                    return leftDate < rightDate
                 }
                 return lhs.id < rhs.id
             }
@@ -1130,36 +1234,25 @@ struct ScheduleDataIndex: Equatable {
         }
         if let dayItems = itemsByDay[dayStart] {
             for item in dayItems {
-                if item.kind.isDeadlineBased {
-                    if item.kind == .onlineExam,
-                       let start = item.startDate,
-                       let end = item.resolvedDeadline,
-                       calendar.isDate(start, inSameDayAs: dayStart),
-                       calendar.isDate(end, inSameDayAs: dayStart),
-                       end > start {
-                        timelineCount += 1
-                    } else {
-                        pinnedCount += 1
-                    }
-                } else if item.isAllDay || item.startDate == nil {
-                    pinnedCount += 1
-                } else {
+                if item.timelineMoment(on: dayStart, in: calendar) != nil {
                     timelineCount += 1
+                } else {
+                    pinnedCount += 1
                 }
             }
         }
         for item in multiDayItems where item.occurs(on: dayStart, in: calendar) {
-            if item.isAllDay || item.startDate == nil {
-                pinnedCount += 1
-            } else {
+            if item.timelineMoment(on: dayStart, in: calendar) != nil {
                 timelineCount += 1
+            } else {
+                pinnedCount += 1
             }
         }
 
         if pinnedCount == 0 && timelineCount == 0 {
             return 86
         }
-        return CGFloat(52 + pinnedCount * 60 + timelineCount * 64)
+        return CGFloat(64 + pinnedCount * 68 + timelineCount * 76)
     }
 }
 

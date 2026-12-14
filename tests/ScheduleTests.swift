@@ -105,6 +105,10 @@ struct ScheduleTests {
             id: "ddl-tue", kind: .homework, title: "实验报告",
             courseName: "数据结构", deadline: makeDate(2026, 12, 15, 23, 59)
         )
+        let middayDDL = ScheduleItem(
+            id: "ddl-midday", kind: .homework, title: "课堂小测",
+            courseName: "数据结构", deadline: makeDate(2026, 12, 15, 11, 0)
+        )
 
         let day = ScheduleAggregator.daySchedule(
             for: targetTuesday,
@@ -113,24 +117,30 @@ struct ScheduleTests {
             periodSchedule: .xatuDefault,
             hideRemoteCourses: true,
             officialExams: [officialExam],
-            items: [cetExam, allDayEvent, timedEvent, todayDDL],
+            items: [cetExam, allDayEvent, timedEvent, todayDDL, middayDDL],
             calendar: calendar
         )
-        precondition(day.pinnedItems.map(\.id) == ["ev-all", "ddl-tue"])
-        precondition(day.timelineEntries.count == 4)
-        // 时间顺序应为：08:20 数据结构(1-2节) -> 12:30 班会 -> 14:00 计算机网络考试 -> 19:00 六级
+        precondition(day.pinnedItems.map(\.id) == ["ev-all"])
+        precondition(day.timelineEntries.count == 6)
+        // 时间顺序应为：08:20 数据结构(1-2节) -> 11:00 课堂小测(DDL) -> 12:30 班会 -> 14:00 计算机网络考试 -> 19:00 六级 -> 23:59 实验报告(DDL)
         if case .course(let block, _, _) = day.timelineEntries[0] {
             precondition(block.name == "数据结构" && block.startPeriod == 1 && block.endPeriod == 2)
         } else { preconditionFailure("first entry should be course") }
         if case .item(let item1) = day.timelineEntries[1] {
-            precondition(item1.id == "ev-timed")
-        } else { preconditionFailure("second entry should be timed event") }
-        if case .officialExam(let ex, _, _) = day.timelineEntries[2] {
+            precondition(item1.id == "ddl-midday")
+        } else { preconditionFailure("second entry should be midday DDL") }
+        if case .item(let item2) = day.timelineEntries[2] {
+            precondition(item2.id == "ev-timed")
+        } else { preconditionFailure("third entry should be timed event") }
+        if case .officialExam(let ex, _, _) = day.timelineEntries[3] {
             precondition(ex.id == "off-1")
-        } else { preconditionFailure("third entry should be official exam") }
-        if case .item(let item3) = day.timelineEntries[3] {
-            precondition(item3.id == "cet-1")
-        } else { preconditionFailure("fourth entry should be custom exam") }
+        } else { preconditionFailure("fourth entry should be official exam") }
+        if case .item(let item4) = day.timelineEntries[4] {
+            precondition(item4.id == "cet-1")
+        } else { preconditionFailure("fifth entry should be custom exam") }
+        if case .item(let item5) = day.timelineEntries[5] {
+            precondition(item5.id == "ddl-tue")
+        } else { preconditionFailure("sixth entry should be evening DDL") }
 
         // 4. deadlineBuckets 分桶与过滤
         let now = makeDate(2026, 12, 14, 18, 0)
@@ -284,7 +294,7 @@ struct ScheduleTests {
             deadline: makeDate(2026, 12, 19, 21, 0)
         )
         let comprehensiveItems = [
-            cetExam, allDayEvent, timedEvent, todayDDL,
+            cetExam, allDayEvent, timedEvent, todayDDL, middayDDL,
             multiDayAllDay, sameDayOnlineExam, crossDayOnlineExam
         ]
         let dataIndex = ScheduleDataIndex(
@@ -312,5 +322,31 @@ struct ScheduleTests {
             precondition(actual == expected, "ScheduleDataIndex mismatch on dayShift \(dayShift)")
             precondition(dataIndex.hasActivity(on: probeDay, calendar: calendar) == !expected.isEmpty)
         }
+
+        // 10. activeDays 仅包含有日程的日子 + 跨天线上考试开放日/截止日按时间入列
+        let expectedActiveDays = [
+            makeDate(2026, 12, 15, 0, 0), // 课程 + 日程 + 考试 + DDL
+            makeDate(2026, 12, 16, 0, 0), // multiDayAllDay 第 1 天
+            makeDate(2026, 12, 17, 0, 0), // multiDayAllDay 第 2 天 + sameDayOnlineExam
+            makeDate(2026, 12, 18, 0, 0), // multiDayAllDay 第 3 天 + crossDayOnlineExam 开放日
+            makeDate(2026, 12, 19, 0, 0), // crossDayOnlineExam 截止日
+            makeDate(2026, 12, 22, 0, 0)  // 第 2 周周二单周实验
+        ]
+        precondition(dataIndex.activeDays == expectedActiveDays)
+        precondition(dataIndex.exactRowIndex(for: makeDate(2026, 12, 14, 0, 0), calendar: calendar) == nil)
+        precondition(dataIndex.exactRowIndex(for: makeDate(2026, 12, 18, 0, 0), calendar: calendar) == 3)
+        precondition(dataIndex.targetRowIndex(for: makeDate(2026, 12, 14, 0, 0), calendar: calendar) == 0)
+        precondition(dataIndex.targetRowIndex(for: makeDate(2026, 12, 20, 0, 0), calendar: calendar) == 5)
+        precondition(dataIndex.targetRowIndex(for: makeDate(2026, 12, 30, 0, 0), calendar: calendar) == 5)
+
+        let openDay = dataIndex.daySchedule(for: makeDate(2026, 12, 18, 0, 0), calendar: calendar)
+        precondition(openDay.timelineEntries.contains { entry in
+            if case .item(let item) = entry { return item.id == "on-cross-day" }
+            return false
+        })
+        let openMoment = crossDayOnlineExam.timelineMoment(on: makeDate(2026, 12, 18, 0, 0), in: calendar)
+        precondition(openMoment?.secondaryLabel == "开放")
+        let ddlMoment = crossDayOnlineExam.timelineMoment(on: makeDate(2026, 12, 19, 0, 0), in: calendar)
+        precondition(ddlMoment?.secondaryLabel == "截止")
     }
 }

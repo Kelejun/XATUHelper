@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import WebKit
 
 /// 学习通深链内置浏览器：自动把 Keychain 中的学习通 Cookie 注入 WKWebsiteDataStore。
@@ -11,6 +12,9 @@ struct ChaoxingWebViewSheet: View {
     @Environment(\.openURL) private var openURL
     @State private var isLoading = true
     @State private var errorText: String?
+    @State private var currentURL: URL?
+    @State private var canGoBack = false
+    @State private var goBackToken = 0
 
     var body: some View {
         NavigationStack {
@@ -25,8 +29,11 @@ struct ChaoxingWebViewSheet: View {
                     ChaoxingAuthenticatedWebView(
                         url: url,
                         cookieHeader: app.chaoxingCookieHeaderForWebView(),
+                        goBackToken: goBackToken,
                         isLoading: $isLoading,
-                        errorText: $errorText
+                        errorText: $errorText,
+                        currentURL: $currentURL,
+                        canGoBack: $canGoBack
                     )
                     .ignoresSafeArea(edges: .bottom)
                 } else {
@@ -36,16 +43,24 @@ struct ChaoxingWebViewSheet: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItemGroup(placement: .cancellationAction) {
                     Button("关闭") { dismiss() }
+                    if canGoBack {
+                        Button {
+                            goBackToken += 1
+                        } label: {
+                            Image(systemName: "chevron.backward")
+                        }
+                        .accessibilityLabel("返回上一页")
+                    }
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if isLoading {
                         ProgressView()
                     }
-                    if let url = URL(string: urlString) {
+                    if let targetURL = currentURL ?? URL(string: urlString) {
                         Button {
-                            openURL(url)
+                            openURL(targetURL)
                         } label: {
                             Image(systemName: "safari")
                         }
@@ -60,18 +75,26 @@ struct ChaoxingWebViewSheet: View {
 private struct ChaoxingAuthenticatedWebView: UIViewRepresentable {
     let url: URL
     let cookieHeader: String?
+    let goBackToken: Int
     @Binding var isLoading: Bool
     @Binding var errorText: String?
+    @Binding var currentURL: URL?
+    @Binding var canGoBack: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
+        config.preferences.javaScriptCanOpenWindowsAutomatically = true
+        config.allowsInlineMediaPlayback = true
+
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
+        webView.uiDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = true
         webView.customUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        context.coordinator.webView = webView
 
         let cookies = cookieHeader.map(ChaoxingCookieHelper.makeHTTPCookies(from:)) ?? []
         guard !cookies.isEmpty else {
@@ -91,29 +114,70 @@ private struct ChaoxingAuthenticatedWebView: UIViewRepresentable {
         return webView
     }
 
-    func updateUIView(_ webView: WKWebView, context: Context) {}
+    func updateUIView(_ webView: WKWebView, context: Context) {
+        context.coordinator.parent = self
+        if context.coordinator.lastGoBackToken != goBackToken {
+            context.coordinator.lastGoBackToken = goBackToken
+            if webView.canGoBack {
+                webView.goBack()
+            }
+        }
+    }
 
-    final class Coordinator: NSObject, WKNavigationDelegate {
-        private let parent: ChaoxingAuthenticatedWebView
+    static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        coordinator.clearPopupRelay()
+        uiView.navigationDelegate = nil
+        uiView.uiDelegate = nil
+        uiView.stopLoading()
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+        var parent: ChaoxingAuthenticatedWebView
+        weak var webView: WKWebView?
+        var lastGoBackToken: Int
+        private var relayWebView: WKWebView?
+        private var relayDelegate: PopupRelayDelegate?
 
         init(_ parent: ChaoxingAuthenticatedWebView) {
             self.parent = parent
+            self.lastGoBackToken = parent.goBackToken
+        }
+
+        func clearPopupRelay() {
+            relayWebView?.navigationDelegate = nil
+            relayWebView?.stopLoading()
+            relayWebView = nil
+            relayDelegate = nil
+        }
+
+        private func syncNavigationState(from webView: WKWebView) {
+            let url = webView.url
+            let back = webView.canGoBack
+            DispatchQueue.main.async {
+                self.parent.currentURL = url
+                self.parent.canGoBack = back
+            }
         }
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
             DispatchQueue.main.async {
                 self.parent.isLoading = true
                 self.parent.errorText = nil
+                self.parent.currentURL = webView.url
+                self.parent.canGoBack = webView.canGoBack
             }
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             DispatchQueue.main.async {
                 self.parent.isLoading = false
+                self.parent.currentURL = webView.url
+                self.parent.canGoBack = webView.canGoBack
             }
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            syncNavigationState(from: webView)
             DispatchQueue.main.async {
                 self.parent.isLoading = false
                 if (error as NSError).code != NSURLErrorCancelled {
@@ -123,12 +187,150 @@ private struct ChaoxingAuthenticatedWebView: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            syncNavigationState(from: webView)
             DispatchQueue.main.async {
                 self.parent.isLoading = false
                 if (error as NSError).code != NSURLErrorCancelled {
                     self.parent.errorText = error.localizedDescription
                 }
             }
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction,
+            decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+        ) {
+            if navigationAction.targetFrame == nil {
+                webView.load(navigationAction.request)
+                decisionHandler(.cancel)
+                return
+            }
+            decisionHandler(.allow)
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            createWebViewWith configuration: WKWebViewConfiguration,
+            for navigationAction: WKNavigationAction,
+            windowFeatures: WKWindowFeatures
+        ) -> WKWebView? {
+            let urlString = navigationAction.request.url?.absoluteString ?? ""
+            let isPOST = navigationAction.request.httpMethod?.uppercased() == "POST"
+            if isPOST || (!urlString.isEmpty && urlString != "about:blank") {
+                webView.load(navigationAction.request)
+                return nil
+            }
+
+            // 兼容学习通页面 `var w = window.open(''); w.location = ...` 异步赋值新窗口地址的写法。
+            clearPopupRelay()
+            let relay = WKWebView(frame: .zero, configuration: configuration)
+            let delegate = PopupRelayDelegate { [weak self, weak webView] request in
+                guard let self, let webView else { return }
+                webView.load(request)
+                self.clearPopupRelay()
+            }
+            relay.navigationDelegate = delegate
+            relay.customUserAgent = webView.customUserAgent
+            relayWebView = relay
+            relayDelegate = delegate
+            return relay
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            runJavaScriptAlertPanelWithMessage message: String,
+            initiatedByFrame frame: WKFrameInfo,
+            completionHandler: @escaping () -> Void
+        ) {
+            guard let presenter = topPresenter(from: webView) else {
+                completionHandler()
+                return
+            }
+            let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "好", style: .default) { _ in
+                completionHandler()
+            })
+            presenter.present(alert, animated: true)
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            runJavaScriptConfirmPanelWithMessage message: String,
+            initiatedByFrame frame: WKFrameInfo,
+            completionHandler: @escaping (Bool) -> Void
+        ) {
+            guard let presenter = topPresenter(from: webView) else {
+                completionHandler(false)
+                return
+            }
+            let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in
+                completionHandler(false)
+            })
+            alert.addAction(UIAlertAction(title: "确定", style: .default) { _ in
+                completionHandler(true)
+            })
+            presenter.present(alert, animated: true)
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            runJavaScriptTextInputPanelWithPrompt prompt: String,
+            defaultText: String?,
+            initiatedByFrame frame: WKFrameInfo,
+            completionHandler: @escaping (String?) -> Void
+        ) {
+            guard let presenter = topPresenter(from: webView) else {
+                completionHandler(nil)
+                return
+            }
+            let alert = UIAlertController(title: nil, message: prompt, preferredStyle: .alert)
+            alert.addTextField { field in
+                field.text = defaultText
+            }
+            alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in
+                completionHandler(nil)
+            })
+            alert.addAction(UIAlertAction(title: "确定", style: .default) { _ in
+                completionHandler(alert.textFields?.first?.text)
+            })
+            presenter.present(alert, animated: true)
+        }
+
+        private func topPresenter(from webView: WKWebView) -> UIViewController? {
+            var current = webView.window?.rootViewController
+            while let presented = current?.presentedViewController {
+                current = presented
+            }
+            return current
+        }
+    }
+
+    private final class PopupRelayDelegate: NSObject, WKNavigationDelegate {
+        private let onRequest: (URLRequest) -> Void
+        private var handled = false
+
+        init(onRequest: @escaping (URLRequest) -> Void) {
+            self.onRequest = onRequest
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction,
+            decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+        ) {
+            let urlString = navigationAction.request.url?.absoluteString ?? ""
+            let isPOST = navigationAction.request.httpMethod?.uppercased() == "POST"
+            if !handled && (isPOST || (!urlString.isEmpty && urlString != "about:blank")) {
+                handled = true
+                decisionHandler(.cancel)
+                DispatchQueue.main.async {
+                    self.onRequest(navigationAction.request)
+                }
+                return
+            }
+            decisionHandler(.allow)
         }
     }
 }

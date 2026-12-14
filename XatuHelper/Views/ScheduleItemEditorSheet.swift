@@ -28,7 +28,7 @@ struct ScheduleItemEditorSheet: View {
     @State private var note: String
     @State private var showsDeleteConfirm = false
     @State private var showingChaoxingWeb = false
-    @State private var showsAllCourses = false
+    @State private var showsChaoxingLeaves = false
     @State private var showingCoursePicker = false
     @State private var resetManualDeadline = false
 
@@ -119,49 +119,37 @@ struct ScheduleItemEditorSheet: View {
                             }
                         }
                     }
-
-                    if let leaves = chaoxingCourseLeaves(for: item), !leaves.isEmpty {
-                        Section("待完成章节明细") {
-                            ForEach(leaves) { leaf in
-                                HStack {
-                                    Text(leaf.chapterNumber.isEmpty ? leaf.name : "\(leaf.chapterNumber) \(leaf.name)")
-                                        .font(.caption)
-                                    Spacer()
-                                    Text("\(leaf.pendingCount) 个")
-                                        .font(.caption.weight(.semibold))
-                                        .monospacedDigit()
-                                        .foregroundStyle(.teal)
-                                }
-                            }
-                        }
-                    }
                 }
 
                 if allowedKinds.count > 1 {
                     Section {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(allowedKinds) { option in
-                                    let selected = option == kind
-                                    Button {
-                                        withAnimation(.easeInOut(duration: 0.15)) {
-                                            switchKind(to: option)
+                        ScrollViewReader { proxy in
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(orderedKinds) { option in
+                                        let selected = option == kind
+                                        Button {
+                                            withAnimation(.snappy(duration: 0.22)) {
+                                                switchKind(to: option)
+                                                proxy.scrollTo(option, anchor: .leading)
+                                            }
+                                        } label: {
+                                            Label(option.label, systemImage: option.systemImage)
+                                                .font(.subheadline.weight(selected ? .semibold : .regular))
+                                                .padding(.horizontal, 12)
+                                                .padding(.vertical, 7)
+                                                .foregroundStyle(selected ? .white : .primary)
+                                                .background(
+                                                    selected ? Color.accentColor : Color(.tertiarySystemFill),
+                                                    in: Capsule()
+                                                )
                                         }
-                                    } label: {
-                                        Label(option.label, systemImage: option.systemImage)
-                                            .font(.subheadline.weight(selected ? .semibold : .regular))
-                                            .padding(.horizontal, 12)
-                                            .padding(.vertical, 7)
-                                            .foregroundStyle(selected ? .white : .primary)
-                                            .background(
-                                                selected ? Color.accentColor : Color(.tertiarySystemFill),
-                                                in: Capsule()
-                                            )
+                                        .buttonStyle(.plain)
+                                        .id(option)
                                     }
-                                    .buttonStyle(.plain)
                                 }
+                                .padding(.vertical, 2)
                             }
-                            .padding(.vertical, 2)
                         }
                         .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
                     }
@@ -185,7 +173,7 @@ struct ScheduleItemEditorSheet: View {
                                 .accessibilityLabel("清除关联课程")
                             }
 
-                            if app.suggestedCourseNames.count > 8 {
+                            if !app.suggestedCourseNames.isEmpty {
                                 Button {
                                     showingCoursePicker = true
                                 } label: {
@@ -202,57 +190,85 @@ struct ScheduleItemEditorSheet: View {
 
                         let rankedCourses = rankedSuggestedCourses
                         if !rankedCourses.isEmpty {
-                            let hasQuery = !courseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            let limit = (showsAllCourses || hasQuery) ? rankedCourses.count : 8
-                            let displayedCourses = Array(rankedCourses.prefix(limit))
-                            let hiddenCount = max(0, rankedCourses.count - displayedCourses.count)
+                            let displayedCourses = Array(rankedCourses.prefix(6))
 
-                            ScheduleFlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
-                                ForEach(displayedCourses, id: \.self) { name in
-                                    let active = courseName.trimmingCharacters(in: .whitespacesAndNewlines) == name
-                                    Button {
-                                        UISelectionFeedbackGenerator().selectionChanged()
-                                        withAnimation(.snappy(duration: 0.2)) {
-                                            courseName = active ? "" : name
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(displayedCourses, id: \.self) { name in
+                                        let active = courseName.trimmingCharacters(in: .whitespacesAndNewlines) == name
+                                        Button {
+                                            UISelectionFeedbackGenerator().selectionChanged()
+                                            withAnimation(.snappy(duration: 0.2)) {
+                                                courseName = active ? "" : name
+                                            }
+                                        } label: {
+                                            Text(name)
+                                                .font(.caption.weight(active ? .semibold : .regular))
+                                                .lineLimit(1)
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 6)
+                                                .foregroundStyle(active ? .white : .secondary)
+                                                .background(
+                                                    active ? Color.accentColor : Color(.tertiarySystemFill),
+                                                    in: Capsule()
+                                                )
                                         }
-                                    } label: {
-                                        Text(name)
-                                            .font(.caption.weight(active ? .semibold : .regular))
-                                            .lineLimit(1)
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 6)
-                                            .foregroundStyle(active ? .white : .secondary)
-                                            .background(
-                                                active ? Color.accentColor : Color(.tertiarySystemFill),
-                                                in: Capsule()
-                                            )
+                                        .buttonStyle(.plain)
                                     }
-                                    .buttonStyle(.plain)
-                                }
 
-                                if rankedCourses.count > 8 && !hasQuery {
-                                    Button {
-                                        withAnimation(.snappy(duration: 0.22)) {
-                                            showsAllCourses.toggle()
+                                    if rankedCourses.count > displayedCourses.count {
+                                        Button {
+                                            showingCoursePicker = true
+                                        } label: {
+                                            Text("全部 (\(rankedCourses.count))")
+                                                .font(.caption.weight(.medium))
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 6)
+                                                .foregroundStyle(Color.accentColor)
+                                                .background(Color.accentColor.opacity(0.12), in: Capsule())
                                         }
-                                    } label: {
-                                        Text(showsAllCourses ? "收起" : "展开全部 (\(hiddenCount))")
-                                            .font(.caption.weight(.medium))
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 6)
-                                            .foregroundStyle(Color.accentColor)
-                                            .background(Color.accentColor.opacity(0.12), in: Capsule())
+                                        .buttonStyle(.plain)
                                     }
-                                    .buttonStyle(.plain)
                                 }
+                                .padding(.vertical, 4)
                             }
-                            .padding(.vertical, 4)
                         }
                     }
                 }
 
                 Section("时间") {
                     timeSectionContent
+                }
+
+                if let item = editingItem,
+                   item.source == .chaoxing,
+                   let leaves = chaoxingCourseLeaves(for: item),
+                   !leaves.isEmpty {
+                    Section {
+                        DisclosureGroup(isExpanded: $showsChaoxingLeaves) {
+                            ForEach(leaves) { leaf in
+                                HStack {
+                                    Text(leaf.chapterNumber.isEmpty ? leaf.name : "\(leaf.chapterNumber) \(leaf.name)")
+                                        .font(.caption)
+                                    Spacer()
+                                    Text("\(leaf.pendingCount) 个")
+                                        .font(.caption.weight(.semibold))
+                                        .monospacedDigit()
+                                        .foregroundStyle(.teal)
+                                }
+                            }
+                        } label: {
+                            HStack {
+                                Text("待完成章节明细")
+                                Spacer()
+                                Text("\(leaves.count) 节")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
+                        }
+                        .tint(.secondary)
+                    }
                 }
 
                 Section("补充信息") {
@@ -308,6 +324,10 @@ struct ScheduleItemEditorSheet: View {
             .animation(.snappy(duration: 0.22), value: hasDeadline)
             .animation(.snappy(duration: 0.22), value: hasOpenWindow)
         }
+    }
+
+    private var orderedKinds: [ScheduleItemKind] {
+        [kind] + allowedKinds.filter { $0 != kind }
     }
 
     private var rankedSuggestedCourses: [String] {
