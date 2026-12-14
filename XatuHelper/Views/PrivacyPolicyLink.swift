@@ -1,9 +1,22 @@
 import SwiftUI
 
 struct PrivacyPolicyLink: View {
+    var showsIcon = false
+
     var body: some View {
-        NavigationLink("隐私政策") {
+        NavigationLink {
             PrivacyPolicyView()
+        } label: {
+            if showsIcon {
+                Label {
+                    Text("隐私政策")
+                } icon: {
+                    Image(systemName: "hand.raised.fill")
+                        .foregroundStyle(.blue)
+                }
+            } else {
+                Text("隐私政策")
+            }
         }
     }
 }

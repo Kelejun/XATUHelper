@@ -17,12 +17,14 @@ enum CalendarSyncSlot: String, CaseIterable, Hashable {
     case combined
     case courses
     case exams
+    case schedule
 
     var calendarTitle: String {
         switch self {
         case .combined: return "XATune"
         case .courses: return "XATune 课程"
         case .exams: return "XATune 考试"
+        case .schedule: return "XATune 日程"
         }
     }
 }
@@ -30,6 +32,99 @@ enum CalendarSyncSlot: String, CaseIterable, Hashable {
 enum CalendarEventCategory: String, Codable, Hashable {
     case course
     case exam
+    case schedule
+}
+
+struct CalendarScheduleInput: Equatable, Hashable {
+    enum Kind: String, Hashable {
+        case event
+        case homework
+        case customExam
+        case onlineExam
+        case onlineStudy
+
+        var shortLabel: String {
+            switch self {
+            case .event: return "日程"
+            case .homework: return "作业"
+            case .customExam: return "考试"
+            case .onlineExam: return "线上考"
+            case .onlineStudy: return "线上课"
+            }
+        }
+    }
+
+    var id: String
+    var kind: Kind
+    var title: String
+    var courseName: String = ""
+    var startDate: Date? = nil
+    var endDate: Date? = nil
+    var deadline: Date? = nil
+    var isAllDay: Bool = false
+    var location: String = ""
+    var seat: String = ""
+    var durationMinutes: Int? = nil
+    var remainingTaskCount: Int? = nil
+    var note: String = ""
+    var isCompleted: Bool = false
+
+    func toExamRecord(in calendar: Calendar = ExamRecord.campusCalendar) -> ExamRecord? {
+        guard kind == .customExam || kind == .onlineExam else { return nil }
+        let dayFormatter = DateFormatter()
+        dayFormatter.calendar = calendar
+        dayFormatter.timeZone = calendar.timeZone
+        dayFormatter.locale = Locale(identifier: "en_US_POSIX")
+        dayFormatter.dateFormat = "yyyy-MM-dd"
+
+        let hmFormatter = DateFormatter()
+        hmFormatter.calendar = calendar
+        hmFormatter.timeZone = calendar.timeZone
+        hmFormatter.locale = Locale(identifier: "en_US_POSIX")
+        hmFormatter.dateFormat = "HH:mm"
+
+        let formattedTime: String = {
+            if kind == .customExam, let start = startDate {
+                let dayText = dayFormatter.string(from: start)
+                if isAllDay { return dayText }
+                let startText = hmFormatter.string(from: start)
+                if let end = endDate, end > start, calendar.isDate(start, inSameDayAs: end) {
+                    return "\(dayText) \(startText)-\(hmFormatter.string(from: end))"
+                }
+                return "\(dayText) \(startText)"
+            }
+            if let ddl = deadline {
+                if let start = startDate, calendar.isDate(start, inSameDayAs: ddl), ddl > start {
+                    return "\(dayFormatter.string(from: start)) \(hmFormatter.string(from: start))-\(hmFormatter.string(from: ddl))"
+                }
+                return "\(dayFormatter.string(from: ddl)) \(hmFormatter.string(from: ddl)) 截止"
+            }
+            if let start = startDate {
+                return "\(dayFormatter.string(from: start)) \(hmFormatter.string(from: start))"
+            }
+            return ""
+        }()
+
+        var noteParts: [String] = []
+        if let durationMinutes, durationMinutes > 0 {
+            noteParts.append("限时 \(durationMinutes) 分钟")
+        }
+        let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedNote.isEmpty { noteParts.append(trimmedNote) }
+        let trimmedCourse = courseName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let subName = (!trimmedCourse.isEmpty && trimmedCourse != title) ? trimmedCourse : ""
+
+        return ExamRecord(
+            id: "schedule-\(id)",
+            course: title,
+            code: kind == .onlineExam ? "线上考试" : "自定义",
+            name: subName,
+            time: formattedTime,
+            room: location,
+            seat: kind == .customExam ? seat : "",
+            note: noteParts.joined(separator: " · ")
+        )
+    }
 }
 
 struct PlannedCalendarEvent: Equatable, Hashable {
@@ -94,29 +189,49 @@ enum CalendarSchedulePlanner {
         occurrences: [CourseOccurrence],
         weekOneMonday: Date,
         exams: [ExamRecord],
+        scheduleInputs: [CalendarScheduleInput] = [],
         layout: CalendarSyncLayout,
         includeCourses: Bool,
-        includeExams: Bool
+        includeExams: Bool,
+        includeScheduleItems: Bool = false,
+        includeOnlineExams: Bool = false,
+        manageScheduleSlot: Bool = false
     ) -> CalendarSyncPlan {
         let courseEvents = includeCourses
             ? planCourses(occurrences: occurrences, weekOneMonday: weekOneMonday)
             : []
+        let customExamRecords = scheduleInputs.compactMap { input -> ExamRecord? in
+            guard input.kind == .customExam || (includeOnlineExams && input.kind == .onlineExam && !input.isCompleted) else {
+                return nil
+            }
+            return input.toExamRecord()
+        }
         let examEvents = includeExams
-            ? planExams(exams: exams, prefixTitle: layout == .combined)
+            ? planExams(exams: exams + customExamRecords, prefixTitle: layout == .combined)
+            : []
+        let scheduleEvents = includeScheduleItems
+            ? planScheduleItems(
+                inputs: scheduleInputs,
+                skipOnlineExamsHandledAsExams: includeExams && includeOnlineExams
+            )
             : []
 
         switch layout {
         case .combined:
-            if includeCourses || includeExams {
-                let merged = (courseEvents + examEvents).sorted {
+            if includeCourses || includeExams || includeScheduleItems {
+                let merged = (courseEvents + examEvents + scheduleEvents).sorted {
                     ($0.startDate, $0.endDate, $0.title, $0.syncKey) < ($1.startDate, $1.endDate, $1.title, $1.syncKey)
                 }
+                let obsolete: [CalendarSyncSlot] = manageScheduleSlot ? [.courses, .exams, .schedule] : [.courses, .exams]
                 return CalendarSyncPlan(
                     activeBuckets: [CalendarSyncBucketPlan(slot: .combined, events: merged)],
-                    obsoleteSlots: [.courses, .exams]
+                    obsoleteSlots: obsolete
                 )
             } else {
-                return CalendarSyncPlan(activeBuckets: [], obsoleteSlots: CalendarSyncSlot.allCases)
+                let obsolete: [CalendarSyncSlot] = manageScheduleSlot
+                    ? CalendarSyncSlot.allCases
+                    : [.combined, .courses, .exams]
+                return CalendarSyncPlan(activeBuckets: [], obsoleteSlots: obsolete)
             }
 
         case .separate:
@@ -132,7 +247,106 @@ enum CalendarSchedulePlanner {
             } else {
                 obsolete.append(.exams)
             }
+            if includeScheduleItems {
+                active.append(CalendarSyncBucketPlan(slot: .schedule, events: scheduleEvents))
+            } else if manageScheduleSlot {
+                obsolete.append(.schedule)
+            }
             return CalendarSyncPlan(activeBuckets: active, obsoleteSlots: obsolete)
+        }
+    }
+
+    static func planScheduleItems(
+        inputs: [CalendarScheduleInput],
+        skipOnlineExamsHandledAsExams: Bool = false
+    ) -> [PlannedCalendarEvent] {
+        let calendar = ExamRecord.campusCalendar
+        var events: [PlannedCalendarEvent] = []
+        var usedKeys: [String: Int] = [:]
+
+        for item in inputs {
+            let trimmedTitle = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedTitle.isEmpty else { continue }
+            let loc = item.location.trimmingCharacters(in: .whitespacesAndNewlines)
+            let course = item.courseName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let note = item.note.trimmingCharacters(in: .whitespacesAndNewlines)
+
+            switch item.kind {
+            case .customExam:
+                continue
+
+            case .event:
+                guard let start = item.startDate else { continue }
+                let startDate: Date
+                let endDate: Date
+                if item.isAllDay {
+                    let sDay = calendar.startOfDay(for: start)
+                    let eDay = calendar.startOfDay(for: max(start, item.endDate ?? start))
+                    startDate = sDay
+                    endDate = eDay
+                } else {
+                    startDate = start
+                    let rawEnd = item.endDate ?? start.addingTimeInterval(3600)
+                    endDate = rawEnd > start ? rawEnd : start.addingTimeInterval(1800)
+                }
+                let rawKey = "schedule|\(item.id)"
+                let syncKey = uniqueSyncKey(for: rawKey, usedKeys: &usedKeys)
+                events.append(PlannedCalendarEvent(
+                    syncKey: syncKey,
+                    category: .schedule,
+                    title: trimmedTitle,
+                    location: loc.isEmpty ? nil : loc,
+                    notes: note,
+                    startDate: startDate,
+                    endDate: endDate,
+                    isAllDay: item.isAllDay
+                ))
+
+            case .homework, .onlineExam, .onlineStudy:
+                if item.kind == .onlineExam && skipOnlineExamsHandledAsExams {
+                    continue
+                }
+                guard !item.isCompleted, let ddl = item.deadline else { continue }
+                let startDate: Date
+                let endDate: Date
+                let title: String
+                if item.kind == .onlineExam, let openStart = item.startDate, ddl > openStart {
+                    startDate = openStart
+                    endDate = ddl
+                    title = "线上考：\(trimmedTitle)"
+                } else {
+                    startDate = ddl.addingTimeInterval(-30 * 60)
+                    endDate = ddl
+                    title = "\(item.kind.shortLabel)截止：\(trimmedTitle)"
+                }
+
+                var noteLines: [String] = []
+                if !course.isEmpty { noteLines.append("课程：\(course)") }
+                if let count = item.remainingTaskCount, item.kind == .onlineStudy {
+                    noteLines.append("剩余 \(count) 个任务点")
+                }
+                if let mins = item.durationMinutes, mins > 0, item.kind == .onlineExam {
+                    noteLines.append("限时 \(mins) 分钟")
+                }
+                if !note.isEmpty { noteLines.append(note) }
+
+                let rawKey = "ddl|\(item.id)"
+                let syncKey = uniqueSyncKey(for: rawKey, usedKeys: &usedKeys)
+                events.append(PlannedCalendarEvent(
+                    syncKey: syncKey,
+                    category: .schedule,
+                    title: title,
+                    location: loc.isEmpty ? nil : loc,
+                    notes: noteLines.joined(separator: "\n"),
+                    startDate: startDate,
+                    endDate: endDate,
+                    isAllDay: false
+                ))
+            }
+        }
+
+        return events.sorted {
+            ($0.startDate, $0.endDate, $0.title, $0.syncKey) < ($1.startDate, $1.endDate, $1.title, $1.syncKey)
         }
     }
 

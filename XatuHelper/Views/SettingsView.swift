@@ -22,7 +22,6 @@ struct SettingsContent: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(CheckinLocationSettings.revealedKey) private var showCheckinLocation = false
     @AppStorage(AcademicRefreshSettings.reducedKey) private var reducedAcademicRefresh = false
-    @AppStorage(ScheduleDisplaySettings.includeOnlineExamInNextExamKey) private var includeOnlineExamInNextExam = false
     @State private var versionTapCount = 0
     @EnvironmentObject private var announcements: AnnouncementCenter
     @State private var selectedAnnouncement: ReceivedAnnouncement?
@@ -86,9 +85,11 @@ struct SettingsContent: View {
                             Button {
                                 app.requestGraduateCASBind()
                             } label: {
-                                LabeledContent("统一身份认证") {
+                                LabeledContent {
                                     Text(app.isGraduateCASBound ? "已绑定" : "未绑定")
                                         .foregroundStyle(app.isGraduateCASBound ? .green : .secondary)
+                                } label: {
+                                    settingsLabel("统一身份认证", systemImage: "person.badge.shield.checkmark.fill", tint: .blue)
                                 }
                             }
                             .buttonStyle(.plain)
@@ -124,38 +125,48 @@ struct SettingsContent: View {
                             .navigationTitle("信息更新")
                             .navigationBarTitleDisplayMode(.inline)
                         } label: {
-                            Text("信息更新")
+                            settingsLabel("信息更新", systemImage: "arrow.clockwise.circle.fill", tint: .blue)
                         }
                     }
                     NavigationLink {
                         ReminderSettingsContent()
                     } label: {
-                        Text("提醒")
+                        settingsLabel("提醒", systemImage: "bell.badge.fill", tint: .red)
                     }
-                    NavigationLink("实时活动与灵动岛") {
+                    NavigationLink {
                         Form { CourseActivitySettingsSection() }
                             .formStyle(.grouped)
                             .navigationTitle("实时活动与灵动岛")
                             .withReminderPreviewData()
                             .navigationBarTitleDisplayMode(.inline)
+                    } label: {
+                        settingsLabel("实时活动与灵动岛", systemImage: "platter.filled.top.and.arrow.up.iphone", tint: .indigo)
                     }
-                    NavigationLink("Siri 与快捷指令") {
+                    NavigationLink {
                         SiriShortcutsSettingsView()
+                    } label: {
+                        settingsLabel("Siri 与快捷指令", systemImage: "square.stack.3d.up.fill", tint: .purple)
                     }
                 }
                 NavigationLink {
                     TimetableSettingsContent()
                 } label: {
-                    Text("课程表")
+                    settingsLabel("课程表", systemImage: "calendar", tint: .blue)
                 }
-                Toggle("下一场考试显示线上考试", isOn: $includeOnlineExamInNextExam)
+                NavigationLink {
+                    ScheduleSettingsContent()
+                } label: {
+                    settingsLabel("日程", systemImage: "calendar.day.timeline.left", tint: .teal)
+                }
                 if !app.isDemoMode {
                     NavigationLink {
                         ChaoxingSyncView()
                     } label: {
-                        LabeledContent("学习通同步") {
+                        LabeledContent {
                             Text(chaoxingStatusSummary)
                                 .foregroundStyle(app.chaoxingAuthExpired ? .orange : (app.isChaoxingConnected ? .teal : .secondary))
+                        } label: {
+                            settingsLabel("学习通同步", systemImage: "arrow.triangle.2.circlepath.icloud.fill", tint: .teal)
                         }
                     }
                 }
@@ -171,34 +182,41 @@ struct SettingsContent: View {
                         versionTapCount = 0
                     }
                 } label: {
-                    LabeledContent("版本", value: Self.versionText)
-                        .contentShape(Rectangle())
+                    LabeledContent {
+                        Text(Self.versionText)
+                    } label: {
+                        settingsLabel("版本", systemImage: "info.circle.fill", tint: .blue)
+                    }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                PrivacyPolicyLink()
-                OpenSourceLicensesLink()
+                PrivacyPolicyLink(showsIcon: true)
+                OpenSourceLicensesLink(showsIcon: true)
                 NavigationLink {
                     SupportView()
                 } label: {
-                    LabeledContent("赞助支持") {
-                        Image(systemName: "heart.fill")
-                            .font(.subheadline)
-                            .foregroundStyle(.pink)
-                            .accessibilityHidden(true)
-                    }
+                    settingsLabel("赞助支持", systemImage: "heart.fill", tint: .pink)
                 }
                 Link(destination: URL(string: "https://qm.qq.com/q/k1mGynJlrW")!) {
                     LabeledContent {
                         Text("934935585")
                             .foregroundStyle(.secondary)
                     } label: {
-                        Text("加入QQ交流群")
+                        settingsLabel("加入QQ交流群", systemImage: "bubble.left.and.bubble.right.fill", tint: .cyan)
                     }
                 }
                 Link(destination: URL(string: "https://github.com/Kelejun/XATUHelper")!) {
-                    LabeledContent("GitHub 仓库", value: "Kelejun/XATUHelper")
+                    LabeledContent {
+                        Text("Kelejun/XATUHelper")
+                    } label: {
+                        settingsLabel("GitHub 仓库", systemImage: "chevron.left.forwardslash.chevron.right", tint: .primary)
+                    }
                 }
-                LabeledContent("备案号", value: "粤ICP备2026181989号-1A")
+                LabeledContent {
+                    Text("粤ICP备2026181989号-1A")
+                } label: {
+                    settingsLabel("备案号", systemImage: "checkmark.shield.fill", tint: .green)
+                }
             } header: {
                 Text("App")
             } footer: {
@@ -251,6 +269,48 @@ struct SettingsContent: View {
         if app.isChaoxingConnected { return "已连接" }
         return "未连接"
     }
+
+    private func settingsLabel(_ title: String, systemImage: String, tint: Color) -> some View {
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: systemImage)
+                .foregroundStyle(tint)
+        }
+    }
+}
+
+struct ScheduleSettingsContent: View {
+    @EnvironmentObject private var app: AppState
+    @AppStorage(ScheduleDisplaySettings.includeOnlineExamInNextExamKey) private var includeOnlineExamInNextExam = false
+
+    var body: some View {
+        Form {
+            Section("显示") {
+                Toggle("考试安排显示线上考试", isOn: $includeOnlineExamInNextExam)
+            }
+
+            if !app.isDemoMode {
+                Section {
+                    NavigationLink {
+                        ReminderSettingsContent()
+                    } label: {
+                        Text("提醒")
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("日程")
+        .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: includeOnlineExamInNextExam) { _, _ in
+            app.publishWidgetSnapshot()
+            Task {
+                await app.rescheduleNotifications()
+                await app.syncCalendarIfNeeded()
+            }
+        }
+    }
 }
 
 private struct ReminderSettingsContent: View {
@@ -260,9 +320,9 @@ private struct ReminderSettingsContent: View {
         Form {
             CalendarSyncSettingsSection()
             ClassNotificationSection()
-            if !app.isStandaloneMode && !app.isGraduateMode {
-                ExamNotificationSection()
-            }
+            ExamNotificationSection()
+            DDLNotificationSection()
+            ScheduleEventNotificationSection()
         }
         .formStyle(.grouped)
         .navigationTitle("提醒")
@@ -279,7 +339,14 @@ private struct DiagnosticsSettingsSections: View {
     var body: some View {
         Group {
             Section {
-                Toggle("显示诊断数据", isOn: $showDiagnostics)
+                Toggle(isOn: $showDiagnostics) {
+                    Label {
+                        Text("显示诊断数据")
+                    } icon: {
+                        Image(systemName: "stethoscope")
+                            .foregroundStyle(.orange)
+                    }
+                }
                 if showDiagnostics {
                     DiagnosticExportButton {
                         if app.isGraduateMode {

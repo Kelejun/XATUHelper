@@ -146,12 +146,27 @@ struct MainTabView: View {
             }
         }
         .onOpenURL { url in
-            guard url.scheme == "xatuhelper", url.host == "timetable" else { return }
-            timetableWeek = nil
+            guard url.scheme == "xatuhelper" else { return }
             showsSettings = false
-            timetableHubSegmentRaw = TimetableScheduleHubView.Segment.timetable.rawValue
-            sidebarSelection = .timetable
-            selection = .timetable
+            switch url.host {
+            case "timetable":
+                timetableWeek = nil
+                timetableHubSegmentRaw = TimetableScheduleHubView.Segment.timetable.rawValue
+                sidebarSelection = .timetable
+                selection = .timetable
+            case "schedule":
+                let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+                if components?.queryItems?.first(where: { $0.name == "mode" })?.value == "deadlines" {
+                    UserDefaults.standard.set("deadlines", forKey: "scheduleHubDisplayMode")
+                } else {
+                    UserDefaults.standard.set("day", forKey: "scheduleHubDisplayMode")
+                }
+                navigateToPage(.schedule)
+            case "exam":
+                navigateToPage(.exam)
+            default:
+                break
+            }
         }
         .onChange(of: sidebarSelection) { _, page in
             guard let page else { return }

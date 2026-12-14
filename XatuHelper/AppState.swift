@@ -1857,17 +1857,31 @@ final class AppState: ObservableObject {
 
     private func applyNotificationSchedule() async {
         let classOn = NotificationSettings.classOn
-        let examOn = isStandaloneMode ? false : NotificationSettings.examOn
-        guard isLoggedIn, classOn || examOn else {
+        let examOn = NotificationSettings.examOn
+        let ddlOn = NotificationSettings.ddlOn
+        let eventOn = NotificationSettings.eventOn
+        guard isLoggedIn, classOn || examOn || ddlOn || eventOn else {
             await NotificationService.clearAll()
             return
+        }
+        let officialExams = isUndergraduateMode ? currentExams : []
+        let customExams = scheduleItems.compactMap { item -> ExamRecord? in
+            guard item.kind == .customExam else { return nil }
+            return item.toExamRecord()
         }
         await NotificationService.reschedule(
             occurrences: classOn ? reminderOccurrences : [],
             weekOneMonday: reminderMonday,
-            exams: examOn ? currentExams : [],
+            exams: examOn ? (officialExams + customExams) : [],
+            scheduleItems: (ddlOn || eventOn) ? scheduleItems : [],
             classLeadMinutes: NotificationSettings.classLeadMinutes,
-            examLeadMinutes: NotificationSettings.examLeadMinutes
+            examLeadMinutes: NotificationSettings.examLeadMinutes,
+            includeDDLs: ddlOn,
+            ddlLeadMinutes: NotificationSettings.ddlLeadMinutes,
+            includeDDLMorning: NotificationSettings.ddlMorningOn,
+            ddlMorningMinutes: NotificationSettings.ddlMorningMinutes,
+            includeEvents: eventOn,
+            eventLeadMinutes: NotificationSettings.eventLeadMinutes
         )
     }
 
@@ -1906,18 +1920,23 @@ final class AppState: ObservableObject {
         guard !isDemoMode, isLoggedIn, expectedGeneration == sessionGeneration,
               CalendarSyncSettings.enabled else { return }
         let includeCourses = CalendarSyncSettings.includeCourses
-        let includeExams = isStandaloneMode ? false : CalendarSyncSettings.includeExams
-        guard includeCourses || includeExams else { return }
+        let includeExams = CalendarSyncSettings.includeExams
+        let includeScheduleItems = CalendarSyncSettings.includeScheduleItems
+        guard includeCourses || includeExams || includeScheduleItems else { return }
         calendarSyncing = true
         defer { calendarSyncing = false }
 
+        let officialExams = isUndergraduateMode ? currentExams : []
         let outcome = await CalendarSyncService.sync(
             occurrences: reminderOccurrences,
             weekOneMonday: reminderMonday,
-            exams: includeExams ? currentExams : [],
+            exams: includeExams ? officialExams : [],
+            scheduleItems: scheduleItems,
             layout: CalendarSyncSettings.layout,
             includeCourses: includeCourses,
-            includeExams: includeExams
+            includeExams: includeExams,
+            includeScheduleItems: includeScheduleItems,
+            includeOnlineExams: ScheduleDisplaySettings.includeOnlineExamInNextExam
         )
         guard expectedGeneration == sessionGeneration else { return }
         switch outcome {
@@ -2683,6 +2702,15 @@ final class AppState: ObservableObject {
         }
         scheduleItems = scheduleStore.items(account: account)
         reloadChaoxingState()
+        publishWidgetSnapshot()
+    }
+
+    private func scheduleItemsDidChange() {
+        publishWidgetSnapshot()
+        Task {
+            await rescheduleNotifications()
+            await syncCalendarIfNeeded()
+        }
     }
 
     func upsertScheduleItem(_ item: ScheduleItem) {
@@ -2700,6 +2728,7 @@ final class AppState: ObservableObject {
         let account = scheduleAccountKey
         guard !account.isEmpty else { return }
         scheduleItems = scheduleStore.upsert(item, account: account)
+        scheduleItemsDidChange()
     }
 
     func deleteScheduleItem(id: String) {
@@ -2710,6 +2739,7 @@ final class AppState: ObservableObject {
         let account = scheduleAccountKey
         guard !account.isEmpty else { return }
         scheduleItems = scheduleStore.delete(id: id, account: account)
+        scheduleItemsDidChange()
     }
 
     func toggleScheduleItemCompleted(id: String) {
@@ -2728,6 +2758,7 @@ final class AppState: ObservableObject {
         let account = scheduleAccountKey
         guard !account.isEmpty else { return }
         scheduleItems = scheduleStore.toggleCompleted(id: id, account: account, at: now)
+        scheduleItemsDidChange()
     }
 
     func postponeScheduleItemDeadline(id: String, byDays days: Int = 1) {
@@ -2858,6 +2889,7 @@ final class AppState: ObservableObject {
                 accountHint: chaoxingAccountHint
             )
             chaoxingStore.save(snapshot, account: account)
+            scheduleItemsDidChange()
         } catch ChaoxingError.authExpired {
             Keychain.deleteChaoxingCookie(account: account)
             isChaoxingConnected = false
@@ -2881,6 +2913,9 @@ final class AppState: ObservableObject {
             scheduleItems.removeAll { $0.source == .chaoxing }
         }
         clearInMemoryChaoxingState()
+        if removeSyncedItems {
+            scheduleItemsDidChange()
+        }
     }
 
     // MARK: - 多人课表（按账号与学期独立归档）

@@ -1,9 +1,22 @@
 import SwiftUI
 
 struct OpenSourceLicensesLink: View {
+    var showsIcon = false
+
     var body: some View {
-        NavigationLink("开源许可与致谢") {
+        NavigationLink {
             OpenSourceLicensesView()
+        } label: {
+            if showsIcon {
+                Label {
+                    Text("开源许可与致谢")
+                } icon: {
+                    Image(systemName: "doc.text.fill")
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Text("开源许可与致谢")
+            }
         }
     }
 }

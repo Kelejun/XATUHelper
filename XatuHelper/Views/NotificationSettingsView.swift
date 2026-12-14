@@ -10,11 +10,21 @@ private struct LeadPicker: View {
     var body: some View {
         LabeledContent(title) {
             Picker(title, selection: $minutes) {
-                ForEach(options, id: \.self) { Text("\($0) 分钟").tag($0) }
+                ForEach(options, id: \.self) { option in
+                    Text(Self.label(for: option)).tag(option)
+                }
             }
             .pickerStyle(.menu)
             .labelsHidden()
         }
+    }
+
+    private static func label(for minutes: Int) -> String {
+        if minutes == 0 { return "准时" }
+        if minutes >= 60 && minutes % 60 == 0 {
+            return "\(minutes / 60) 小时"
+        }
+        return "\(minutes) 分钟"
     }
 }
 
@@ -134,6 +144,66 @@ struct ExamNotificationSection: View {
             }
             Task { await app.rescheduleNotifications() }
         }
+    }
+}
+
+struct DDLNotificationSection: View {
+    @EnvironmentObject private var app: AppState
+    @AppStorage(NotificationSettings.ddlEnabled) private var enabled = false
+    @AppStorage(NotificationSettings.ddlLead) private var lead = NotificationSettings.defaultDDLLead
+    @AppStorage(NotificationSettings.ddlMorning) private var morningOn = true
+    @AppStorage(NotificationSettings.ddlMorningTime) private var morningMinutes = 9 * 60
+
+    var body: some View {
+        Section {
+            Toggle("DDL 截止提醒", isOn: $enabled)
+            if enabled {
+                LeadPicker(title: "截止前提前", options: NotificationSettings.ddlLeadOptions, minutes: $lead)
+                Toggle("当天早间提醒", isOn: $morningOn)
+                if morningOn {
+                    ClockPicker(minutes: $morningMinutes)
+                }
+            }
+        } header: {
+            Text("DDL 提醒")
+        } footer: {
+            Text("对未完成的作业、线上考试和线上学习按截止时间排期提醒。")
+        }
+        .onChange(of: enabled) { _, on in
+            Task {
+                if on { await requestAuthorizationIfNeeded() }
+                await app.rescheduleNotifications()
+            }
+        }
+        .onChange(of: lead) { _, _ in Task { await app.rescheduleNotifications() } }
+        .onChange(of: morningOn) { _, _ in Task { await app.rescheduleNotifications() } }
+        .onChange(of: morningMinutes) { _, _ in Task { await app.rescheduleNotifications() } }
+    }
+}
+
+struct ScheduleEventNotificationSection: View {
+    @EnvironmentObject private var app: AppState
+    @AppStorage(NotificationSettings.eventEnabled) private var enabled = false
+    @AppStorage(NotificationSettings.eventLead) private var lead = NotificationSettings.defaultEventLead
+
+    var body: some View {
+        Section {
+            Toggle("日程提醒", isOn: $enabled)
+            if enabled {
+                LeadPicker(title: "开始前提前", options: NotificationSettings.eventLeadOptions, minutes: $lead)
+            }
+        } header: {
+            Text("日程提醒")
+        } footer: {
+            Text("全天日程会在当天 08:30 提醒。")
+        }
+        .onChange(of: enabled) { _, on in
+            Task {
+                if on { await requestAuthorizationIfNeeded() }
+                await app.rescheduleNotifications()
+            }
+        }
+        .onChange(of: lead) { _, _ in Task { await app.rescheduleNotifications() } }
     }
 }
 

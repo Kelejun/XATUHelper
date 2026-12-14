@@ -10,6 +10,7 @@ struct CalendarSyncSettingsSection: View {
     @AppStorage(CalendarSyncSettings.layoutKey) private var layoutRaw = CalendarSyncLayout.combined.rawValue
     @AppStorage(CalendarSyncSettings.includeCoursesKey) private var includeCourses = true
     @AppStorage(CalendarSyncSettings.includeExamsKey) private var includeExams = true
+    @AppStorage(CalendarSyncSettings.includeScheduleItemsKey) private var includeScheduleItems = true
 
     @State private var authStatus = CalendarSyncService.authorizationStatus()
     @State private var busy = false
@@ -51,7 +52,7 @@ struct CalendarSyncSettingsSection: View {
             get: { includeCourses },
             set: { newValue in
                 guard newValue != includeCourses, !busy else { return }
-                if !newValue && (app.isStandaloneMode || !includeExams) {
+                if !newValue && !includeExams && !includeScheduleItems {
                     requestDisable()
                     return
                 }
@@ -66,11 +67,26 @@ struct CalendarSyncSettingsSection: View {
             get: { includeExams },
             set: { newValue in
                 guard newValue != includeExams, !busy else { return }
-                if !newValue && !includeCourses {
+                if !newValue && !includeCourses && !includeScheduleItems {
                     requestDisable()
                     return
                 }
                 includeExams = newValue
+                Task { await app.syncCalendarIfNeeded() }
+            }
+        )
+    }
+
+    private var scheduleItemsBinding: Binding<Bool> {
+        Binding(
+            get: { includeScheduleItems },
+            set: { newValue in
+                guard newValue != includeScheduleItems, !busy else { return }
+                if !newValue && !includeCourses && !includeExams {
+                    requestDisable()
+                    return
+                }
+                includeScheduleItems = newValue
                 Task { await app.syncCalendarIfNeeded() }
             }
         )
@@ -94,10 +110,10 @@ struct CalendarSyncSettingsSection: View {
 
                 Toggle("写入课程", isOn: coursesBinding)
                     .disabled(busy || app.calendarSyncing)
-                if !app.isStandaloneMode {
-                    Toggle("写入考试", isOn: examsBinding)
-                        .disabled(busy || app.calendarSyncing)
-                }
+                Toggle("写入考试", isOn: examsBinding)
+                    .disabled(busy || app.calendarSyncing)
+                Toggle("写入日程与 DDL", isOn: scheduleItemsBinding)
+                    .disabled(busy || app.calendarSyncing)
 
                 if authStatus != .fullAccess {
                     Button("前往系统设置开启日历权限") {
@@ -189,9 +205,10 @@ struct CalendarSyncSettingsSection: View {
             }
             authStatus = CalendarSyncService.authorizationStatus()
             if allowed {
-                if !includeCourses && !includeExams {
+                if !includeCourses && !includeExams && !includeScheduleItems {
                     includeCourses = true
                     includeExams = true
+                    includeScheduleItems = true
                 }
                 enabled = true
                 busy = false

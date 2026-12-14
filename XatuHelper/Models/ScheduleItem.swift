@@ -874,6 +874,30 @@ enum ScheduleAggregator {
         return result
     }
 
+    /// 快捷截止时间预设：今晚 23:59、明晚 23:59、3天后、本周日、下周。
+    static func deadlinePresets(
+        now: Date = Date(),
+        in calendar: Calendar = ExamRecord.campusCalendar
+    ) -> [(title: String, date: Date)] {
+        let todayStart = calendar.startOfDay(for: now)
+        let weekday = isoWeekday(of: todayStart, in: calendar)
+        let thisSundayOffset = 7 - weekday
+        let specs: [(String, Int)] = [
+            ("今晚 23:59", 0),
+            ("明晚 23:59", 1),
+            ("3天后", 3),
+            ("本周日", thisSundayOffset),
+            ("下周", 7)
+        ]
+        return specs.compactMap { title, dayOffset in
+            guard let targetDay = calendar.date(byAdding: .day, value: dayOffset, to: todayStart),
+                  let date = calendar.date(byAdding: DateComponents(hour: 23, minute: 59), to: targetDay) else {
+                return nil
+            }
+            return (title, date)
+        }
+    }
+
     /// 获取最近一场未结束、未完成的考试（教务考试 + 自建/可选线上考试）。
     static func nextUpcomingExam(
         officialExams: [ExamRecord],

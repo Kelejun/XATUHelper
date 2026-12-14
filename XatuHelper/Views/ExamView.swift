@@ -53,6 +53,7 @@ struct ExamView: View {
             officialExams: supportsOfficialExams ? app.exams : [],
             scheduleItems: includesCustomExams ? app.scheduleItems : []
         )
+        .filter { includeOnlineExamInNextExam || !$0.isOnline }
     }
 
     /// 尚未结束、而且认得出日期的，按日期和开考时间排在前面
@@ -64,9 +65,7 @@ struct ExamView: View {
     }
 
     private var nextExam: ExamDisplayItem? {
-        upcomingGroups
-            .flatMap(\.items)
-            .first { includeOnlineExamInNextExam || !$0.isOnline }
+        upcomingGroups.first?.items.first
     }
 
     private var laterGroups: [(key: String, items: [ExamDisplayItem])] {

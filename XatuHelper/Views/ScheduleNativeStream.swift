@@ -41,6 +41,8 @@ struct ScheduleWeekStripCollectionView: UIViewRepresentable {
 
         let collectionView = PagingWeekCollectionView(frame: .zero, collectionViewLayout: layout)
         collectionView.backgroundColor = .clear
+        collectionView.clipsToBounds = true
+        collectionView.contentInsetAdjustmentBehavior = .never
         collectionView.isPagingEnabled = true
         collectionView.showsHorizontalScrollIndicator = false
         collectionView.showsVerticalScrollIndicator = false
@@ -383,13 +385,15 @@ struct ScheduleDayStreamTableView<RowContent: View>: UIViewRepresentable {
     func makeUIView(context: Context) -> DayStreamTableView {
         let tableView = DayStreamTableView(frame: .zero, style: .plain)
         tableView.backgroundColor = .clear
+        tableView.clipsToBounds = true
+        tableView.contentInsetAdjustmentBehavior = .never
         tableView.separatorStyle = .none
         tableView.allowsSelection = false
         tableView.showsVerticalScrollIndicator = false
         tableView.sectionHeaderTopPadding = 0
         tableView.externalBottomSafeInset = bottomSafeInset
         let initialBottom = max(0, bottomSafeInset) + 20
-        tableView.contentInset = UIEdgeInsets(top: 12, left: 0, bottom: initialBottom, right: 0)
+        tableView.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: initialBottom, right: 0)
         tableView.verticalScrollIndicatorInsets.bottom = initialBottom
         tableView.estimatedRowHeight = 140
         tableView.rowHeight = UITableView.automaticDimension

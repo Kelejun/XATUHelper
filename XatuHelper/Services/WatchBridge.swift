@@ -100,12 +100,36 @@ final class PhoneWatchBridge: NSObject, WCSessionDelegate {
 extension AppState {
     var datedExams: [WatchSnapshot.Exam] {
         let calendar = WatchSnapshot.campusCalendar
-        return currentExams.compactMap { exam in
-            guard let start = exam.startDate(in: calendar),
-                  let end = exam.endDate(in: calendar) else { return nil }
-            return .init(id: exam.id, name: exam.course, start: start, end: end,
-                         time: exam.timeWithoutDate, room: exam.room, seat: exam.seat, note: exam.note,
-                         hasStartTime: exam.startMinutes != nil)
+        let includeOnline = ScheduleDisplaySettings.includeOnlineExamInNextExam
+        let items = ScheduleAggregator.mergedExamItems(
+            officialExams: isUndergraduateMode ? currentExams : [],
+            scheduleItems: scheduleItems,
+            calendar: calendar
+        )
+        return items.compactMap { item in
+            guard includeOnline || !item.isOnline else { return nil }
+            let exam = item.exam
+            guard let start = item.startDate ?? exam.startDate(in: calendar),
+                  let end = item.endDate ?? exam.endDate(in: calendar) else { return nil }
+            let knowsStart: Bool
+            if let custom = item.scheduleItem {
+                knowsStart = custom.kind == .customExam
+                    ? (!custom.isAllDay && custom.startDate != nil)
+                    : (custom.resolvedDeadline != nil || custom.startDate != nil)
+            } else {
+                knowsStart = exam.startMinutes != nil
+            }
+            return .init(
+                id: exam.id,
+                name: exam.course,
+                start: start,
+                end: end,
+                time: exam.timeWithoutDate,
+                room: exam.room,
+                seat: exam.seat,
+                note: exam.note,
+                hasStartTime: knowsStart
+            )
         }
     }
 
@@ -147,7 +171,7 @@ extension AppState {
                              weekOneMonday: base, timetableUpdatedAt: homeFetchedAt,
                              examsUpdatedAt: isStandaloneMode ? nil : examsFetchedAt,
                              lessons: lessons.sorted { $0.start < $1.start },
-                             exams: isStandaloneMode ? [] : datedExams,
+                             exams: datedExams,
                              balance: isStandaloneMode ? nil : electricityBalance,
                              balanceUnit: isStandaloneMode ? nil : dorm?.balanceUnit,
                              balanceUpdatedAt: isStandaloneMode ? nil : electricityCheckedAt,

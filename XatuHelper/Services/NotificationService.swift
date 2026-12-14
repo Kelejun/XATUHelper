@@ -14,12 +14,22 @@ enum NotificationSettings {
     static let examLeadOn = "notify.exam.leadOn"
     static let examEveTime = "notify.exam.eve.minutes"
     static let examMorningTime = "notify.exam.morning.minutes"
+    static let ddlEnabled = "notify.ddl.enabled"
+    static let ddlLead = "notify.ddl.lead"
+    static let ddlMorning = "notify.ddl.morning"
+    static let ddlMorningTime = "notify.ddl.morning.minutes"
+    static let eventEnabled = "notify.event.enabled"
+    static let eventLead = "notify.event.lead"
 
     static let defaultClassLead = 30
     static let defaultExamLead = 30
+    static let defaultDDLLead = 120
+    static let defaultEventLead = 15
 
     static let classLeadOptions = [5, 10, 15, 20, 30, 45, 60]
     static let examLeadOptions = [10, 15, 20, 30, 45, 60]
+    static let ddlLeadOptions = [30, 60, 120, 360, 720, 1440]
+    static let eventLeadOptions = [0, 10, 15, 30, 60]
 
     static var classLeadMinutes: Int {
         UserDefaults.standard.object(forKey: classLead) as? Int ?? defaultClassLead
@@ -67,13 +77,37 @@ enum NotificationSettings {
         get { UserDefaults.standard.bool(forKey: examPrompted) }
         set { UserDefaults.standard.set(newValue, forKey: examPrompted) }
     }
+
+    static var ddlOn: Bool {
+        UserDefaults.standard.bool(forKey: ddlEnabled)
+    }
+
+    static var ddlLeadMinutes: Int {
+        UserDefaults.standard.object(forKey: ddlLead) as? Int ?? defaultDDLLead
+    }
+
+    static var ddlMorningOn: Bool {
+        UserDefaults.standard.object(forKey: ddlMorning) as? Bool ?? true
+    }
+
+    static var ddlMorningMinutes: Int {
+        UserDefaults.standard.object(forKey: ddlMorningTime) as? Int ?? 9 * 60
+    }
+
+    static var eventOn: Bool {
+        UserDefaults.standard.bool(forKey: eventEnabled)
+    }
+
+    static var eventLeadMinutes: Int {
+        UserDefaults.standard.object(forKey: eventLead) as? Int ?? defaultEventLead
+    }
 }
 
 /// 本地通知：系统自己排期，App 被完全杀掉也会到点弹。
 /// 代价是内容在排期那一刻就固定了，所以每次拉到新课表/新考试都要重排一遍。
 enum NotificationService {
     private static let classPrefix = "class-"
-    private static let prefixes = [classPrefix, "exam-"]
+    private static let prefixes = [classPrefix, "exam-", "ddl-", "event-"]
     private static let classEndKey = "classEndTimestamp"
     /// 只排未来这么多天的，免得一学期的课把 64 条额度占满
     private static let daysAhead = 7
@@ -97,8 +131,15 @@ enum NotificationService {
         occurrences: [CourseOccurrence],
         weekOneMonday: Date,
         exams: [ExamRecord],
+        scheduleItems: [ScheduleItem] = [],
         classLeadMinutes: Int,
         examLeadMinutes: Int,
+        includeDDLs: Bool = false,
+        ddlLeadMinutes: Int = NotificationSettings.defaultDDLLead,
+        includeDDLMorning: Bool = true,
+        ddlMorningMinutes: Int = 9 * 60,
+        includeEvents: Bool = false,
+        eventLeadMinutes: Int = NotificationSettings.defaultEventLead,
         now: Date = Date()
     ) async {
         let center = UNUserNotificationCenter.current()
@@ -112,6 +153,27 @@ enum NotificationService {
             now: now
         )
         planned += examReminders(exams: exams, leadMinutes: examLeadMinutes, now: now)
+        planned += ScheduleNotificationPlanner.planScheduleReminders(
+            items: scheduleItems,
+            includeDDLs: includeDDLs,
+            ddlLeadMinutes: ddlLeadMinutes,
+            includeDDLMorning: includeDDLMorning,
+            ddlMorningMinutes: ddlMorningMinutes,
+            includeEvents: includeEvents,
+            eventLeadMinutes: eventLeadMinutes,
+            now: now
+        ).map { reminder in
+            (
+                reminder.fireDate,
+                request(
+                    id: reminder.id,
+                    title: reminder.title,
+                    body: reminder.body,
+                    fire: reminder.fireDate,
+                    timeSensitive: reminder.timeSensitive
+                )
+            )
+        }
 
         for (_, request) in planned.sorted(by: { $0.0 < $1.0 }).prefix(maxPending) {
             try? await center.add(request)

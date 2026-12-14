@@ -33,6 +33,7 @@ struct ScheduleItemEditorSheet: View {
     @State private var resetManualDeadline = false
 
     private let initialResolvedDeadline: Date?
+    private let initialOrderedKinds: [ScheduleItemKind]
 
     init(
         editingItem: ScheduleItem? = nil,
@@ -52,7 +53,9 @@ struct ScheduleItemEditorSheet: View {
         let baseDeadline = Self.defaultDeadline(for: initialDate, in: calendar)
 
         if let item = editingItem {
-            _kind = State(initialValue: kinds.contains(item.kind) ? item.kind : kinds[0])
+            let resolvedKind = kinds.contains(item.kind) ? item.kind : kinds[0]
+            self.initialOrderedKinds = [resolvedKind] + kinds.filter { $0 != resolvedKind }
+            _kind = State(initialValue: resolvedKind)
             _title = State(initialValue: item.title)
             _courseName = State(initialValue: item.courseName)
             _isAllDay = State(initialValue: item.isAllDay)
@@ -73,6 +76,7 @@ struct ScheduleItemEditorSheet: View {
             _note = State(initialValue: item.note)
         } else {
             let resolvedKind = kinds.contains(initialKind) ? initialKind : kinds[0]
+            self.initialOrderedKinds = [resolvedKind] + kinds.filter { $0 != resolvedKind }
             _kind = State(initialValue: resolvedKind)
             _title = State(initialValue: "")
             _courseName = State(initialValue: initialCourseName)
@@ -126,7 +130,7 @@ struct ScheduleItemEditorSheet: View {
                         ScrollViewReader { proxy in
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 8) {
-                                    ForEach(orderedKinds) { option in
+                                    ForEach(initialOrderedKinds) { option in
                                         let selected = option == kind
                                         Button {
                                             withAnimation(.snappy(duration: 0.22)) {
@@ -285,6 +289,15 @@ struct ScheduleItemEditorSheet: View {
                         Button("删除\(kind.shortLabel)", role: .destructive) {
                             showsDeleteConfirm = true
                         }
+                        .confirmationDialog("确定删除这条\(kind.label)吗？", isPresented: $showsDeleteConfirm, titleVisibility: .visible) {
+                            Button("删除", role: .destructive) {
+                                if let editingItem {
+                                    app.deleteScheduleItem(id: editingItem.id)
+                                }
+                                dismiss()
+                            }
+                            Button("取消", role: .cancel) {}
+                        }
                     }
                 }
             }
@@ -298,15 +311,6 @@ struct ScheduleItemEditorSheet: View {
                     Button("保存") { save() }
                         .disabled(!canSave)
                 }
-            }
-            .confirmationDialog("确定删除这条\(kind.label)吗？", isPresented: $showsDeleteConfirm, titleVisibility: .visible) {
-                Button("删除", role: .destructive) {
-                    if let editingItem {
-                        app.deleteScheduleItem(id: editingItem.id)
-                    }
-                    dismiss()
-                }
-                Button("取消", role: .cancel) {}
             }
             .sheet(isPresented: $showingChaoxingWeb) {
                 if let urlString = editingItem?.sourceURL {
@@ -324,10 +328,6 @@ struct ScheduleItemEditorSheet: View {
             .animation(.snappy(duration: 0.22), value: hasDeadline)
             .animation(.snappy(duration: 0.22), value: hasOpenWindow)
         }
-    }
-
-    private var orderedKinds: [ScheduleItemKind] {
-        [kind] + allowedKinds.filter { $0 != kind }
     }
 
     private var rankedSuggestedCourses: [String] {
@@ -475,22 +475,8 @@ struct ScheduleItemEditorSheet: View {
         }
     }
 
-    private static func deadlinePresets() -> [(title: String, date: Date)] {
-        let calendar = ExamRecord.campusCalendar
-        let todayStart = calendar.startOfDay(for: Date())
-        let specs: [(String, Int)] = [
-            ("今晚 23:59", 0),
-            ("明晚 23:59", 1),
-            ("3天后", 3),
-            ("下周", 7)
-        ]
-        return specs.compactMap { title, dayOffset in
-            guard let targetDay = calendar.date(byAdding: .day, value: dayOffset, to: todayStart),
-                  let date = calendar.date(byAdding: DateComponents(hour: 23, minute: 59), to: targetDay) else {
-                return nil
-            }
-            return (title, date)
-        }
+    static func deadlinePresets(now: Date = Date(), in calendar: Calendar = ExamRecord.campusCalendar) -> [(title: String, date: Date)] {
+        ScheduleAggregator.deadlinePresets(now: now, in: calendar)
     }
 
     private var titlePlaceholder: String {

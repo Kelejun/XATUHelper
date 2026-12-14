@@ -358,5 +358,99 @@ struct ScheduleTests {
         precondition(openMoment?.secondaryLabel == "开放")
         let ddlMoment = crossDayOnlineExam.timelineMoment(on: makeDate(2026, 12, 19, 0, 0), in: calendar)
         precondition(ddlMoment?.secondaryLabel == "截止")
+
+        // 11. 预设截止时间包含「本周日」且准确指向本周日 23:59
+        let mondayNow = makeDate(2026, 12, 14, 10, 0) // 周一
+        let mondayPresets = ScheduleAggregator.deadlinePresets(now: mondayNow, in: calendar)
+        precondition(mondayPresets.map(\.title) == ["今晚 23:59", "明晚 23:59", "3天后", "本周日", "下周"])
+        let sundayPreset = mondayPresets.first { $0.title == "本周日" }
+        precondition(sundayPreset?.date == makeDate(2026, 12, 20, 23, 59))
+
+        let saturdayNow = makeDate(2026, 12, 19, 15, 0) // 周六
+        let saturdayPresets = ScheduleAggregator.deadlinePresets(now: saturdayNow, in: calendar)
+        precondition(saturdayPresets.first { $0.title == "本周日" }?.date == makeDate(2026, 12, 20, 23, 59))
+
+        // 12. 二期本地通知排期：未完成 DDL、全天/时段日程、过滤已完成项
+        let ddlFuture = ScheduleItem(
+            id: "notify-ddl-1",
+            kind: .homework,
+            title: "操作系统实验",
+            courseName: "操作系统",
+            deadline: makeDate(2026, 12, 15, 23, 59),
+            location: "学习通"
+        )
+        let ddlCompleted = ScheduleItem(
+            id: "notify-ddl-done",
+            kind: .homework,
+            title: "已完成作业",
+            deadline: makeDate(2026, 12, 15, 20, 0),
+            isCompleted: true
+        )
+        let eventTimed = ScheduleItem(
+            id: "notify-ev-1",
+            kind: .event,
+            title: "组会",
+            startDate: makeDate(2026, 12, 15, 14, 0),
+            endDate: makeDate(2026, 12, 15, 15, 0),
+            location: "工科楼"
+        )
+        let eventAllDay = ScheduleItem(
+            id: "notify-ev-2",
+            kind: .event,
+            title: "校庆日",
+            startDate: makeDate(2026, 12, 16, 0, 0),
+            isAllDay: true
+        )
+        let reminders = ScheduleNotificationPlanner.planScheduleReminders(
+            items: [ddlFuture, ddlCompleted, eventTimed, eventAllDay],
+            includeDDLs: true,
+            ddlLeadMinutes: 120,
+            includeDDLMorning: true,
+            ddlMorningMinutes: 9 * 60,
+            includeEvents: true,
+            eventLeadMinutes: 15,
+            now: mondayNow,
+            calendar: calendar
+        )
+        precondition(reminders.contains { $0.id == "ddl-notify-ddl-1-lead" && $0.fireDate == makeDate(2026, 12, 15, 21, 59) })
+        precondition(reminders.contains { $0.id == "ddl-notify-ddl-1-morning" && $0.fireDate == makeDate(2026, 12, 15, 9, 0) })
+        precondition(!reminders.contains { $0.id.contains("notify-ddl-done") })
+        precondition(reminders.contains { $0.id == "event-notify-ev-1-lead" && $0.fireDate == makeDate(2026, 12, 15, 13, 45) })
+        precondition(reminders.contains { $0.id == "event-notify-ev-2-allday" && $0.fireDate == makeDate(2026, 12, 16, 8, 30) })
+
+        // 13. 二期小组件 DDL 快照与时间线日期刷新
+        let rawWidget = WidgetSnapshot(
+            generatedAt: mondayNow,
+            week: 15,
+            weekday: 1,
+            courses: [],
+            upcomingDeadlines: [
+                WidgetSnapshot.Deadline(
+                    id: "w-1",
+                    title: "作业1",
+                    courseName: "高数",
+                    kindLabel: "作业",
+                    deadline: makeDate(2026, 12, 14, 18, 0),
+                    isOverdue: false
+                ),
+                WidgetSnapshot.Deadline(
+                    id: "w-2",
+                    title: "作业2",
+                    courseName: "英语",
+                    kindLabel: "作业",
+                    deadline: makeDate(2026, 12, 15, 18, 0),
+                    isOverdue: false
+                )
+            ],
+            loggedIn: true
+        )
+        let resolvedWidget = rawWidget.resolved(at: makeDate(2026, 12, 14, 20, 0))
+        precondition(resolvedWidget.upcomingDeadlines?.first?.isOverdue == true)
+        precondition(resolvedWidget.upcomingDeadlines?.last?.isOverdue == false)
+        let ddlDates = rawWidget.deadlineTimelineDates(after: mondayNow, days: 3)
+        precondition(ddlDates.contains(makeDate(2026, 12, 14, 18, 0)))
+        precondition(ddlDates.contains(makeDate(2026, 12, 15, 18, 0)))
+
+        print("ScheduleTests passed")
     }
 }

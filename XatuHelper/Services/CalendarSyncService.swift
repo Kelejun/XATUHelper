@@ -7,6 +7,7 @@ enum CalendarSyncSettings {
     static let layoutKey = "calendarSync.layout"
     static let includeCoursesKey = "calendarSync.includeCourses"
     static let includeExamsKey = "calendarSync.includeExams"
+    static let includeScheduleItemsKey = "calendarSync.includeScheduleItems"
     static let lastSyncedAtKey = "calendarSync.lastSyncedAt"
     static let lastErrorKey = "calendarSync.lastError"
 
@@ -36,6 +37,11 @@ enum CalendarSyncSettings {
     static var includeExams: Bool {
         get { UserDefaults.standard.object(forKey: includeExamsKey) as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: includeExamsKey) }
+    }
+
+    static var includeScheduleItems: Bool {
+        get { UserDefaults.standard.object(forKey: includeScheduleItemsKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: includeScheduleItemsKey) }
     }
 
     static var lastSyncedAt: Date? {
@@ -102,17 +108,23 @@ enum CalendarSyncService {
         occurrences: [CourseOccurrence],
         weekOneMonday: Date,
         exams: [ExamRecord],
+        scheduleItems: [ScheduleItem] = [],
         layout: CalendarSyncLayout = CalendarSyncSettings.layout,
         includeCourses: Bool = CalendarSyncSettings.includeCourses,
-        includeExams: Bool = CalendarSyncSettings.includeExams
+        includeExams: Bool = CalendarSyncSettings.includeExams,
+        includeScheduleItems: Bool = CalendarSyncSettings.includeScheduleItems,
+        includeOnlineExams: Bool = ScheduleDisplaySettings.includeOnlineExamInNextExam
     ) async -> CalendarSyncOutcome {
         await runner.sync(
             occurrences: occurrences,
             weekOneMonday: weekOneMonday,
             exams: exams,
+            scheduleInputs: scheduleItems.map(\.calendarSyncInput),
             layout: layout,
             includeCourses: includeCourses,
-            includeExams: includeExams
+            includeExams: includeExams,
+            includeScheduleItems: includeScheduleItems,
+            includeOnlineExams: includeOnlineExams
         )
     }
 
@@ -146,9 +158,12 @@ private actor CalendarSyncRunner {
         occurrences: [CourseOccurrence],
         weekOneMonday: Date,
         exams: [ExamRecord],
+        scheduleInputs: [CalendarScheduleInput],
         layout: CalendarSyncLayout,
         includeCourses: Bool,
-        includeExams: Bool
+        includeExams: Bool,
+        includeScheduleItems: Bool,
+        includeOnlineExams: Bool
     ) -> CalendarSyncOutcome {
         guard CalendarSyncService.authorizationStatus() == .fullAccess else {
             return .permissionDenied
@@ -159,9 +174,13 @@ private actor CalendarSyncRunner {
             occurrences: occurrences,
             weekOneMonday: weekOneMonday,
             exams: exams,
+            scheduleInputs: scheduleInputs,
             layout: layout,
             includeCourses: includeCourses,
-            includeExams: includeExams
+            includeExams: includeExams,
+            includeScheduleItems: includeScheduleItems,
+            includeOnlineExams: includeOnlineExams,
+            manageScheduleSlot: true
         )
 
         var totalCreated = 0
@@ -355,6 +374,8 @@ private actor CalendarSyncRunner {
             return UIColor.systemBlue.cgColor
         case .exams:
             return UIColor.systemIndigo.cgColor
+        case .schedule:
+            return UIColor.systemTeal.cgColor
         }
     }
 
@@ -408,5 +429,35 @@ private actor CalendarSyncRunner {
             }
         }
         event.alarms = nil
+    }
+}
+
+extension ScheduleItem {
+    var calendarSyncInput: CalendarScheduleInput {
+        let mappedKind: CalendarScheduleInput.Kind = {
+            switch kind {
+            case .event: return .event
+            case .homework: return .homework
+            case .customExam: return .customExam
+            case .onlineExam: return .onlineExam
+            case .onlineStudy: return .onlineStudy
+            }
+        }()
+        return CalendarScheduleInput(
+            id: id,
+            kind: mappedKind,
+            title: title,
+            courseName: courseName,
+            startDate: startDate,
+            endDate: endDate,
+            deadline: resolvedDeadline,
+            isAllDay: isAllDay,
+            location: location,
+            seat: seat,
+            durationMinutes: durationMinutes,
+            remainingTaskCount: remainingTaskCount,
+            note: note,
+            isCompleted: isCompleted
+        )
     }
 }

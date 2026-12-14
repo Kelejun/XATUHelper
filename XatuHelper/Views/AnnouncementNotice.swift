@@ -89,19 +89,42 @@ struct AnnouncementSettingsSection: View {
         Section("公告") {
             if let latest = center.latest {
                 Button { onOpenLatest(latest) } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("最新公告").font(.subheadline).foregroundStyle(Color(uiColor: .secondaryLabel))
-                        Text(latest.announcement.title).foregroundStyle(Color.primary).lineLimit(2)
+                    Label {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("最新公告").font(.subheadline).foregroundStyle(Color(uiColor: .secondaryLabel))
+                            Text(latest.announcement.title).foregroundStyle(Color.primary).lineLimit(2)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    } icon: {
+                        Image(systemName: "megaphone.fill")
+                            .foregroundStyle(.orange)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else {
-                LabeledContent("最新公告", value: "暂无公告")
+                LabeledContent {
+                    Text("暂无公告")
+                } label: {
+                    Label {
+                        Text("最新公告")
+                    } icon: {
+                        Image(systemName: "megaphone.fill")
+                            .foregroundStyle(.orange)
+                    }
+                }
             }
             NavigationLink {
                 AnnouncementHistoryView()
             } label: {
-                LabeledContent("历史公告", value: "\(center.history.count)")
+                LabeledContent {
+                    Text("\(center.history.count)")
+                } label: {
+                    Label {
+                        Text("历史公告")
+                    } icon: {
+                        Image(systemName: "archivebox.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
         }
     }

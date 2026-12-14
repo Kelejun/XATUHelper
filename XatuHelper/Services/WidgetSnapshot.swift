@@ -28,6 +28,16 @@ struct WidgetSnapshot: Codable {
         var seat: String?
     }
 
+    struct Deadline: Codable, Identifiable, Hashable {
+        var id: String
+        var title: String
+        var courseName: String
+        var kindLabel: String
+        var deadline: Date
+        var remainingTaskCount: Int? = nil
+        var isOverdue: Bool = false
+    }
+
     var generatedAt: Date
     var week: Int
     var weekday: Int
@@ -42,6 +52,7 @@ struct WidgetSnapshot: Codable {
     var upcomingBreak: Break?
     var nextExam: Exam?
     var upcomingExams: [Exam]?
+    var upcomingDeadlines: [Deadline]? = nil
     var loggedIn: Bool
     var isStandaloneMode: Bool? = nil
 
@@ -94,7 +105,32 @@ struct WidgetSnapshot: Codable {
         }
         value.upcomingExams = remaining
         value.nextExam = remaining.first
+        if let upcomingDeadlines {
+            value.upcomingDeadlines = upcomingDeadlines.map { ddl in
+                var updated = ddl
+                updated.isOverdue = ddl.deadline < date
+                return updated
+            }
+            .sorted { $0.deadline < $1.deadline }
+        }
         return value
+    }
+
+    func deadlineTimelineDates(after now: Date, days: Int = 7) -> [Date] {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        let startOfToday = calendar.startOfDay(for: now)
+        let horizon = calendar.date(byAdding: .day, value: max(1, days), to: startOfToday)!
+        var dates: [Date] = [now]
+        for offset in 1...max(1, days) {
+            if let midnight = calendar.date(byAdding: .day, value: offset, to: startOfToday) {
+                dates.append(midnight)
+            }
+        }
+        if let upcomingDeadlines {
+            dates.append(contentsOf: upcomingDeadlines.map(\.deadline).filter { $0 > now && $0 <= horizon })
+        }
+        return Array(Set(dates)).sorted()
     }
 
     func examTimelineDates(after now: Date, days: Int = 7) -> [Date] {

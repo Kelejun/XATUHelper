@@ -49,14 +49,30 @@ extension AppState {
             .sorted { $0.startMinutes < $1.startMinutes }
 
         let now = Date()
-        let showCampusExtras = !isStandaloneMode && !isGraduateMode
         let showElectricity = !isStandaloneMode && canUseCAS
-        let upcomingExams: [WidgetSnapshot.Exam] = !showCampusExtras ? [] : datedExams.filter { $0.end > now }.sorted { $0.start < $1.start }.map { exam in
+        let upcomingExams: [WidgetSnapshot.Exam] = datedExams.filter { $0.end > now }.sorted { $0.start < $1.start }.map { exam in
             let time = exam.time.range(of: #"\d{1,2}[:：]\d{2}"#, options: .regularExpression)
             return WidgetSnapshot.Exam(title: exam.name, date: exam.start,
                                        days: WatchSnapshot.days(from: now, to: exam.start),
                                        end: exam.end, startTime: time.map { String(exam.time[$0]).replacingOccurrences(of: "：", with: ":") },
                                        room: exam.room, seat: exam.seat)
+        }
+        let upcomingDeadlines: [WidgetSnapshot.Deadline] = ScheduleAggregator.upcomingDeadlines(
+            from: scheduleItems,
+            limit: 8,
+            now: now,
+            calendar: calendar
+        ).compactMap { item in
+            guard let ddl = item.resolvedDeadline else { return nil }
+            return WidgetSnapshot.Deadline(
+                id: item.id,
+                title: item.title,
+                courseName: item.courseName,
+                kindLabel: item.kind.shortLabel,
+                deadline: ddl,
+                remainingTaskCount: item.remainingTaskCount,
+                isOverdue: ddl < now
+            )
         }
         var snapshot = WidgetSnapshot(
             generatedAt: now,
@@ -72,6 +88,7 @@ extension AppState {
             upcomingBreak: isStandaloneMode ? nil : upcomingBreakForWidget(),
             nextExam: upcomingExams.first,
             upcomingExams: upcomingExams,
+            upcomingDeadlines: upcomingDeadlines,
             loggedIn: isLoggedIn,
             isStandaloneMode: isStandaloneMode
         )

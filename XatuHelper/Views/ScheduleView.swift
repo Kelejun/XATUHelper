@@ -131,13 +131,16 @@ struct ScheduleView: View {
 
             if displayMode == .day {
                 weekStrip
+                    .zIndex(1)
                 Divider()
+                    .zIndex(1)
                 if let bannerMessage = chaoxingBannerMessage {
                     chaoxingStatusBanner(bannerMessage)
                         .padding(.horizontal, 16)
                         .padding(.top, 12)
                 }
                 dayStreamContent
+                    .clipped()
             } else {
                 deadlineContent
             }
@@ -272,49 +275,55 @@ struct ScheduleView: View {
 
     private var weekStrip: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                Button {
-                    shiftWeek(by: -1)
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(width: 28, height: 28)
-                        .contentShape(Rectangle())
+            ZStack {
+                HStack(spacing: 8) {
+                    Button {
+                        shiftWeek(by: -1)
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("上一周")
+
+                    Spacer(minLength: 6)
+
+                    if !isSelectedToday {
+                        Button {
+                            jumpToToday()
+                        } label: {
+                            Text("今天")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.accentColor)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(Color.accentColor.opacity(0.12), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                    }
+
+                    Button {
+                        shiftWeek(by: 1)
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("下一周")
                 }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("上一周")
 
                 Text(monthAndWeekLabel)
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
-
-                Spacer(minLength: 6)
-
-                if !isSelectedToday {
-                    Button {
-                        jumpToToday()
-                    } label: {
-                        Text("今天")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.accentColor)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(Color.accentColor.opacity(0.12), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
-                }
-
-                Button {
-                    shiftWeek(by: 1)
-                } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(width: 28, height: 28)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("下一周")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .padding(.horizontal, 84)
+                    .allowsHitTesting(false)
             }
             .padding(.horizontal, 16)
             .animation(.easeInOut(duration: 0.18), value: isSelectedToday)
@@ -343,9 +352,11 @@ struct ScheduleView: View {
                 }
             )
             .frame(height: 64)
+            .clipped()
             .padding(.bottom, 10)
         }
         .background(Color(.systemGroupedBackground))
+        .clipped()
     }
 
     private var monthAndWeekLabel: String {
@@ -447,11 +458,6 @@ struct ScheduleView: View {
                     weekNumber: hasTimetable && TimetableDates.weeks.contains(dayWeek) ? dayWeek : nil,
                     schedule: schedule,
                     calendar: calendar,
-                    onAddForDay: {
-                        editingItem = nil
-                        editorInitialDate = dayDate
-                        showingEditor = true
-                    },
                     onSelectCourse: { block in
                         selectedCourseBlock = (week: max(1, dayWeek), block: block)
                     },
@@ -926,7 +932,6 @@ private struct ScheduleDaySectionView: View {
     let weekNumber: Int?
     let schedule: ScheduleAggregator.DaySchedule
     let calendar: Calendar
-    let onAddForDay: () -> Void
     let onSelectCourse: (CourseBlock) -> Void
     let onEditItem: (ScheduleItem) -> Void
     let onToggleCompleted: (ScheduleItem) -> Void
@@ -1013,24 +1018,14 @@ private struct ScheduleDaySectionView: View {
                     )
             }
 
+            Spacer(minLength: 4)
+
             if let weekNumber {
                 Text("第\(weekNumber)周")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
-
-            Spacer(minLength: 4)
-
-            Button(action: onAddForDay) {
-                Image(systemName: "plus.circle")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 26, height: 26)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("在这一天添加日程")
         }
         .padding(.horizontal, 4)
     }

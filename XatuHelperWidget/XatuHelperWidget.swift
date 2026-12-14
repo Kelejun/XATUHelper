@@ -10,6 +10,7 @@ struct XatuHelperWidgetBundle: WidgetBundle {
         ElectricityWidget()
         BreakWidget()
         ExamWidget()
+        DeadlineWidget()
         CampusOverviewWidget()
         CourseLiveActivityWidget()
     }
@@ -81,6 +82,12 @@ enum PreviewData {
             WidgetSnapshot.Exam(title: "计算机网络", date: Date().addingTimeInterval(12 * 86400),
                                 days: 12, startTime: "09:00")
         ]
+        let deadlines = [
+            WidgetSnapshot.Deadline(id: "d1", title: "高数第八章习题", courseName: "高等数学",
+                                    kindLabel: "作业", deadline: Date().addingTimeInterval(6 * 3600)),
+            WidgetSnapshot.Deadline(id: "d2", title: "实验报告三", courseName: "大学物理",
+                                    kindLabel: "作业", deadline: Date().addingTimeInterval(30 * 3600))
+        ]
         return WidgetSnapshot(
             generatedAt: Date(),
             week: 8,
@@ -94,7 +101,7 @@ enum PreviewData {
             upcomingBreak: WidgetSnapshot.Break(title: "放寒假",
                                                 date: Date().addingTimeInterval(83 * 86400),
                                                 days: 83),
-            nextExam: exams.first, upcomingExams: exams,
+            nextExam: exams.first, upcomingExams: exams, upcomingDeadlines: deadlines,
             loggedIn: true
         )
     }()
@@ -881,10 +888,9 @@ struct ExamWidgetView: View {
     var body: some View {
         if !entry.snapshot.loggedIn {
             EmptyHint()
-        } else if entry.snapshot.isStandalone {
-            StandaloneUnsupportedHint(icon: icon, title: "考试倒计时", tint: CampusFeatureColors.exam)
         } else {
             layout.privacySensitive()
+                .widgetURL(URL(string: "xatuhelper://exam"))
         }
     }
 

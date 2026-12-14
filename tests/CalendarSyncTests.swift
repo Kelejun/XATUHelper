@@ -217,6 +217,64 @@ struct CalendarSyncTests {
         precondition(windows.first!.start <= makeDate(2025, 11, 30))
         precondition(windows.last!.end >= makeDate(2032, 6, 1, 11, 0))
 
+        // 5. 二期日程 / 自定义考试 / DDL 写入系统日历规划
+        let scheduleInputs: [CalendarScheduleInput] = [
+            CalendarScheduleInput(
+                id: "ev-1",
+                kind: .event,
+                title: "项目评审",
+                startDate: makeDate(2026, 12, 15, 14, 0),
+                endDate: makeDate(2026, 12, 15, 15, 30),
+                location: "教2-102"
+            ),
+            CalendarScheduleInput(
+                id: "hw-1",
+                kind: .homework,
+                title: "算法作业",
+                courseName: "算法设计与分析",
+                deadline: makeDate(2026, 12, 16, 23, 59),
+                location: "学习通"
+            ),
+            CalendarScheduleInput(
+                id: "hw-done",
+                kind: .homework,
+                title: "已完成作业",
+                deadline: makeDate(2026, 12, 16, 20, 0),
+                isCompleted: true
+            ),
+            CalendarScheduleInput(
+                id: "cex-1",
+                kind: .customExam,
+                title: "大学英语六级",
+                startDate: makeDate(2026, 12, 19, 15, 0),
+                endDate: makeDate(2026, 12, 19, 17, 25),
+                location: "教3-201",
+                seat: "18"
+            )
+        ]
+
+        let separateWithSchedule = CalendarSchedulePlanner.makePlan(
+            occurrences: occurrences,
+            weekOneMonday: weekOneMonday,
+            exams: exams,
+            scheduleInputs: scheduleInputs,
+            layout: .separate,
+            includeCourses: true,
+            includeExams: true,
+            includeScheduleItems: true,
+            manageScheduleSlot: true
+        )
+        precondition(separateWithSchedule.activeBuckets.map(\.slot) == [.courses, .exams, .schedule])
+        precondition(separateWithSchedule.activeBuckets[1].events.count == 4) // 3 official + 1 customExam
+        let scheduleBucketEvents = separateWithSchedule.activeBuckets[2].events
+        precondition(scheduleBucketEvents.count == 2) // ev-1 + hw-1 (hw-done excluded)
+        precondition(scheduleBucketEvents.contains { $0.title == "项目评审" && $0.location == "教2-102" })
+        precondition(scheduleBucketEvents.contains {
+            $0.title == "作业截止：算法作业"
+                && $0.startDate == makeDate(2026, 12, 16, 23, 29)
+                && $0.endDate == makeDate(2026, 12, 16, 23, 59)
+        })
+
         print("CalendarSyncTests passed")
     }
 }
