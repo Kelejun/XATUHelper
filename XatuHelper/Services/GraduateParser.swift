@@ -272,6 +272,18 @@ enum GraduateParser {
 
     // MARK: - 内部解析细节
 
+    static func inferGraduateSemesterMonday(
+        semesterName: String,
+        calendarSpans: [SemesterMatcher.CalendarSpan] = [],
+        today: Date = Date()
+    ) -> Date {
+        SemesterMatcher.inferMonday(
+            for: Semester(id: "", name: semesterName),
+            calendarSpans: calendarSpans,
+            today: today
+        ) ?? SemesterMatcher.mondayOfWeek(containing: today)
+    }
+
     private struct SelectOption {
         var value: String
         var text: String

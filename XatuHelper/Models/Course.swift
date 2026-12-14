@@ -162,11 +162,250 @@ struct Semester: Codable, Hashable, Identifiable {
     var termName: String? = nil
     /// 开学日期，形如 "2026-09-07"，能拿到就能精确算出第几周
     var startDate: String? = nil
+    /// 结课日期，形如 "2027-01-17"，用于判定当前是否仍在该学期内
+    var endDate: String? = nil
 
     /// 太长的学期名截一下，给导航栏用的
     var shortName: String {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         return trimmed.count > 14 ? String(trimmed.prefix(14)) + "…" : trimmed
+    }
+}
+
+/// 跨模块共用的学期日期推断与当前学期匹配器（仅依赖 Foundation，便于独立回归编译）。
+enum SemesterMatcher {
+    struct CalendarSpan: Equatable {
+        var start: String
+        var end: String
+    }
+
+    static var campusCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? .current
+        return calendar
+    }
+
+    static func parseDate(_ raw: String?) -> Date? {
+        guard let raw else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let calendar = campusCalendar
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.isLenient = false
+        for format in ["yyyy-MM-dd", "yyyy/MM/dd", "yyyy-MM-dd HH:mm:ss", "yyyy/MM/dd HH:mm:ss"] {
+            formatter.dateFormat = format
+            if let date = formatter.date(from: trimmed) {
+                return calendar.startOfDay(for: date)
+            }
+        }
+        return nil
+    }
+
+    static func mondayOfWeek(containing date: Date) -> Date {
+        let calendar = campusCalendar
+        let start = calendar.startOfDay(for: date)
+        let weekday = calendar.component(.weekday, from: start) // 1 = 周日
+        let offset = (weekday + 5) % 7 // 周一 = 0
+        return calendar.date(byAdding: .day, value: -offset, to: start) ?? start
+    }
+
+    private static func nextOrSameMonday(from date: Date) -> Date {
+        let calendar = campusCalendar
+        let start = calendar.startOfDay(for: date)
+        let weekday = calendar.component(.weekday, from: start)
+        if weekday == 2 { return start }
+        let offset = (9 - weekday) % 7
+        return calendar.date(byAdding: .day, value: offset, to: start) ?? start
+    }
+
+    private static func makeDate(year: Int, month: Int, day: Int) -> Date? {
+        var components = DateComponents()
+        components.year = year
+        components.month = month
+        components.day = day
+        return campusCalendar.date(from: components).map { campusCalendar.startOfDay(for: $0) }
+    }
+
+    private static func extractAcademicYearAndTerm(for semester: Semester) -> (startYear: Int, endYear: Int, isAutumn: Bool, isSpring: Bool)? {
+        let rawYear = [semester.schoolYear, semester.name]
+            .compactMap { $0 }
+            .first(where: { $0.range(of: #"\d{4}\s*[-–]\s*\d{4}"#, options: .regularExpression) != nil })
+        guard let rawYear,
+              let yearMatch = rawYear.firstMatch(#"(\d{4}\s*[-–]\s*\d{4})"#) else {
+            return nil
+        }
+        let normalizedYear = yearMatch.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "–", with: "-")
+        let parts = normalizedYear.split(separator: "-").map(String.init)
+        guard parts.count == 2,
+              let startYear = Int(parts[0]),
+              let endYear = Int(parts[1]) else {
+            return nil
+        }
+
+        let termSource = (semester.termName ?? semester.name)
+            .replacingOccurrences(of: yearMatch, with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let isAutumn = termSource.contains("秋") || termSource.contains("第一") || termSource.contains("1")
+        let isSpring = termSource.contains("春") || termSource.contains("第二") || termSource.contains("2")
+        guard isAutumn != isSpring else { return nil }
+        return (startYear, endYear, isAutumn, isSpring)
+    }
+
+    static func inferMonday(
+        for semester: Semester,
+        calendarSpans: [CalendarSpan] = [],
+        today: Date = Date()
+    ) -> Date? {
+        if let start = parseDate(semester.startDate) {
+            return mondayOfWeek(containing: start)
+        }
+        guard let parsed = extractAcademicYearAndTerm(for: semester) else {
+            return nil
+        }
+        let calendar = campusCalendar
+        for span in calendarSpans {
+            guard let spanStart = parseDate(span.start) else { continue }
+            let y = calendar.component(.year, from: spanStart)
+            let m = calendar.component(.month, from: spanStart)
+            if parsed.isAutumn && y == parsed.startYear && (8...10).contains(m) {
+                return mondayOfWeek(containing: spanStart)
+            }
+            if parsed.isSpring && y == parsed.endYear && (2...4).contains(m) {
+                return mondayOfWeek(containing: spanStart)
+            }
+        }
+        if parsed.isAutumn, let sept1 = makeDate(year: parsed.startYear, month: 9, day: 1) {
+            return nextOrSameMonday(from: sept1)
+        }
+        if parsed.isSpring, let mar1 = makeDate(year: parsed.endYear, month: 3, day: 1) {
+            return mondayOfWeek(containing: mar1)
+        }
+        return nil
+    }
+
+    static func inferRange(
+        for semester: Semester,
+        nextStart: Date? = nil,
+        calendarSpans: [CalendarSpan] = [],
+        today: Date = Date()
+    ) -> (start: Date, end: Date)? {
+        let explicitStart = parseDate(semester.startDate)
+        guard let start = explicitStart ?? inferMonday(for: semester, calendarSpans: calendarSpans, today: today) else {
+            return nil
+        }
+        let calendar = campusCalendar
+        var end: Date?
+        if let explicitEnd = parseDate(semester.endDate), explicitEnd >= start {
+            end = explicitEnd
+        }
+        if end == nil {
+            for span in calendarSpans {
+                guard let spanStart = parseDate(span.start),
+                      let spanEnd = parseDate(span.end),
+                      spanEnd >= start else { continue }
+                let diff = abs(calendar.dateComponents([.day], from: spanStart, to: start).day ?? Int.max)
+                if diff <= 35 {
+                    end = spanEnd
+                    break
+                }
+            }
+        }
+        if end == nil && explicitStart == nil, let parsed = extractAcademicYearAndTerm(for: semester) {
+            if parsed.isAutumn, let janEnd = makeDate(year: parsed.endYear, month: 1, day: 31), janEnd >= start {
+                end = janEnd
+            } else if parsed.isSpring, let julEnd = makeDate(year: parsed.endYear, month: 7, day: 31), julEnd >= start {
+                end = julEnd
+            }
+        }
+        var resolvedEnd = end ?? (calendar.date(byAdding: .day, value: 153, to: start) ?? start)
+        if let nextStart,
+           let dayBeforeNext = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: nextStart)),
+           resolvedEnd >= nextStart {
+            resolvedEnd = max(start, min(resolvedEnd, dayBeforeNext))
+        }
+        return (start, max(start, resolvedEnd))
+    }
+
+    static func resolveCurrentSemesterID(
+        semesters: [Semester],
+        serverSemesterID: String?,
+        calendarSpans: [CalendarSpan] = [],
+        today: Date = Date()
+    ) -> String {
+        let trimmedServer = serverSemesterID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !semesters.isEmpty else { return trimmedServer }
+
+        let startsWithIndex: [(index: Int, semester: Semester, start: Date)] = semesters.enumerated().compactMap { idx, sem in
+            let s = parseDate(sem.startDate) ?? inferMonday(for: sem, calendarSpans: calendarSpans, today: today)
+            guard let s else { return nil }
+            return (idx, sem, s)
+        }
+        let sortedStarts = startsWithIndex.sorted {
+            if $0.start != $1.start { return $0.start < $1.start }
+            return $0.index < $1.index
+        }
+
+        struct RangedSemester {
+            let index: Int
+            let semester: Semester
+            let start: Date
+            let end: Date
+        }
+
+        var ranged: [RangedSemester] = []
+        for (pos, entry) in sortedStarts.enumerated() {
+            let nextStart = sortedStarts.dropFirst(pos + 1).first(where: { $0.start > entry.start })?.start
+            if let range = inferRange(for: entry.semester, nextStart: nextStart, calendarSpans: calendarSpans, today: today) {
+                ranged.append(RangedSemester(index: entry.index, semester: entry.semester, start: range.start, end: range.end))
+            }
+        }
+
+        guard !ranged.isEmpty else {
+            if !trimmedServer.isEmpty, semesters.contains(where: { $0.id == trimmedServer }) {
+                return trimmedServer
+            }
+            return semesters[0].id
+        }
+
+        let calendar = campusCalendar
+        let todayDay = calendar.startOfDay(for: today)
+
+        let active = ranged.filter { $0.start <= todayDay && todayDay <= $0.end }
+        if !active.isEmpty {
+            let best = active.max { lhs, rhs in
+                if lhs.start != rhs.start { return lhs.start < rhs.start }
+                let lhsServer = lhs.semester.id == trimmedServer
+                let rhsServer = rhs.semester.id == trimmedServer
+                if lhsServer != rhsServer { return !lhsServer && rhsServer }
+                return lhs.index > rhs.index
+            }
+            if let best { return best.semester.id }
+        }
+
+        let latestPast = ranged.filter { $0.start <= todayDay }.max { lhs, rhs in
+            if lhs.start != rhs.start { return lhs.start < rhs.start }
+            return lhs.index > rhs.index
+        }
+        let earliestFuture = ranged.filter { $0.start > todayDay }.min { lhs, rhs in
+            if lhs.start != rhs.start { return lhs.start < rhs.start }
+            return lhs.index < rhs.index
+        }
+
+        if let earliestFuture {
+            let daysUntilStart = calendar.dateComponents([.day], from: todayDay, to: earliestFuture.start).day ?? Int.max
+            if daysUntilStart <= 21 {
+                return earliestFuture.semester.id
+            }
+        }
+
+        if !trimmedServer.isEmpty && (trimmedServer == latestPast?.semester.id || trimmedServer == earliestFuture?.semester.id) {
+            return trimmedServer
+        }
+
+        return latestPast?.semester.id ?? earliestFuture?.semester.id ?? semesters[0].id
     }
 }
 

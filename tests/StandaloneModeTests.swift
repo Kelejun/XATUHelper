@@ -212,6 +212,14 @@ struct StandaloneModeTests {
         precondition(workspace.periodSchedule.periodCount == 14)
         precondition(workspace.selectedSemester.occurrences.count == 1)
 
+        // 多本地学期：查看过去学期时 currentSemester(at:) 仍锁定真正当前学期
+        let pastDate = calendar.date(from: DateComponents(year: 2026, month: 3, day: 2))!
+        let currentDate = calendar.date(from: DateComponents(year: 2026, month: 9, day: 7))!
+        var multi = StandaloneWorkspace.initial(now: currentDate)
+        let pastTerm = multi.addSemester(name: "2025-2026学年 第2学期", weekOneMonday: pastDate, select: true)
+        precondition(multi.selectedSemester.id == pastTerm.id)
+        precondition(multi.currentSemester(at: calendar.date(from: DateComponents(year: 2026, month: 10, day: 15))!).id == multi.semesters[0].id)
+
         // Codable 往返校验
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601

@@ -127,6 +127,18 @@ struct StandaloneWorkspace: Codable, Equatable {
         semesters.first(where: { $0.id == selectedSemesterID }) ?? semesters[0]
     }
 
+    func currentSemester(at today: Date = Date()) -> StandaloneSemester {
+        guard semesters.count > 1 else { return selectedSemester }
+        let mapped = semesters.map(\.asSemester)
+        let resolvedID = SemesterMatcher.resolveCurrentSemesterID(
+            semesters: mapped,
+            serverSemesterID: selectedSemesterID,
+            calendarSpans: [],
+            today: today
+        )
+        return semesters.first(where: { $0.id == resolvedID }) ?? selectedSemester
+    }
+
     @discardableResult
     mutating func selectSemester(id: String) -> Bool {
         guard semesters.contains(where: { $0.id == id }) else { return false }

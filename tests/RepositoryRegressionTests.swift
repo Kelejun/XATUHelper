@@ -288,6 +288,58 @@ struct RepositoryRegressionTests {
         check(defaultVisible.map(\.courseKey) == ["C101"], "hidden switch hides remote and placeholder courses")
         check(Set(allVisible.map(\.courseKey)) == Set(["C101", "C102", "C103"]), "disabling hidden switch reveals remote and placeholder courses")
 
+        // 学期检测与匹配回归测试
+        FixtureProtocol.handler = { req in
+            if req.url?.path == "/eams/dataQuery.action" {
+                return (200, #"{semesters:{y0:[{id:101,schoolYear:"2025-2026",name:"2",startDate:"2026-03-02",endDate:"2026-07-12"},{id:102,schoolYear:"2026-2027",name:"1",startDate:"2026-09-07",endDate:"2027-01-17"},{id:103,schoolYear:"2026-2027",name:"2",startDate:"2027-03-01",endDate:"2027-07-11"}]}}"#)
+            }
+            return (404, "")
+        }
+        let fetchedSemesters = await EamsService().fetchSemesters(tagID: "t", current: "102")
+        FixtureProtocol.handler = nil
+        let sem102 = fetchedSemesters.first { $0.id == "102" }
+        check(sem102?.startDate == "2026-09-07" && sem102?.endDate == "2027-01-17", "fetchSemesters parses startDate and endDate")
+
+        let matcherSemesters = [
+            Semester(id: "101", name: "2025-2026学年2学期", schoolYear: "2025-2026", termName: "2学期", startDate: "2026-03-02", endDate: "2026-07-12"),
+            Semester(id: "102", name: "2026-2027学年1学期", schoolYear: "2026-2027", termName: "1学期", startDate: "2026-09-07", endDate: "2027-01-17"),
+            Semester(id: "103", name: "2026-2027学年2学期", schoolYear: "2026-2027", termName: "2学期", startDate: "2027-03-01", endDate: "2027-07-11")
+        ]
+        // 1. 正在学期中：即使服务端因 Cookie 污染返回历史或未来学期，仍匹配真正当前学期
+        let inTerm = SemesterMatcher.parseDate("2026-12-14")!
+        check(SemesterMatcher.resolveCurrentSemesterID(semesters: matcherSemesters, serverSemesterID: "101", today: inTerm) == "102",
+              "in-term overrides polluted past serverSemesterID")
+        check(SemesterMatcher.resolveCurrentSemesterID(semesters: matcherSemesters, serverSemesterID: "103", today: inTerm) == "102",
+              "in-term overrides polluted future serverSemesterID")
+
+        // 2. 寒假空档（>21天 vs <=21天）
+        let earlyBreak = SemesterMatcher.parseDate("2027-01-25")! // 距 2027-03-01 35天
+        check(SemesterMatcher.resolveCurrentSemesterID(semesters: matcherSemesters, serverSemesterID: "102", today: earlyBreak) == "102",
+              "vacation >21d respects adjacent past serverSemesterID")
+        check(SemesterMatcher.resolveCurrentSemesterID(semesters: matcherSemesters, serverSemesterID: "103", today: earlyBreak) == "103",
+              "vacation >21d respects adjacent next serverSemesterID")
+        let ancientPolluted = [
+            Semester(id: "90", name: "2024-2025学年1学期", startDate: "2024-09-02", endDate: "2025-01-12")
+        ] + matcherSemesters
+        check(SemesterMatcher.resolveCurrentSemesterID(semesters: ancientPolluted, serverSemesterID: "90", today: earlyBreak) == "102",
+              "vacation >21d rejects distant historical serverSemesterID")
+
+        let preTermWindow = SemesterMatcher.parseDate("2027-02-15")! // 距 2027-03-01 14天
+        check(SemesterMatcher.resolveCurrentSemesterID(semesters: matcherSemesters, serverSemesterID: "102", today: preTermWindow) == "103",
+              "within 21 days before next term switches to next term")
+
+        // 3. 无 startDate 时借助学年学期名与校历推算
+        let namelessStartSemesters = [
+            Semester(id: "g1", name: "2026-2027秋学期", schoolYear: "2026-2027", termName: "秋学期"),
+            Semester(id: "g2", name: "2026-2027春学期", schoolYear: "2026-2027", termName: "春学期")
+        ]
+        let calSpans = [
+            SemesterMatcher.CalendarSpan(start: "2026-09-07", end: "2027-01-17"),
+            SemesterMatcher.CalendarSpan(start: "2027-02-22", end: "2027-07-09")
+        ]
+        check(SemesterMatcher.resolveCurrentSemesterID(semesters: namelessStartSemesters, serverSemesterID: "g1", calendarSpans: calSpans, today: SemesterMatcher.parseDate("2027-04-10")!) == "g2",
+              "infers current semester without explicit startDate using calendar spans")
+
         print("Passed \(count) repository regression checks")
     }
 }

@@ -68,8 +68,8 @@ struct HomeView: View {
     private var todayWeekday: Int { isoWeekday(of: baseDate) }
 
     private var todayBlocks: [CourseBlock] {
-        guard app.isCurrentSemester else { return [] }
-        return app.occurrences(in: TimetableDates.week(of: baseDate, monday: app.semesterStartMonday))
+        guard app.hasHomeTimetable else { return [] }
+        return app.homeOccurrences(in: TimetableDates.week(of: baseDate, monday: app.reminderMonday))
             .filter { $0.day == todayWeekday && TimetableDisplaySettings.shouldDisplay($0, hideRemoteCourses: hideRemoteCourses) }
             .courseBlocks()
             .sorted { $0.startPeriod < $1.startPeriod }
@@ -99,10 +99,10 @@ struct HomeView: View {
     }
 
     private var tomorrowBlocks: [CourseBlock] {
-        guard app.isCurrentSemester, let nextDay else { return [] }
+        guard app.hasHomeTimetable, let nextDay else { return [] }
         let weekday = isoWeekday(of: nextDay)
-        let week = TimetableDates.week(of: nextDay, monday: app.semesterStartMonday)
-        return app.occurrences(in: week)
+        let week = TimetableDates.week(of: nextDay, monday: app.reminderMonday)
+        return app.homeOccurrences(in: week)
             .filter { $0.day == weekday && TimetableDisplaySettings.shouldDisplay($0, hideRemoteCourses: hideRemoteCourses) }
             .courseBlocks()
             .sorted { $0.startPeriod < $1.startPeriod }
@@ -237,7 +237,7 @@ struct HomeView: View {
             }
         }
         .sheet(isPresented: $showsAddCourse) {
-            TimetableEditSheet(operation: .add, week: app.currentWeek)
+            TimetableEditSheet(operation: .add, week: max(1, app.homeWeek))
         }
         .sheet(isPresented: $showsTimetableSettings) {
             TimetableSettingsSheet()
@@ -301,7 +301,7 @@ struct HomeView: View {
                         .transition(.offset(y: 40).combined(with: .opacity))
                     }
 
-                    if let fetchedAt = app.fetchedAt {
+                    if let fetchedAt = app.homeFetchedAt {
                         Label("课表更新于 \(fetchedAt.formatted(date: .abbreviated, time: .shortened))", systemImage: "arrow.clockwise")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -317,7 +317,7 @@ struct HomeView: View {
 
     @ViewBuilder
     private var standaloneOverviewCard: some View {
-        if app.occurrences.isEmpty {
+        if app.reminderOccurrences.isEmpty {
             let shape = RoundedRectangle(cornerRadius: 20)
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -547,8 +547,8 @@ struct HomeView: View {
     /// 第 N 周 · 今天还有 2 节课 · 下次考试还有 6 天
     private var statusLine: String {
         var parts: [String] = []
-        if app.isCurrentSemester, app.currentWeek > 0 {
-            parts.append("第 \(app.currentWeek) 周")
+        if app.hasHomeTimetable, app.homeWeek > 0 {
+            parts.append("第 \(app.homeWeek) 周")
         }
         if remainingCount == 0 {
             parts.append("今天没课了")

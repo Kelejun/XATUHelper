@@ -306,8 +306,16 @@ struct EamsService {
         return (inner.html, resolvedProjectID)
     }
 
+    private func clearSemesterCookie() {
+        for cookie in HTTPCookieStorage.shared.cookies ?? []
+        where cookie.domain.contains("jwgl2018.xatu.edu.cn") && cookie.name == "semester.id" {
+            HTTPCookieStorage.shared.deleteCookie(cookie)
+        }
+    }
+
     /// 拉课表页外壳，取出学生记录 ID、班级 ID、当前学期 ID、学期控件的 tagId
     func loadShell() async throws -> Shell {
+        clearSemesterCookie()
         let modulePath = "/eams/courseTableForStd.action"
         guard let url = URL(string: base + modulePath) else {
             throw AppError.badURL
@@ -1072,6 +1080,7 @@ struct EamsService {
                                            schoolYear: stringValue(item, keys: ["schoolYear", "school_year", "academicYear", "year"]),
                                            rawName: stringValue(item, keys: ["name", "termName", "term", "title"]),
                                            startDate: stringValue(item, keys: ["startDate", "start_date", "beginDate", "start"]),
+                                           endDate: stringValue(item, keys: ["endDate", "end_date", "finishDate", "end"]),
                                            fallbackIndex: offset))
             }
         }
@@ -1092,13 +1101,14 @@ struct EamsService {
                                        schoolYear: schoolYear,
                                        rawName: rawName,
                                        startDate: block.firstMatch(#"startDate\s*:\s*"([^"]*)""#) ?? "",
+                                       endDate: block.firstMatch(#"endDate\s*:\s*"([^"]*)""#) ?? "",
                                        fallbackIndex: result.count))
         }
         return result
     }
 
     private static func makeSemester(id: String, schoolYear: String, rawName: String,
-                                     startDate: String, fallbackIndex: Int) -> Semester {
+                                     startDate: String, endDate: String, fallbackIndex: Int) -> Semester {
         let termName = normalizedTerm(rawName, fallbackIndex: fallbackIndex)
         let display = schoolYear.isEmpty ? termName : "\(schoolYear)学年\(termName)"
         return Semester(
@@ -1106,7 +1116,8 @@ struct EamsService {
             name: display,
             schoolYear: schoolYear.isEmpty ? nil : schoolYear,
             termName: termName,
-            startDate: startDate.isEmpty ? nil : startDate
+            startDate: startDate.isEmpty ? nil : startDate,
+            endDate: endDate.isEmpty ? nil : endDate
         )
     }
 

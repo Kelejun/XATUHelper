@@ -142,7 +142,7 @@ final class AppState: ObservableObject {
 
     private var sessionGeneration = UUID()
     private let currentTableStore = TimetableStore(fileName: "current-timetable.json")
-    private var currentTable: TimetableSnapshot?
+    @Published private(set) var currentTable: TimetableSnapshot?
     private let currentExamStore = ExamStore(fileName: "current-exams.json")
     @Published private(set) var currentExams: [ExamRecord] = []
     private var currentExamsFetchedAt: Date?
@@ -154,20 +154,111 @@ final class AppState: ObservableObject {
         gradeContext == (gradeScope == .all ? "all" : semester)
     }
 
+    private var cachedCalendarSpans: [SemesterMatcher.CalendarSpan] {
+        CalendarCache.scheduleSpans.map { .init(start: $0.start, end: $0.end) }
+    }
+
+    private func resolveCurrentSemesterID(from list: [Semester], serverSemesterID: String?) -> String {
+        SemesterMatcher.resolveCurrentSemesterID(
+            semesters: list,
+            serverSemesterID: serverSemesterID,
+            calendarSpans: cachedCalendarSpans,
+            today: Date()
+        )
+    }
+
+    private var validCurrentTable: TimetableSnapshot? {
+        guard let table = currentTable else { return nil }
+        guard table.studentID.isEmpty || table.studentID == studentID else { return nil }
+        if !currentSemesterID.isEmpty && table.semesterID != currentSemesterID { return nil }
+        guard table.kind == nil || table.kind == TableKind.student.rawValue else { return nil }
+        return table
+    }
+
+    var hasHomeTimetable: Bool {
+        if isStandaloneMode { return standaloneWorkspace != nil }
+        if isDemoMode { return true }
+        return (isCurrentSemester && kind == .student) || validCurrentTable != nil
+    }
+
+    var homeSemesterID: String {
+        if isStandaloneMode {
+            return standaloneWorkspace?.currentSemester().id ?? currentSemesterID
+        }
+        return currentSemesterID.isEmpty ? selectedSemesterID : currentSemesterID
+    }
+
+    var homeSemesterName: String {
+        semesters.first(where: { $0.id == homeSemesterID })?.name ?? "当前学期"
+    }
+
+    var homeFetchedAt: Date? {
+        if isStandaloneMode {
+            return standaloneWorkspace?.currentSemester().updatedAt
+        }
+        if isDemoMode { return fetchedAt }
+        return (isCurrentSemester && kind == .student) ? fetchedAt : validCurrentTable?.fetchedAt
+    }
+
     var reminderMonday: Date {
+        if isStandaloneMode {
+            return standaloneWorkspace?.currentSemester().weekOneMonday ?? weekOneMonday
+        }
+        if isDemoMode { return semesterStartMonday }
         if isCurrentSemester && kind == .student { return semesterStartMonday }
-        guard let table = currentTable else { return semesterStartMonday }
-        if let anchor = table.manualWeekAnchor, anchor.semesterID == currentSemesterID { return anchor.monday }
-        if let raw = table.semesters?.first(where: { $0.id == currentSemesterID })?.startDate,
-           let date = Self.parseDate(raw), let monday = Self.mondayOfWeek(containing: date) { return monday }
-        return table.weekOneMonday
+        let targetID = currentSemesterID
+        if let anchor = manualWeekAnchor, anchor.semesterID == targetID { return anchor.monday }
+        if let anchor = validCurrentTable?.manualWeekAnchor, anchor.semesterID == targetID { return anchor.monday }
+        if let raw = semesters.first(where: { $0.id == targetID })?.startDate
+            ?? validCurrentTable?.semesters?.first(where: { $0.id == targetID })?.startDate,
+           let date = Self.parseDate(raw),
+           let monday = Self.mondayOfWeek(containing: date) {
+            return monday
+        }
+        if isGraduateMode,
+           let semester = semesters.first(where: { $0.id == targetID })
+            ?? validCurrentTable?.semesters?.first(where: { $0.id == targetID }) {
+            return GraduateParser.inferGraduateSemesterMonday(
+                semesterName: semester.name,
+                calendarSpans: cachedCalendarSpans
+            )
+        }
+        return validCurrentTable?.weekOneMonday ?? weekOneMonday
     }
     var reminderOccurrences: [CourseOccurrence] {
+        if isStandaloneMode {
+            guard let workspace = standaloneWorkspace else { return occurrences }
+            let current = workspace.currentSemester()
+            if current.id == selectedSemesterID { return occurrences }
+            let edits = (try? editStore.load())?[Self.standaloneAccountID]?[current.id] ?? []
+            return EditedTimetable(
+                base: current.occurrences,
+                edits: edits,
+                monday: current.weekOneMonday,
+                unitCount: workspace.periodSchedule.periodCount
+            ).occurrences
+        }
+        if isDemoMode { return occurrences }
         if isCurrentSemester && kind == .student { return occurrences }
-        guard let table = currentTable else { return [] }
+        guard let table = validCurrentTable else { return [] }
         let edits = (try? editStore.load())?[studentID]?[currentSemesterID] ?? []
         return EditedTimetable(base: table.occurrences, edits: edits,
                                monday: reminderMonday, unitCount: table.unitCount).occurrences
+    }
+
+    var homeWeek: Int {
+        guard hasHomeTimetable else { return 0 }
+        let raw = TimetableDates.week(of: Date(), monday: reminderMonday)
+        return min(max(raw, TimetableDates.weeks.lowerBound), TimetableDates.weeks.upperBound)
+    }
+
+    func homeOccurrences(in week: Int) -> [CourseOccurrence] {
+        reminderOccurrences.compactMap { occurrence in
+            guard occurrence.weeks.contains(week) else { return nil }
+            var item = occurrence
+            item.weeks = [week]
+            return item
+        }
     }
 
     private let store = TimetableStore()
@@ -237,7 +328,6 @@ final class AppState: ObservableObject {
 
     private func restoreCampusAccountFromDisk() {
         campusIdentity = Preferences.campusIdentity
-        if let table = currentTableStore.load(), table.studentID == Preferences.studentID { currentTable = table }
         // 先把上次存的登录 cookie 塞回来，再读缓存
         CookieVault.restore()
         studentID = Preferences.studentID ?? ""
@@ -265,6 +355,7 @@ final class AppState: ObservableObject {
             planFetchedAt = payload.fetchedAt
             planCatalog = PlanCatalogStore.load()
         }
+        let diskCurrentTable = currentTableStore.load()
         if let snapshot = store.load(),
            studentID.isEmpty || snapshot.studentID.isEmpty || snapshot.studentID == studentID {
             officialOccurrences = snapshot.occurrences
@@ -276,13 +367,28 @@ final class AppState: ObservableObject {
             studentID = snapshot.studentID.isEmpty ? studentID : snapshot.studentID
             semesters = snapshot.semesters ?? []
             selectedSemesterID = snapshot.selectedSemesterID ?? snapshot.semesterID
-            currentSemesterID = snapshot.currentSemesterID ?? snapshot.semesterID
+            let savedCurrent = snapshot.currentSemesterID ?? snapshot.semesterID
+            currentSemesterID = semesters.isEmpty
+                ? savedCurrent
+                : resolveCurrentSemesterID(from: semesters, serverSemesterID: savedCurrent)
             if let raw = snapshot.kind, let parsed = TableKind(rawValue: raw) {
                 kind = parsed
             }
             rebuildTimetable()
-            if isCurrentSemester && kind == .student { currentTable = snapshot }
+            if isCurrentSemester && kind == .student {
+                currentTable = snapshot
+                if diskCurrentTable?.semesterID != snapshot.semesterID || diskCurrentTable?.studentID != studentID {
+                    currentTableStore.save(snapshot)
+                }
+            }
             isLoggedIn = true
+        }
+        if currentTable == nil,
+           let table = diskCurrentTable,
+           table.studentID.isEmpty || table.studentID == studentID,
+           currentSemesterID.isEmpty || table.semesterID == currentSemesterID,
+           table.kind == nil || table.kind == TableKind.student.rawValue {
+            currentTable = table
         }
         if currentExamStore.load()?.context != currentSemesterID {
             currentExams = []
@@ -345,15 +451,16 @@ final class AppState: ObservableObject {
         standaloneWorkspace = workspace
         standaloneSemesters = workspace.semesters
         standaloneSchoolName = workspace.schoolName
-        let current = workspace.selectedSemester
+        let selected = workspace.selectedSemester
+        let current = workspace.currentSemester()
         studentID = Self.standaloneAccountID
         kind = .student
         semesters = workspace.semesters.map(\.asSemester)
-        selectedSemesterID = current.id
+        selectedSemesterID = selected.id
         currentSemesterID = current.id
-        weekOneMonday = current.weekOneMonday
-        officialOccurrences = current.occurrences
-        fetchedAt = current.updatedAt
+        weekOneMonday = selected.weekOneMonday
+        officialOccurrences = selected.occurrences
+        fetchedAt = selected.updatedAt
         manualWeekAnchor = nil
         hasHiddenCoursesInSnapshot = false
         applyPeriodSchedule(workspace.periodSchedule)
@@ -538,7 +645,7 @@ final class AppState: ObservableObject {
             let now = Date()
             switch kind {
             case .timetable:
-                return AcademicRefreshPolicy.needsDailyRefresh(fetchedAt, now: now)
+                return AcademicRefreshPolicy.needsDailyRefresh(homeFetchedAt, now: now)
             case .plan:
                 return plan.sections.isEmpty || planFetchedAt == nil
             case .grades:
@@ -551,7 +658,7 @@ final class AppState: ObservableObject {
         }
         switch kind {
         case .timetable:
-            guard let fetched = fetchedAt else { return true }
+            guard let fetched = homeFetchedAt else { return true }
             return Date().timeIntervalSince(fetched) >= kind.lifetime
         case .plan:
             guard !plan.sections.isEmpty, let fetched = planFetchedAt else { return true }
@@ -591,7 +698,7 @@ final class AppState: ObservableObject {
     func refresh(_ kind: CacheKind) async {
         switch kind {
         case .timetable:
-            await refresh()
+            await refreshCurrentTimetable()
         case .plan:
             await refreshPlan()
         case .grades:
@@ -615,18 +722,25 @@ final class AppState: ObservableObject {
 
     var hasClassTable: Bool { classTableID != nil }
 
-    /// 当前学期第 1 周的周一，优先使用手动校正，其次使用教务开学日期。
+    /// 当前查看学期第 1 周的周一，优先使用手动校正，其次使用教务开学日期，研究生使用学年推断。
     var semesterStartMonday: Date {
         if let anchor = manualWeekAnchor, anchor.semesterID == timetableSemesterID {
             return anchor.monday
         }
-        guard let semester = semesters.first(where: { $0.id == timetableSemesterID }),
-              let raw = semester.startDate,
-              let day = AppState.parseDate(raw),
-              let monday = AppState.mondayOfWeek(containing: day) else {
-            return weekOneMonday
+        if let semester = semesters.first(where: { $0.id == timetableSemesterID }),
+           let raw = semester.startDate,
+           let day = AppState.parseDate(raw),
+           let monday = AppState.mondayOfWeek(containing: day) {
+            return monday
         }
-        return monday
+        if isGraduateMode,
+           let semester = semesters.first(where: { $0.id == timetableSemesterID }) {
+            return GraduateParser.inferGraduateSemesterMonday(
+                semesterName: semester.name,
+                calendarSpans: cachedCalendarSpans
+            )
+        }
+        return weekOneMonday
     }
 
     func week(of date: Date) -> Int {
@@ -771,11 +885,22 @@ final class AppState: ObservableObject {
             setTimetableAccount(cleanStudent)
             syncGraduateCASBindState()
 
-            let fetched = try await graduate.fetchTimetable(studentID: cleanStudent)
+            var fetched = try await graduate.fetchTimetable(studentID: cleanStudent)
             guard generation == sessionGeneration else { throw CancellationError() }
+            let resolvedCurrent = resolveCurrentSemesterID(from: fetched.semesters, serverSemesterID: fetched.currentSemesterID)
+            if !resolvedCurrent.isEmpty && resolvedCurrent != fetched.currentSemesterID {
+                fetched = try await graduate.fetchTimetable(studentID: cleanStudent, semesterID: resolvedCurrent)
+                guard generation == sessionGeneration else { throw CancellationError() }
+            }
             semesters = fetched.semesters
-            currentSemesterID = fetched.currentSemesterID
-            selectedSemesterID = fetched.currentSemesterID
+            currentSemesterID = resolvedCurrent.isEmpty ? fetched.currentSemesterID : resolvedCurrent
+            selectedSemesterID = currentSemesterID
+            if let currentSem = semesters.first(where: { $0.id == selectedSemesterID }) {
+                weekOneMonday = GraduateParser.inferGraduateSemesterMonday(
+                    semesterName: currentSem.name,
+                    calendarSpans: cachedCalendarSpans
+                )
+            }
             officialOccurrences = fetched.occurrences
             hasHiddenCoursesInSnapshot = true
             unitCount = 12
@@ -831,12 +956,25 @@ final class AppState: ObservableObject {
             dismissNotice()
             let target = selectedSemesterID.isEmpty ? nil : selectedSemesterID
             let fetched = try await graduate.fetchTimetable(studentID: account, semesterID: target)
+            let previousCurrent = currentSemesterID
+            let wasViewingCurrent = selectedSemesterID.isEmpty || selectedSemesterID == previousCurrent
+            let resolvedCurrent = resolveCurrentSemesterID(from: fetched.semesters, serverSemesterID: fetched.currentSemesterID)
             semesters = fetched.semesters
-            if !fetched.currentSemesterID.isEmpty {
+            if !resolvedCurrent.isEmpty {
+                currentSemesterID = resolvedCurrent
+            } else if !fetched.currentSemesterID.isEmpty {
                 currentSemesterID = fetched.currentSemesterID
             }
-            if selectedSemesterID.isEmpty {
+            if selectedSemesterID.isEmpty || wasViewingCurrent {
                 selectedSemesterID = currentSemesterID
+            }
+            let activeID = selectedSemesterID.isEmpty ? currentSemesterID : selectedSemesterID
+            if manualWeekAnchor?.semesterID != activeID,
+               let activeSem = semesters.first(where: { $0.id == activeID }) {
+                weekOneMonday = GraduateParser.inferGraduateSemesterMonday(
+                    semesterName: activeSem.name,
+                    calendarSpans: cachedCalendarSpans
+                )
             }
             officialOccurrences = fetched.occurrences
             hasHiddenCoursesInSnapshot = true
@@ -977,6 +1115,9 @@ final class AppState: ObservableObject {
             return
         }
         guard !isLoading, id != selectedSemesterID else { return }
+        if isCurrentSemester && kind == .student && fetchedAt != nil {
+            persist()
+        }
         selectedSemesterID = id
         officialOccurrences = []
         fetchedAt = nil
@@ -988,6 +1129,9 @@ final class AppState: ObservableObject {
     func selectKind(_ newKind: TableKind) async {
         guard !isStandaloneMode, !isGraduateMode else { return }
         guard !isLoading, newKind != kind else { return }
+        if isCurrentSemester && kind == .student && fetchedAt != nil {
+            persist()
+        }
         kind = newKind
         officialOccurrences = []
         fetchedAt = nil
@@ -1097,6 +1241,11 @@ final class AppState: ObservableObject {
             return
         }
         manualWeekAnchor = .init(semesterID: timetableSemesterID, monday: targetMonday)
+        if isCurrentSemester && kind != .student, var table = validCurrentTable {
+            table.manualWeekAnchor = manualWeekAnchor
+            currentTable = table
+            currentTableStore.save(table)
+        }
         rebuildTimetable()
         persist()
         publishWidgetSnapshot()
@@ -1740,38 +1889,23 @@ final class AppState: ObservableObject {
             let kinds: [CacheKind] = [.timetable, .grades]
             for kind in kinds {
                 guard isLoggedIn, !Task.isCancelled else { return }
-                guard isStale(kind) else { continue }
+                let needsTimetable = kind == .timetable && (isStale(kind) || !hasHomeTimetable)
+                guard needsTimetable || (kind != .timetable && isStale(kind)) else { continue }
                 guard await waitForRefreshSlot() else { return }
-                if isStale(kind) {
-                    if kind == .timetable {
-                        if let fetched = try? await graduate.fetchTimetable(
-                            studentID: studentID,
-                            semesterID: selectedSemesterID.isEmpty ? nil : selectedSemesterID
-                        ) {
-                            semesters = fetched.semesters
-                            if !fetched.currentSemesterID.isEmpty { currentSemesterID = fetched.currentSemesterID }
-                            if selectedSemesterID.isEmpty { selectedSemesterID = currentSemesterID }
-                            officialOccurrences = fetched.occurrences
-                            hasHiddenCoursesInSnapshot = true
-                            unitCount = 12
-                            self.kind = .student
-                            fetchedAt = Date()
-                            rebuildTimetable()
-                            persist()
-                            publishWidgetSnapshot()
-                            CookieVault.pinAndSave()
-                        }
-                    } else if kind == .grades {
-                        if let result = try? await graduate.fetchGrades(studentID: studentID) {
-                            let previous = gradeContext == "graduate" ? grades : []
-                            grades = result.grades
-                            gradeSummary = result.summary
-                            notifyIfNewGrades(previous: previous, current: grades)
-                            gradesFetchedAt = Date()
-                            gradeContext = "graduate"
-                            gradeStore.save(grades, at: gradesFetchedAt ?? Date(), account: studentID, context: gradeContext)
-                            CookieVault.pinAndSave()
-                        }
+                if kind == .timetable {
+                    if isStale(kind) || !hasHomeTimetable {
+                        await refreshCurrentTimetable()
+                    }
+                } else if isStale(kind) {
+                    if let result = try? await graduate.fetchGrades(studentID: studentID) {
+                        let previous = gradeContext == "graduate" ? grades : []
+                        grades = result.grades
+                        gradeSummary = result.summary
+                        notifyIfNewGrades(previous: previous, current: grades)
+                        gradesFetchedAt = Date()
+                        gradeContext = "graduate"
+                        gradeStore.save(grades, at: gradesFetchedAt ?? Date(), account: studentID, context: gradeContext)
+                        CookieVault.pinAndSave()
                     }
                 }
             }
@@ -1783,10 +1917,12 @@ final class AppState: ObservableObject {
         await refreshElectricityIfNeeded()
 
         if AcademicRefreshSettings.reduced {
-            let overdue = [CacheKind.timetable, .grades, .exams].filter { isStale($0) }
+            let overdue = [CacheKind.timetable, .grades, .exams].filter {
+                isStale($0) || ($0 == .timetable && !hasHomeTimetable)
+            }
             guard let target = overdue.max(by: { overdueRatio($0) < overdueRatio($1) }) else { return }
             guard await waitForRefreshSlot() else { return }
-            if isStale(target) { await refresh(target) }
+            if isStale(target) || (target == .timetable && !hasHomeTimetable) { await refresh(target) }
             return
         }
 
@@ -1794,10 +1930,11 @@ final class AppState: ObservableObject {
         if isStale(.plan) { await refreshPlan() }
         for kind in [CacheKind.timetable, .grades, .exams] {
             guard isLoggedIn, !Task.isCancelled, !AcademicRefreshSettings.reduced else { return }
-            guard isStale(kind) else { continue }
+            let needsTimetable = kind == .timetable && (isStale(kind) || !hasHomeTimetable)
+            guard needsTimetable || (kind != .timetable && isStale(kind)) else { continue }
             guard await waitForRefreshSlot() else { return }
             guard !AcademicRefreshSettings.reduced else { return }
-            if isStale(kind) {
+            if isStale(kind) || (kind == .timetable && !hasHomeTimetable) {
                 if kind == .grades { attemptedGrades = true }
                 await refresh(kind)
             }
@@ -1871,7 +2008,7 @@ final class AppState: ObservableObject {
 
     private func lastUpdated(_ kind: CacheKind) -> Date? {
         switch kind {
-        case .timetable: return fetchedAt
+        case .timetable: return homeFetchedAt
         case .plan: return planFetchedAt
         case .grades: return gradesFetchedAt
         case .exams: return examsFetchedAt
@@ -2143,20 +2280,24 @@ final class AppState: ObservableObject {
         guard generation == sessionGeneration else { throw CancellationError() }
         studentTableID = shell.studentTableID
         classTableID = shell.classTableID
-        if currentSemesterID != shell.currentSemesterID {
-            currentExams = []
-            currentExamsFetchedAt = nil
-            if currentTable?.semesterID != shell.currentSemesterID { currentTable = nil }
-        }
-        currentSemesterID = shell.currentSemesterID
         projectID = shell.projectID
 
         let list = await eams.fetchSemesters(tagID: shell.semesterTagID, current: shell.currentSemesterID)
         try Task.checkCancellation()
         guard generation == sessionGeneration else { throw CancellationError() }
-        semesters = list.isEmpty ? [Semester(id: shell.currentSemesterID, name: "当前学期")] : list
-        if selectedSemesterID.isEmpty {
-            selectedSemesterID = shell.currentSemesterID
+        let resolvedList = list.isEmpty ? [Semester(id: shell.currentSemesterID, name: "当前学期")] : list
+        let resolvedCurrent = resolveCurrentSemesterID(from: resolvedList, serverSemesterID: shell.currentSemesterID)
+        let previousCurrent = currentSemesterID
+        let wasViewingCurrentStudent = (selectedSemesterID.isEmpty || selectedSemesterID == previousCurrent) && kind == .student
+        if previousCurrent != resolvedCurrent {
+            currentExams = []
+            currentExamsFetchedAt = nil
+            if currentTable?.semesterID != resolvedCurrent { currentTable = nil }
+        }
+        semesters = resolvedList
+        currentSemesterID = resolvedCurrent
+        if selectedSemesterID.isEmpty || wasViewingCurrentStudent {
+            selectedSemesterID = resolvedCurrent
         }
     }
 
@@ -2165,15 +2306,35 @@ final class AppState: ObservableObject {
             let generation = sessionGeneration
             let account = studentID
             let requestedSemester = selectedSemesterID.isEmpty ? nil : selectedSemesterID
-            let fetched = try await graduate.fetchTimetable(studentID: account, semesterID: requestedSemester)
+            var fetched = try await graduate.fetchTimetable(studentID: account, semesterID: requestedSemester)
             try Task.checkCancellation()
             guard generation == sessionGeneration, account == studentID else { throw CancellationError() }
-            semesters = fetched.semesters
-            if !fetched.currentSemesterID.isEmpty {
-                currentSemesterID = fetched.currentSemesterID
+            let resolvedCurrent = resolveCurrentSemesterID(from: fetched.semesters, serverSemesterID: fetched.currentSemesterID)
+            let previousCurrent = currentSemesterID
+            let wasViewingCurrent = selectedSemesterID.isEmpty || selectedSemesterID == previousCurrent
+            let finalCurrent = resolvedCurrent.isEmpty ? fetched.currentSemesterID : resolvedCurrent
+            if requestedSemester == nil && !finalCurrent.isEmpty && finalCurrent != fetched.currentSemesterID {
+                fetched = try await graduate.fetchTimetable(studentID: account, semesterID: finalCurrent)
+                try Task.checkCancellation()
+                guard generation == sessionGeneration, account == studentID else { throw CancellationError() }
             }
-            if selectedSemesterID.isEmpty {
+            if previousCurrent != finalCurrent && currentTable?.semesterID != finalCurrent {
+                currentTable = nil
+            }
+            semesters = fetched.semesters
+            if !finalCurrent.isEmpty {
+                currentSemesterID = finalCurrent
+            }
+            if selectedSemesterID.isEmpty || wasViewingCurrent {
                 selectedSemesterID = currentSemesterID
+            }
+            let activeID = selectedSemesterID.isEmpty ? currentSemesterID : selectedSemesterID
+            if manualWeekAnchor?.semesterID != activeID,
+               let activeSem = semesters.first(where: { $0.id == activeID }) {
+                weekOneMonday = GraduateParser.inferGraduateSemesterMonday(
+                    semesterName: activeSem.name,
+                    calendarSpans: cachedCalendarSpans
+                )
             }
             officialOccurrences = fetched.occurrences
             hasHiddenCoursesInSnapshot = true
@@ -2211,6 +2372,136 @@ final class AppState: ObservableObject {
         fetchedAt = Date()
         CookieVault.save()
         persist()
+    }
+
+    /// 刷新首页/提醒/小组件使用的「当前学期学生课表」；若当前正在浏览其他学期或班级课表，不打断浏览态。
+    func refreshCurrentTimetable() async {
+        guard !isDemoMode, !isStandaloneMode, isCampusMode else { return }
+        guard !isLoading else { return }
+        isLoading = true
+        errorMessage = nil
+        let generation = sessionGeneration
+        let account = studentID
+        do {
+            if isGraduateMode {
+                try await withRelogin {
+                    var fetched = try await self.graduate.fetchTimetable(studentID: account, semesterID: nil)
+                    try Task.checkCancellation()
+                    guard generation == self.sessionGeneration, account == self.studentID else { throw CancellationError() }
+                    let resolvedCurrent = self.resolveCurrentSemesterID(
+                        from: fetched.semesters,
+                        serverSemesterID: fetched.currentSemesterID
+                    )
+                    let finalCurrent = resolvedCurrent.isEmpty ? fetched.currentSemesterID : resolvedCurrent
+                    if !finalCurrent.isEmpty && finalCurrent != fetched.currentSemesterID {
+                        fetched = try await self.graduate.fetchTimetable(studentID: account, semesterID: finalCurrent)
+                        try Task.checkCancellation()
+                        guard generation == self.sessionGeneration, account == self.studentID else { throw CancellationError() }
+                    }
+                    let previousCurrent = self.currentSemesterID
+                    let wasViewingCurrent = self.selectedSemesterID.isEmpty || self.selectedSemesterID == previousCurrent
+                    self.semesters = fetched.semesters
+                    if !finalCurrent.isEmpty {
+                        self.currentSemesterID = finalCurrent
+                    }
+                    if self.selectedSemesterID.isEmpty || wasViewingCurrent {
+                        self.selectedSemesterID = self.currentSemesterID
+                        if self.manualWeekAnchor?.semesterID != self.currentSemesterID,
+                           let activeSem = self.semesters.first(where: { $0.id == self.currentSemesterID }) {
+                            self.weekOneMonday = GraduateParser.inferGraduateSemesterMonday(
+                                semesterName: activeSem.name,
+                                calendarSpans: self.cachedCalendarSpans
+                            )
+                        }
+                        self.officialOccurrences = fetched.occurrences
+                        self.hasHiddenCoursesInSnapshot = true
+                        self.unitCount = 12
+                        self.kind = .student
+                        self.rebuildTimetable()
+                        self.fetchedAt = Date()
+                        self.persist()
+                    } else {
+                        let currentSem = self.semesters.first(where: { $0.id == self.currentSemesterID })
+                        let monday = (self.manualWeekAnchor?.semesterID == self.currentSemesterID ? self.manualWeekAnchor?.monday : nil)
+                            ?? currentSem.map {
+                                GraduateParser.inferGraduateSemesterMonday(
+                                    semesterName: $0.name,
+                                    calendarSpans: self.cachedCalendarSpans
+                                )
+                            }
+                            ?? self.weekOneMonday
+                        let snapshot = TimetableSnapshot(
+                            occurrences: fetched.occurrences,
+                            studentID: account,
+                            semesterID: self.currentSemesterID,
+                            fetchedAt: Date(),
+                            weekOneMonday: monday,
+                            unitCount: 12,
+                            semesters: self.semesters,
+                            selectedSemesterID: self.currentSemesterID,
+                            currentSemesterID: self.currentSemesterID,
+                            kind: TableKind.student.rawValue,
+                            manualWeekAnchor: self.manualWeekAnchor?.semesterID == self.currentSemesterID ? self.manualWeekAnchor : nil,
+                            includesHiddenCourses: true
+                        )
+                        self.currentTable = snapshot
+                        self.currentTableStore.save(snapshot)
+                    }
+                    CookieVault.pinAndSave()
+                }
+            } else {
+                try await withRelogin {
+                    try await self.bootstrap()
+                    if self.isCurrentSemester && self.kind == .student {
+                        try await self.loadTable()
+                    } else {
+                        guard let ids = self.studentTableID else { throw AppError.parseFailed }
+                        let targetSemester = self.currentSemesterID
+                        let parsed = try await self.eams.fetchTable(
+                            kind: .student,
+                            ids: ids,
+                            semesterID: targetSemester,
+                            projectID: self.projectID
+                        )
+                        try Task.checkCancellation()
+                        guard generation == self.sessionGeneration, account == self.studentID else { throw CancellationError() }
+                        let existingAnchor = self.manualWeekAnchor?.semesterID == targetSemester
+                            ? self.manualWeekAnchor
+                            : (self.currentTable?.manualWeekAnchor?.semesterID == targetSemester ? self.currentTable?.manualWeekAnchor : nil)
+                        let monday = existingAnchor?.monday
+                            ?? self.semesters.first(where: { $0.id == targetSemester })?.startDate
+                                .flatMap(Self.parseDate)
+                                .flatMap(Self.mondayOfWeek)
+                            ?? self.currentTable?.weekOneMonday
+                            ?? self.weekOneMonday
+                        let snapshot = TimetableSnapshot(
+                            occurrences: parsed.occurrences,
+                            studentID: account,
+                            semesterID: targetSemester,
+                            fetchedAt: Date(),
+                            weekOneMonday: monday,
+                            unitCount: parsed.unitCount,
+                            semesters: self.semesters,
+                            selectedSemesterID: targetSemester,
+                            currentSemesterID: targetSemester,
+                            kind: TableKind.student.rawValue,
+                            manualWeekAnchor: existingAnchor,
+                            includesHiddenCourses: true
+                        )
+                        self.currentTable = snapshot
+                        self.currentTableStore.save(snapshot)
+                        CookieVault.save()
+                    }
+                }
+            }
+            isLoggedIn = true
+            publishWidgetSnapshot()
+            await rescheduleNotifications()
+            await syncCalendarIfNeeded()
+        } catch {
+            handle(error)
+        }
+        isLoading = false
     }
 
     var needsRefreshForHiddenCourses: Bool {

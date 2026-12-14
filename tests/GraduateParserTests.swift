@@ -123,6 +123,23 @@ struct GraduateParserTests {
         check(populatedResult.grades[1].course == "设计方法" && populatedResult.grades[1].code == "选修课程" && populatedResult.grades[1].score == "92", "elective course mapped")
         check(populatedResult.summary?.count == 3 && populatedResult.summary?.credits == 6.0, "summary credits extracted")
 
+        check(
+            GraduateParser.inferGraduateSemesterMonday(semesterName: "2026-2027秋学期")
+                == SemesterMatcher.parseDate("2026-09-07"),
+            "infers autumn graduate monday without calendar"
+        )
+        check(
+            GraduateParser.inferGraduateSemesterMonday(semesterName: "2026-2027春学期")
+                == SemesterMatcher.parseDate("2027-03-01"),
+            "infers spring graduate monday without calendar"
+        )
+        let spans = [SemesterMatcher.CalendarSpan(start: "2027-02-24", end: "2027-07-10")]
+        check(
+            GraduateParser.inferGraduateSemesterMonday(semesterName: "2026-2027春学期", calendarSpans: spans)
+                == SemesterMatcher.parseDate("2027-02-22"),
+            "aligns graduate monday to school calendar span"
+        )
+
         print("GraduateParserTests passed (\(passed) assertions)")
     }
 }

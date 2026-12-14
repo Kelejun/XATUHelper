@@ -124,7 +124,7 @@ struct FreeClassroomService {
             return
         }
         let existing = HTTPCookieStorage.shared.cookies(for: eamsURL) ?? []
-        if existing.contains(where: { $0.name == "semester.id" && !$0.value.isEmpty }) {
+        if existing.contains(where: { $0.name == "semester.id" && $0.value == trimmed }) {
             return
         }
         if let cookie = HTTPCookie(properties: [
