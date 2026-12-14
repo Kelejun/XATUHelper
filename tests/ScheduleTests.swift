@@ -259,5 +259,58 @@ struct ScheduleTests {
 
         let titleAssisted = ScheduleCourseMatcher.ranked(candidates: candidates, courseName: "", title: "离散数学第三章作业")
         precondition(titleAssisted.first == "离散数学")
+
+        // 9. ScheduleDataIndex 与 ScheduleAggregator.daySchedule / hasActivity 强一致性
+        let multiDayAllDay = ScheduleItem(
+            id: "ev-multi-allday",
+            kind: .event,
+            title: "校运会",
+            startDate: makeDate(2026, 12, 16, 0, 0),
+            endDate: makeDate(2026, 12, 18, 0, 0),
+            isAllDay: true
+        )
+        let sameDayOnlineExam = ScheduleItem(
+            id: "on-same-day",
+            kind: .onlineExam,
+            title: "数据库随堂测",
+            startDate: makeDate(2026, 12, 17, 10, 0),
+            deadline: makeDate(2026, 12, 17, 11, 30)
+        )
+        let crossDayOnlineExam = ScheduleItem(
+            id: "on-cross-day",
+            kind: .onlineExam,
+            title: "跨天线上期末",
+            startDate: makeDate(2026, 12, 18, 9, 0),
+            deadline: makeDate(2026, 12, 19, 21, 0)
+        )
+        let comprehensiveItems = [
+            cetExam, allDayEvent, timedEvent, todayDDL,
+            multiDayAllDay, sameDayOnlineExam, crossDayOnlineExam
+        ]
+        let dataIndex = ScheduleDataIndex(
+            occurrences: occurrences,
+            weekOneMonday: monday,
+            periodSchedule: .xatuDefault,
+            hideRemoteCourses: true,
+            officialExams: [officialExam],
+            items: comprehensiveItems,
+            calendar: calendar
+        )
+        for dayShift in -3...12 {
+            let probeDay = calendar.date(byAdding: .day, value: dayShift, to: monday)!
+            let expected = ScheduleAggregator.daySchedule(
+                for: probeDay,
+                occurrences: occurrences,
+                weekOneMonday: monday,
+                periodSchedule: .xatuDefault,
+                hideRemoteCourses: true,
+                officialExams: [officialExam],
+                items: comprehensiveItems,
+                calendar: calendar
+            )
+            let actual = dataIndex.daySchedule(for: probeDay, calendar: calendar)
+            precondition(actual == expected, "ScheduleDataIndex mismatch on dayShift \(dayShift)")
+            precondition(dataIndex.hasActivity(on: probeDay, calendar: calendar) == !expected.isEmpty)
+        }
     }
 }

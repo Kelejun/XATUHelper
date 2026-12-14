@@ -57,22 +57,36 @@ struct ExamRecord: Identifiable, Hashable, Codable {
         return rest.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    static var campusCalendar: Calendar {
+    static let campusCalendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Asia/Shanghai")!
         calendar.locale = Locale(identifier: "zh_CN")
         return calendar
-    }
+    }()
+
+    private static let campusDayKeyFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = ExamRecord.campusCalendar
+        formatter.timeZone = ExamRecord.campusCalendar.timeZone
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.isLenient = false
+        return formatter
+    }()
 
     func dayDate(in calendar: Calendar = ExamRecord.campusCalendar) -> Date? {
-        guard !dateKey.isEmpty else { return nil }
+        let key = dateKey
+        guard !key.isEmpty else { return nil }
+        if calendar == ExamRecord.campusCalendar {
+            return Self.campusDayKeyFormatter.date(from: key)
+        }
         let formatter = DateFormatter()
         formatter.calendar = calendar
         formatter.timeZone = calendar.timeZone
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
         formatter.isLenient = false
-        return formatter.date(from: dateKey)
+        return formatter.date(from: key)
     }
 
     func startDate(in calendar: Calendar = ExamRecord.campusCalendar) -> Date? {

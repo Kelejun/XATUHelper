@@ -370,9 +370,11 @@ struct TimetableView: View {
     private var content: some View {
         coreContent
             .modifier(ConditionalNavigationTitle(enabled: showsNavigationTitle, title: app.semesterName))
-            .modifier(TimetableToolbarModifier(enabled: showsToolbar) {
-                timetableToolbarContent
-            })
+            .toolbar {
+                if showsToolbar {
+                    timetableToolbarContent
+                }
+            }
             .sheet(item: $selection) { selection in
                 CourseDetailSheet(selection: selection)
                     .presentationDetents([.medium, .large])
@@ -891,20 +893,6 @@ private struct ConditionalNavigationTitle: ViewModifier {
     }
 }
 
-private struct TimetableToolbarModifier<ToolbarBody: ToolbarContent>: ViewModifier {
-    let enabled: Bool
-    @ToolbarContentBuilder let toolbarBody: () -> ToolbarBody
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if enabled {
-            content.toolbar(content: toolbarBody)
-        } else {
-            content
-        }
-    }
-}
-
 private struct TimetablePeerSheetsModifier: ViewModifier {
     @EnvironmentObject private var app: AppState
 
@@ -1124,7 +1112,6 @@ struct TimetableScheduleHubView: View {
                     .zIndex(isActive ? 1 : 0)
                 }
             }
-            .animation(.easeOut(duration: 0.14), value: segment)
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

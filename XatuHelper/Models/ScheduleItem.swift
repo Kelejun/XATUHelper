@@ -889,6 +889,280 @@ struct ScheduleActivityIndex: Equatable {
     }
 }
 
+/// 预计算的日历与时间线索引：将课程按 (周, 星期) 预合并、考试与日程按天分桶，供滑动期间 O(1) 查询。
+struct ScheduleDataIndex: Equatable {
+    struct IndexedOfficialExam: Equatable {
+        let exam: ExamRecord
+        let start: Date
+        let end: Date?
+    }
+
+    static let empty = ScheduleDataIndex(
+        occurrences: [],
+        weekOneMonday: Date(),
+        periodSchedule: .xatuDefault,
+        hideRemoteCourses: true,
+        officialExams: [],
+        items: []
+    )
+
+    let blocksByWeekAndDay: [Int: [Int: [CourseBlock]]]
+    let officialExamsByDay: [Date: [IndexedOfficialExam]]
+    let itemsByDay: [Date: [ScheduleItem]]
+    let multiDayItems: [ScheduleItem]
+    let weekOneMonday: Date
+    let periodSchedule: PeriodScheduleConfig
+
+    init(
+        occurrences: [CourseOccurrence],
+        weekOneMonday: Date,
+        periodSchedule: PeriodScheduleConfig,
+        hideRemoteCourses: Bool,
+        officialExams: [ExamRecord],
+        items: [ScheduleItem],
+        calendar: Calendar = ExamRecord.campusCalendar
+    ) {
+        self.weekOneMonday = calendar.startOfDay(for: weekOneMonday)
+        self.periodSchedule = periodSchedule
+
+        let visibleOccurrences = occurrences.filter {
+            TimetableDisplaySettings.shouldDisplay($0, hideRemoteCourses: hideRemoteCourses)
+        }
+        var weekMap: [Int: [Int: [CourseBlock]]] = [:]
+        if !visibleOccurrences.isEmpty {
+            var occByWeek: [Int: [CourseOccurrence]] = [:]
+            for occ in visibleOccurrences {
+                for week in occ.weeks where TimetableDates.weeks.contains(week) {
+                    occByWeek[week, default: []].append(occ)
+                }
+            }
+            for (week, weekOccs) in occByWeek {
+                let blocks = weekOccs.courseBlocks()
+                var dayMap: [Int: [CourseBlock]] = [:]
+                for block in blocks {
+                    dayMap[block.day, default: []].append(block)
+                }
+                weekMap[week] = dayMap
+            }
+        }
+        self.blocksByWeekAndDay = weekMap
+
+        var examMap: [Date: [IndexedOfficialExam]] = [:]
+        for exam in officialExams {
+            guard let examDay = exam.dayDate(in: calendar),
+                  let start = exam.startDate(in: calendar) else {
+                continue
+            }
+            let dayStart = calendar.startOfDay(for: examDay)
+            let end = exam.endDate(in: calendar)
+            examMap[dayStart, default: []].append(IndexedOfficialExam(exam: exam, start: start, end: end))
+        }
+        self.officialExamsByDay = examMap
+
+        var dayItemsMap: [Date: [ScheduleItem]] = [:]
+        var multiDay: [ScheduleItem] = []
+
+        for item in items {
+            if item.kind.isDeadlineBased {
+                var ddlDay: Date?
+                if let ddl = item.resolvedDeadline {
+                    let day = calendar.startOfDay(for: ddl)
+                    ddlDay = day
+                    dayItemsMap[day, default: []].append(item)
+                }
+                if item.kind == .onlineExam, let start = item.startDate {
+                    let startDay = calendar.startOfDay(for: start)
+                    if startDay != ddlDay {
+                        dayItemsMap[startDay, default: []].append(item)
+                    }
+                }
+                continue
+            }
+
+            guard let start = item.startDate else {
+                if let end = item.endDate {
+                    let day = calendar.startOfDay(for: end)
+                    dayItemsMap[day, default: []].append(item)
+                }
+                continue
+            }
+
+            if item.isAllDay {
+                let startDay = calendar.startOfDay(for: start)
+                let endDay = calendar.startOfDay(for: max(start, item.endDate ?? start))
+                if startDay == endDay {
+                    dayItemsMap[startDay, default: []].append(item)
+                } else {
+                    multiDay.append(item)
+                }
+                continue
+            }
+
+            let end = max(start, item.endDate ?? start)
+            let startDay = calendar.startOfDay(for: start)
+            if end == start {
+                dayItemsMap[startDay, default: []].append(item)
+            } else if let nextDayStart = calendar.date(byAdding: .day, value: 1, to: startDay), end <= nextDayStart {
+                dayItemsMap[startDay, default: []].append(item)
+            } else {
+                multiDay.append(item)
+            }
+        }
+
+        self.itemsByDay = dayItemsMap
+        self.multiDayItems = multiDay
+    }
+
+    func hasActivity(on date: Date, calendar: Calendar = ExamRecord.campusCalendar) -> Bool {
+        let dayStart = calendar.startOfDay(for: date)
+        let weekday = ScheduleAggregator.isoWeekday(of: dayStart, in: calendar)
+        let week = ScheduleAggregator.weekIndex(of: dayStart, monday: weekOneMonday, in: calendar)
+
+        if TimetableDates.weeks.contains(week),
+           let dayBlocks = blocksByWeekAndDay[week]?[weekday],
+           !dayBlocks.isEmpty {
+            return true
+        }
+        if let exams = officialExamsByDay[dayStart], !exams.isEmpty {
+            return true
+        }
+        if let dayItems = itemsByDay[dayStart], !dayItems.isEmpty {
+            return true
+        }
+        return multiDayItems.contains { $0.occurs(on: dayStart, in: calendar) }
+    }
+
+    func daySchedule(for date: Date, calendar: Calendar = ExamRecord.campusCalendar) -> ScheduleAggregator.DaySchedule {
+        let dayStart = calendar.startOfDay(for: date)
+        let weekday = ScheduleAggregator.isoWeekday(of: dayStart, in: calendar)
+        let week = ScheduleAggregator.weekIndex(of: dayStart, monday: weekOneMonday, in: calendar)
+
+        var timeline: [ScheduleAggregator.DayEntry] = []
+
+        if TimetableDates.weeks.contains(week),
+           let dayBlocks = blocksByWeekAndDay[week]?[weekday] {
+            timeline.reserveCapacity(dayBlocks.count)
+            for block in dayBlocks {
+                let interval = ScheduleAggregator.courseInterval(
+                    for: block,
+                    on: dayStart,
+                    periodSchedule: periodSchedule,
+                    in: calendar
+                )
+                timeline.append(.course(block, start: interval.start, end: interval.end))
+            }
+        }
+
+        if let exams = officialExamsByDay[dayStart] {
+            for entry in exams {
+                timeline.append(.officialExam(entry.exam, start: entry.start, end: entry.end))
+            }
+        }
+
+        var pinned: [ScheduleItem] = []
+
+        func appendItem(_ item: ScheduleItem) {
+            if item.kind.isDeadlineBased {
+                if item.kind == .onlineExam,
+                   let start = item.startDate,
+                   let end = item.resolvedDeadline,
+                   calendar.isDate(start, inSameDayAs: dayStart),
+                   calendar.isDate(end, inSameDayAs: dayStart),
+                   end > start {
+                    timeline.append(.item(item))
+                } else {
+                    pinned.append(item)
+                }
+            } else if item.isAllDay || item.startDate == nil {
+                pinned.append(item)
+            } else {
+                timeline.append(.item(item))
+            }
+        }
+
+        if let dayItems = itemsByDay[dayStart] {
+            for item in dayItems {
+                appendItem(item)
+            }
+        }
+        for item in multiDayItems where item.occurs(on: dayStart, in: calendar) {
+            appendItem(item)
+        }
+
+        if pinned.count > 1 {
+            pinned.sort { lhs, rhs in
+                if lhs.isCompleted != rhs.isCompleted {
+                    return !lhs.isCompleted
+                }
+                let leftTime = lhs.effectiveDeadline ?? .distantFuture
+                let rightTime = rhs.effectiveDeadline ?? .distantFuture
+                if leftTime != rightTime { return leftTime < rightTime }
+                return lhs.title < rhs.title
+            }
+        }
+
+        if timeline.count > 1 {
+            timeline.sort { lhs, rhs in
+                if lhs.sortDate != rhs.sortDate {
+                    return lhs.sortDate < rhs.sortDate
+                }
+                return lhs.id < rhs.id
+            }
+        }
+
+        return ScheduleAggregator.DaySchedule(date: dayStart, pinnedItems: pinned, timelineEntries: timeline)
+    }
+
+    func estimatedRowHeight(for date: Date, calendar: Calendar = ExamRecord.campusCalendar) -> CGFloat {
+        let dayStart = calendar.startOfDay(for: date)
+        let weekday = ScheduleAggregator.isoWeekday(of: dayStart, in: calendar)
+        let week = ScheduleAggregator.weekIndex(of: dayStart, monday: weekOneMonday, in: calendar)
+
+        var timelineCount = 0
+        var pinnedCount = 0
+
+        if TimetableDates.weeks.contains(week),
+           let dayBlocks = blocksByWeekAndDay[week]?[weekday] {
+            timelineCount += dayBlocks.count
+        }
+        if let exams = officialExamsByDay[dayStart] {
+            timelineCount += exams.count
+        }
+        if let dayItems = itemsByDay[dayStart] {
+            for item in dayItems {
+                if item.kind.isDeadlineBased {
+                    if item.kind == .onlineExam,
+                       let start = item.startDate,
+                       let end = item.resolvedDeadline,
+                       calendar.isDate(start, inSameDayAs: dayStart),
+                       calendar.isDate(end, inSameDayAs: dayStart),
+                       end > start {
+                        timelineCount += 1
+                    } else {
+                        pinnedCount += 1
+                    }
+                } else if item.isAllDay || item.startDate == nil {
+                    pinnedCount += 1
+                } else {
+                    timelineCount += 1
+                }
+            }
+        }
+        for item in multiDayItems where item.occurs(on: dayStart, in: calendar) {
+            if item.isAllDay || item.startDate == nil {
+                pinnedCount += 1
+            } else {
+                timelineCount += 1
+            }
+        }
+
+        if pinnedCount == 0 && timelineCount == 0 {
+            return 86
+        }
+        return CGFloat(52 + pinnedCount * 60 + timelineCount * 64)
+    }
+}
+
 /// 课程建议匹配排序器：精确/前缀/包含匹配课程名及标题命中课程置顶。
 enum ScheduleCourseMatcher {
     static func ranked(candidates: [String], courseName: String, title: String = "") -> [String] {

@@ -27,27 +27,25 @@ struct ScheduleView: View {
     @State private var editingItem: ScheduleItem?
     @State private var selectedCourseBlock: (week: Int, block: CourseBlock)?
 
-    // 周历分页与多日垂直无限滚动状态
-    @State private var visibleWeekOffset: Int? = 0
-    @State private var weekRangeLower: Int = -104
-    @State private var weekRangeUpper: Int = 104
-    @State private var dayRangeLower: Int = -90
-    @State private var dayRangeUpper: Int = 180
-    @State private var scrolledDayOffset: Int? = 0
-    @State private var scrollToDayRequest: ScrollToDayRequest?
-    @State private var isProgrammaticDayScroll = false
-    @State private var programmaticScrollResetTask: Task<Void, Never>?
-    @State private var programmaticWeekTarget: Int? = nil
-    @State private var programmaticWeekResetTask: Task<Void, Never>?
+    // 预索引数据缓存与原生容器跳转请求
+    @State private var dataIndex: ScheduleDataIndex = .empty
+    @State private var dataVersion: Int = 0
+    @State private var lastDataKey: DataKey?
+    @State private var weekJumpRequest: ScheduleWeekJumpRequest?
+    @State private var dayJumpRequest: ScheduleDayJumpRequest?
 
-    // DDL 完成动效缓冲状态
+    // DDL 看板完成动效缓冲状态
     @State private var pendingToggleIDs: Set<String> = []
     @State private var pendingToggleTasks: [String: Task<Void, Never>] = [:]
 
-    private struct ScrollToDayRequest: Equatable {
-        let id = UUID()
-        let offset: Int
-        let animated: Bool
+    private struct DataKey: Equatable {
+        let hasHomeTimetable: Bool
+        let occurrences: [CourseOccurrence]
+        let reminderMonday: Date
+        let periodSchedule: PeriodScheduleConfig
+        let hideRemoteCourses: Bool
+        let officialExams: [ExamRecord]
+        let scheduleItems: [ScheduleItem]
     }
 
     private let calendar = ExamRecord.campusCalendar
@@ -78,6 +76,18 @@ struct ScheduleView: View {
         _editorInitialDate = State(initialValue: todayStart)
     }
 
+    private var currentDataKey: DataKey {
+        DataKey(
+            hasHomeTimetable: app.hasHomeTimetable,
+            occurrences: app.hasHomeTimetable ? app.reminderOccurrences : [],
+            reminderMonday: app.reminderMonday,
+            periodSchedule: app.periodSchedule,
+            hideRemoteCourses: hideRemoteCourses,
+            officialExams: app.activeOfficialExams,
+            scheduleItems: app.scheduleItems
+        )
+    }
+
     private var anchorMonday: Date {
         Self.mondayOfWeek(containing: anchorDate, in: calendar)
     }
@@ -88,19 +98,6 @@ struct ScheduleView: View {
 
     private var isSelectedToday: Bool {
         calendar.isDate(selectedDate, inSameDayAs: now)
-    }
-
-    private var activeOccurrences: [CourseOccurrence] {
-        app.hasHomeTimetable ? app.reminderOccurrences : []
-    }
-
-    private var activityIndex: ScheduleActivityIndex {
-        ScheduleActivityIndex(
-            occurrences: activeOccurrences,
-            hideRemoteCourses: hideRemoteCourses,
-            officialExams: app.activeOfficialExams,
-            calendar: calendar
-        )
     }
 
     private var deadlineBuckets: [(urgency: ScheduleAggregator.DeadlineUrgency, items: [ScheduleItem])] {
@@ -124,6 +121,7 @@ struct ScheduleView: View {
     }
 
     var body: some View {
+        let key = currentDataKey
         VStack(spacing: 0) {
             modeBar
                 .padding(.horizontal, 16)
@@ -133,6 +131,11 @@ struct ScheduleView: View {
             if displayMode == .day {
                 weekStrip
                 Divider()
+                if let bannerMessage = chaoxingBannerMessage {
+                    chaoxingStatusBanner(bannerMessage)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 10)
+                }
                 dayStreamContent
             } else {
                 deadlineContent
@@ -140,12 +143,18 @@ struct ScheduleView: View {
         }
         .background(Color(.systemGroupedBackground))
         .modifier(ScheduleNavigationTitleModifier(enabled: !embeddedInTimetableTab, title: "日程"))
-        .modifier(ScheduleToolbarModifier(enabled: showsToolbar) {
-            scheduleToolbarContent
-        })
+        .toolbar {
+            if showsToolbar {
+                scheduleToolbarContent
+            }
+        }
         .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { now = $0 }
         .onAppear {
             now = Date()
+            rebuildDataIndexIfNeeded(key)
+        }
+        .onChange(of: key) { _, nextKey in
+            rebuildDataIndexIfNeeded(nextKey)
         }
         .task(id: isActiveInHub) {
             guard isActiveInHub, app.isChaoxingConnected else { return }
@@ -221,6 +230,21 @@ struct ScheduleView: View {
         }
     }
 
+    private func rebuildDataIndexIfNeeded(_ key: DataKey) {
+        guard lastDataKey != key else { return }
+        lastDataKey = key
+        dataIndex = ScheduleDataIndex(
+            occurrences: key.occurrences,
+            weekOneMonday: key.reminderMonday,
+            periodSchedule: key.periodSchedule,
+            hideRemoteCourses: key.hideRemoteCourses,
+            officialExams: key.officialExams,
+            items: key.scheduleItems,
+            calendar: calendar
+        )
+        dataVersion += 1
+    }
+
     // MARK: - 顶部分段与周历分页条
 
     private var modeBar: some View {
@@ -283,41 +307,31 @@ struct ScheduleView: View {
             .padding(.horizontal, 16)
             .animation(.easeInOut(duration: 0.18), value: isSelectedToday)
 
-            ScheduleWeekStripPager(
+            ScheduleWeekStripCollectionView(
                 anchorMonday: anchorMonday,
                 selectedDate: selectedDate,
                 today: now,
-                weekRange: weekRangeLower...weekRangeUpper,
-                visibleWeekOffset: $visibleWeekOffset,
-                activityIndex: activityIndex,
-                scheduleItems: app.scheduleItems,
-                reminderMonday: app.reminderMonday,
+                dataIndex: dataIndex,
+                dataVersion: dataVersion,
+                weekJumpRequest: weekJumpRequest,
                 calendar: calendar,
                 onSelectDay: { day in
                     UISelectionFeedbackGenerator().selectionChanged()
-                    selectDayAndScroll(to: day, animated: true)
+                    selectDayAndScroll(to: day, syncWeekStrip: false, animated: true)
+                },
+                onSwipeToWeekOffset: { nextOffset in
+                    let currentWeek = weekOffset(for: selectedDate)
+                    guard nextOffset != currentWeek else { return }
+                    let weekdayIndex = ScheduleAggregator.isoWeekday(of: selectedDate, in: calendar) - 1
+                    guard let targetMonday = calendar.date(byAdding: .day, value: nextOffset * 7, to: anchorMonday),
+                          let targetDay = calendar.date(byAdding: .day, value: weekdayIndex, to: targetMonday) else {
+                        return
+                    }
+                    selectDayAndScroll(to: targetDay, syncWeekStrip: false, animated: true)
                 }
             )
+            .frame(height: 60)
             .padding(.bottom, 8)
-            .onChange(of: visibleWeekOffset) { _, nextOffset in
-                guard let nextOffset else { return }
-                expandWeekRangeIfNeeded(around: nextOffset)
-                if let target = programmaticWeekTarget {
-                    if nextOffset == target {
-                        programmaticWeekResetTask?.cancel()
-                        programmaticWeekTarget = nil
-                    }
-                    return
-                }
-                let currentWeek = weekOffset(for: selectedDate)
-                guard nextOffset != currentWeek else { return }
-                let weekdayIndex = ScheduleAggregator.isoWeekday(of: selectedDate, in: calendar) - 1
-                guard let targetMonday = calendar.date(byAdding: .day, value: nextOffset * 7, to: anchorMonday),
-                      let targetDay = calendar.date(byAdding: .day, value: weekdayIndex, to: targetMonday) else {
-                    return
-                }
-                selectDayAndScroll(to: targetDay, animated: true)
-            }
         }
         .background(Color(.systemGroupedBackground))
     }
@@ -333,71 +347,25 @@ struct ScheduleView: View {
     private func shiftWeek(by delta: Int) {
         guard let nextDay = calendar.date(byAdding: .day, value: delta * 7, to: selectedDate) else { return }
         UISelectionFeedbackGenerator().selectionChanged()
-        selectDayAndScroll(to: nextDay, animated: true)
+        selectDayAndScroll(to: nextDay, syncWeekStrip: true, animated: true)
     }
 
     private func jumpToToday() {
         UISelectionFeedbackGenerator().selectionChanged()
         let todayStart = calendar.startOfDay(for: Date())
-        selectDayAndScroll(to: todayStart, animated: true)
+        selectDayAndScroll(to: todayStart, syncWeekStrip: true, animated: true)
     }
 
-    private func selectDayAndScroll(to day: Date, animated: Bool) {
+    private func selectDayAndScroll(to day: Date, syncWeekStrip: Bool, animated: Bool) {
         let targetDay = calendar.startOfDay(for: day)
         let targetWeek = weekOffset(for: targetDay)
         let targetDayOffset = dayOffset(for: targetDay)
 
-        expandWeekRangeIfNeeded(around: targetWeek)
-        expandDayRangeIfNeeded(around: targetDayOffset)
-
-        withAnimation(.easeInOut(duration: 0.18)) {
-            selectedDate = targetDay
+        selectedDate = targetDay
+        if syncWeekStrip {
+            weekJumpRequest = ScheduleWeekJumpRequest(offset: targetWeek, animated: animated)
         }
-        syncWeekPagerProgrammatically(to: targetWeek, animated: animated)
-
-        scrollToDayRequest = ScrollToDayRequest(offset: targetDayOffset, animated: animated)
-    }
-
-    private func syncWeekPagerProgrammatically(to targetWeek: Int, animated: Bool) {
-        guard visibleWeekOffset != targetWeek else { return }
-        let distance = abs(targetWeek - (visibleWeekOffset ?? targetWeek))
-        programmaticWeekResetTask?.cancel()
-        programmaticWeekTarget = targetWeek
-        programmaticWeekResetTask = Task {
-            try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled else { return }
-            programmaticWeekTarget = nil
-        }
-
-        if animated && distance <= 6 {
-            withAnimation(.easeInOut(duration: 0.2)) {
-                visibleWeekOffset = targetWeek
-            }
-        } else {
-            visibleWeekOffset = targetWeek
-        }
-    }
-
-    private func expandWeekRangeIfNeeded(around offset: Int) {
-        if offset >= weekRangeUpper - 12 {
-            weekRangeUpper = max(weekRangeUpper + 52, offset + 52)
-        }
-        if offset <= weekRangeLower + 12 {
-            weekRangeLower = min(weekRangeLower - 52, offset - 52)
-        }
-    }
-
-    private func expandDayRangeIfNeeded(around offset: Int) {
-        if offset >= dayRangeUpper - 25 {
-            dayRangeUpper = max(dayRangeUpper + 120, offset + 90)
-        }
-        if offset <= dayRangeLower + 25 {
-            dayRangeLower = min(dayRangeLower - 120, offset - 90)
-        }
-    }
-
-    private func date(forDayOffset offset: Int) -> Date {
-        calendar.date(byAdding: .day, value: offset, to: anchorDate) ?? anchorDate
+        dayJumpRequest = ScheduleDayJumpRequest(offset: targetDayOffset, animated: animated)
     }
 
     private func dayOffset(for date: Date) -> Int {
@@ -410,120 +378,66 @@ struct ScheduleView: View {
         return Int(round(Double(days) / 7.0))
     }
 
-    // MARK: - 连续多日无限滚动时间线
+    // MARK: - 原生复用双向无限多日时间线
 
     private var dayStreamContent: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.vertical) {
-                LazyVStack(spacing: 14) {
-                    if let bannerMessage = chaoxingBannerMessage {
-                        chaoxingStatusBanner(bannerMessage)
-                    }
+        let currentToday = now
+        let reminderMonday = app.reminderMonday
+        let hasTimetable = app.hasHomeTimetable
 
-                    ForEach(dayRangeLower...dayRangeUpper, id: \.self) { offset in
-                        let dayDate = date(forDayOffset: offset)
-                        let dayWeek = ScheduleAggregator.weekIndex(of: dayDate, monday: app.reminderMonday, in: calendar)
-                        let schedule = ScheduleAggregator.daySchedule(
-                            for: dayDate,
-                            occurrences: activeOccurrences,
-                            weekOneMonday: app.reminderMonday,
-                            periodSchedule: app.periodSchedule,
-                            hideRemoteCourses: hideRemoteCourses,
-                            officialExams: app.activeOfficialExams,
-                            items: app.scheduleItems,
-                            calendar: calendar
-                        )
-
-                        ScheduleDaySectionView(
-                            dayDate: dayDate,
-                            today: now,
-                            isSelected: calendar.isDate(dayDate, inSameDayAs: selectedDate),
-                            weekNumber: app.hasHomeTimetable && TimetableDates.weeks.contains(dayWeek) ? dayWeek : nil,
-                            schedule: schedule,
-                            calendar: calendar,
-                            pendingToggleIDs: pendingToggleIDs,
-                            onAddForDay: {
-                                editingItem = nil
-                                editorInitialDate = dayDate
-                                showingEditor = true
-                            },
-                            onSelectCourse: { block in
-                                selectedCourseBlock = (week: max(1, dayWeek), block: block)
-                            },
-                            onEditItem: { item in
-                                editingItem = item
-                            },
-                            onToggleCompleted: { item in
-                                handleToggleCompleted(item)
-                            },
-                            onPostponeDeadline: { item in
-                                withAnimation(.spring(response: 0.34, dampingFraction: 0.85)) {
-                                    app.postponeScheduleItemDeadline(id: item.id, byDays: 1)
-                                }
-                            },
-                            onDeleteItem: { item in
-                                withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
-                                    app.deleteScheduleItem(id: item.id)
-                                }
-                            }
-                        )
-                        .id(offset)
-                        .onAppear {
-                            expandDayRangeIfNeeded(around: offset)
-                        }
-                    }
+        return ScheduleDayStreamTableView(
+            anchorDate: anchorDate,
+            initialDayOffset: dayOffset(for: selectedDate),
+            today: currentToday,
+            dataIndex: dataIndex,
+            dataVersion: dataVersion,
+            dayJumpRequest: dayJumpRequest,
+            calendar: calendar,
+            canRefresh: app.isChaoxingConnected,
+            onTopDayChanged: { visibleDay in
+                let oldWeek = weekOffset(for: selectedDate)
+                let newWeek = weekOffset(for: visibleDay)
+                selectedDate = visibleDay
+                if newWeek != oldWeek {
+                    weekJumpRequest = ScheduleWeekJumpRequest(offset: newWeek, animated: true)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .scrollTargetLayout()
-            }
-            .scrollPosition(id: $scrolledDayOffset, anchor: .top)
-            .refreshable {
+            },
+            onRefresh: {
                 if app.isChaoxingConnected {
                     await app.syncChaoxing(force: true)
                 }
             }
-            .onAppear {
-                let targetOffset = dayOffset(for: selectedDate)
-                expandDayRangeIfNeeded(around: targetOffset)
-                if scrolledDayOffset != targetOffset {
-                    proxy.scrollTo(targetOffset, anchor: .top)
+        ) { dayDate, schedule in
+            let dayWeek = ScheduleAggregator.weekIndex(of: dayDate, monday: reminderMonday, in: calendar)
+            ScheduleDaySectionView(
+                dayDate: dayDate,
+                today: currentToday,
+                weekNumber: hasTimetable && TimetableDates.weeks.contains(dayWeek) ? dayWeek : nil,
+                schedule: schedule,
+                calendar: calendar,
+                onAddForDay: {
+                    editingItem = nil
+                    editorInitialDate = dayDate
+                    showingEditor = true
+                },
+                onSelectCourse: { block in
+                    selectedCourseBlock = (week: max(1, dayWeek), block: block)
+                },
+                onEditItem: { item in
+                    editingItem = item
+                },
+                onToggleCompleted: { item in
+                    app.toggleScheduleItemCompleted(id: item.id)
+                },
+                onPostponeDeadline: { item in
+                    app.postponeScheduleItemDeadline(id: item.id, byDays: 1)
+                },
+                onDeleteItem: { item in
+                    app.deleteScheduleItem(id: item.id)
                 }
-            }
-            .onChange(of: scrollToDayRequest) { _, request in
-                guard let request else { return }
-                let currentOffset = scrolledDayOffset ?? dayOffset(for: selectedDate)
-                let distance = abs(request.offset - currentOffset)
-
-                programmaticScrollResetTask?.cancel()
-                isProgrammaticDayScroll = true
-                programmaticScrollResetTask = Task {
-                    try? await Task.sleep(for: .milliseconds(450))
-                    guard !Task.isCancelled else { return }
-                    isProgrammaticDayScroll = false
-                }
-
-                if request.animated && distance <= 45 {
-                    withAnimation(.easeInOut(duration: 0.25)) {
-                        proxy.scrollTo(request.offset, anchor: .top)
-                    }
-                } else {
-                    proxy.scrollTo(request.offset, anchor: .top)
-                }
-            }
-            .onChange(of: scrolledDayOffset) { _, newOffset in
-                guard let newOffset else { return }
-                expandDayRangeIfNeeded(around: newOffset)
-                guard !isProgrammaticDayScroll else { return }
-
-                let visibleDay = date(forDayOffset: newOffset)
-                if !calendar.isDate(visibleDay, inSameDayAs: selectedDate) {
-                    selectedDate = visibleDay
-                }
-                let targetWeek = weekOffset(for: visibleDay)
-                expandWeekRangeIfNeeded(around: targetWeek)
-                syncWeekPagerProgrammatically(to: targetWeek, animated: true)
-            }
+            )
+            .padding(.horizontal, 16)
+            .padding(.vertical, 7)
         }
     }
 
@@ -782,7 +696,7 @@ struct ScheduleView: View {
         }
     }
 
-    // MARK: - 完成勾选缓冲动效
+    // MARK: - 完成勾选缓冲动效（DDL 看板）
 
     private func isDisplayCompleted(_ item: ScheduleItem) -> Bool {
         pendingToggleIDs.contains(item.id) ? !item.isCompleted : item.isCompleted
@@ -970,102 +884,14 @@ struct ScheduleView: View {
     }
 }
 
-// MARK: - 独立周历水平分页器
-
-private struct ScheduleWeekStripPager: View {
-    let anchorMonday: Date
-    let selectedDate: Date
-    let today: Date
-    let weekRange: ClosedRange<Int>
-    @Binding var visibleWeekOffset: Int?
-    let activityIndex: ScheduleActivityIndex
-    let scheduleItems: [ScheduleItem]
-    let reminderMonday: Date
-    let calendar: Calendar
-    let onSelectDay: (Date) -> Void
-
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(spacing: 0) {
-                ForEach(weekRange, id: \.self) { weekOffset in
-                    weekPage(offset: weekOffset)
-                        .containerRelativeFrame(.horizontal)
-                        .id(weekOffset)
-                }
-            }
-            .scrollTargetLayout()
-        }
-        .scrollTargetBehavior(.paging)
-        .scrollPosition(id: $visibleWeekOffset, anchor: .leading)
-        .frame(height: 62)
-    }
-
-    private func weekPage(offset: Int) -> some View {
-        let monday = calendar.date(byAdding: .day, value: offset * 7, to: anchorMonday) ?? anchorMonday
-        return HStack(spacing: 4) {
-            ForEach(0..<7, id: \.self) { index in
-                if let day = calendar.date(byAdding: .day, value: index, to: monday) {
-                    dayCell(for: day)
-                }
-            }
-        }
-        .padding(.horizontal, 12)
-    }
-
-    private func dayCell(for day: Date) -> some View {
-        let isSelected = calendar.isDate(day, inSameDayAs: selectedDate)
-        let isToday = calendar.isDate(day, inSameDayAs: today)
-        let hasDot = activityIndex.hasActivity(
-            on: day,
-            weekOneMonday: reminderMonday,
-            items: scheduleItems,
-            calendar: calendar
-        )
-        let weekday = ScheduleAggregator.isoWeekday(of: day, in: calendar)
-        let weekdayTitle = ["一", "二", "三", "四", "五", "六", "日"][max(0, min(6, weekday - 1))]
-        let dayNumber = calendar.component(.day, from: day)
-
-        return Button {
-            onSelectDay(day)
-        } label: {
-            VStack(spacing: 5) {
-                Text(weekdayTitle)
-                    .font(.caption2)
-                    .foregroundStyle(isSelected ? .white.opacity(0.9) : .secondary)
-                Text("\(dayNumber)")
-                    .font(.subheadline.weight(isSelected || isToday ? .semibold : .regular))
-                    .monospacedDigit()
-                    .foregroundStyle(isSelected ? .white : (isToday ? Color.accentColor : .primary))
-                Circle()
-                    .fill(hasDot ? (isSelected ? Color.white : Color.accentColor) : Color.clear)
-                    .frame(width: 5, height: 5)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 7)
-            .background {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(Color.accentColor)
-                } else if isToday {
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(Color.accentColor.opacity(0.12))
-                }
-            }
-        }
-        .buttonStyle(.plain)
-    }
-}
-
 // MARK: - 单日连续日程卡片
 
 private struct ScheduleDaySectionView: View {
     let dayDate: Date
     let today: Date
-    let isSelected: Bool
     let weekNumber: Int?
     let schedule: ScheduleAggregator.DaySchedule
     let calendar: Calendar
-    let pendingToggleIDs: Set<String>
     let onAddForDay: () -> Void
     let onSelectCourse: (CourseBlock) -> Void
     let onEditItem: (ScheduleItem) -> Void
@@ -1113,9 +939,16 @@ private struct ScheduleDaySectionView: View {
                             if index > 0 {
                                 Divider().padding(.leading, 44)
                             }
-                            pinnedItemRow(item)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 10)
+                            ScheduleDayPinnedItemRow(
+                                item: item,
+                                today: today,
+                                onEdit: { onEditItem(item) },
+                                onToggleCompleted: { onToggleCompleted(item) },
+                                onPostponeDeadline: { onPostponeDeadline(item) },
+                                onDelete: { onDeleteItem(item) }
+                            )
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
                         }
 
                         if !schedule.timelineEntries.isEmpty {
@@ -1129,12 +962,6 @@ private struct ScheduleDaySectionView: View {
                 }
             }
             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
-            .overlay {
-                if isSelected && !isToday {
-                    RoundedRectangle(cornerRadius: 14)
-                        .stroke(Color.accentColor.opacity(0.28), lineWidth: 1)
-                }
-            }
         }
     }
 
@@ -1250,11 +1077,116 @@ private struct ScheduleDaySectionView: View {
         .padding(.vertical, 4)
     }
 
-    private func pinnedItemRow(_ item: ScheduleItem) -> some View {
-        let displayCompleted = pendingToggleIDs.contains(item.id) ? !item.isCompleted : item.isCompleted
+    @ViewBuilder
+    private func timelineRow(_ entry: ScheduleAggregator.DayEntry) -> some View {
+        switch entry {
+        case .course(let block, let start, let end):
+            let active = start <= today && today < end
+            let tint = CoursePalette.color(for: block)
+            Button {
+                onSelectCourse(block)
+            } label: {
+                ScheduleTimelineCard(
+                    startText: ScheduleView.hmText(start),
+                    endText: ScheduleView.hmText(end),
+                    accent: tint,
+                    highlighted: active
+                ) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(block.name)
+                                .font(.subheadline.weight(.semibold))
+                                .lineLimit(2)
+                            let detailParts = [
+                                block.periodText,
+                                block.room.isEmpty ? nil : block.shortRoom,
+                                block.teacher.isEmpty ? nil : block.teacher
+                            ].compactMap { $0 }
+                            Text(detailParts.joined(separator: " · "))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        if active {
+                            ScheduleBadgePill(text: "进行中", tint: tint)
+                        }
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+
+        case .officialExam(let exam, let start, let end):
+            let active = end.map { start <= today && today < $0 } ?? false
+            ScheduleTimelineCard(
+                startText: ScheduleView.hmText(start),
+                endText: end.map(ScheduleView.hmText) ?? "",
+                accent: CampusFeatureColors.exam,
+                highlighted: active
+            ) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(exam.course.isEmpty ? exam.name : exam.course)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                        HStack(spacing: 4) {
+                            if active {
+                                ScheduleBadgePill(text: "进行中", tint: CampusFeatureColors.exam)
+                            }
+                            ScheduleBadgePill(text: "考试", tint: CampusFeatureColors.exam)
+                        }
+                    }
+                    let loc = [
+                        exam.room.isEmpty ? nil : exam.room,
+                        exam.seat.isEmpty ? nil : "座位 \(exam.seat)"
+                    ].compactMap { $0 }.joined(separator: " · ")
+                    if !loc.isEmpty {
+                        Text(loc)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
+
+        case .item(let item):
+            ScheduleDayTimelineItemRow(
+                item: item,
+                dayDate: dayDate,
+                today: today,
+                onEdit: { onEditItem(item) },
+                onToggleCompleted: { onToggleCompleted(item) },
+                onPostponeDeadline: { onPostponeDeadline(item) },
+                onDelete: { onDeleteItem(item) }
+            )
+        }
+    }
+}
+
+// MARK: - 日视图内部带本地完成动效缓冲的行组件
+
+private struct ScheduleDayPinnedItemRow: View {
+    let item: ScheduleItem
+    let today: Date
+    let onEdit: () -> Void
+    let onToggleCompleted: () -> Void
+    let onPostponeDeadline: () -> Void
+    let onDelete: () -> Void
+
+    @State private var optimisticCompleted: Bool?
+    @State private var commitTask: Task<Void, Never>?
+
+    private var displayCompleted: Bool {
+        optimisticCompleted ?? item.isCompleted
+    }
+
+    var body: some View {
         let accent = ScheduleView.color(for: item.kind)
 
-        return HStack(spacing: 10) {
+        HStack(spacing: 10) {
             if item.kind.supportsCompletion {
                 DeadlineCheckButton(
                     isCompleted: displayCompleted,
@@ -1263,7 +1195,7 @@ private struct ScheduleDaySectionView: View {
                     size: 20,
                     hitTarget: 28
                 ) {
-                    onToggleCompleted(item)
+                    triggerToggle()
                 }
             } else {
                 Image(systemName: item.kind.systemImage)
@@ -1272,9 +1204,7 @@ private struct ScheduleDaySectionView: View {
                     .frame(width: 28, height: 28)
             }
 
-            Button {
-                onEditItem(item)
-            } label: {
+            Button(action: onEdit) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(item.title)
@@ -1324,190 +1254,202 @@ private struct ScheduleDaySectionView: View {
             }
             .buttonStyle(.plain)
         }
+        .onChange(of: item.isCompleted) { _, _ in
+            optimisticCompleted = nil
+        }
         .contextMenu {
-            itemContextMenu(item, displayCompleted: displayCompleted)
+            ScheduleDayItemContextMenu(
+                item: item,
+                displayCompleted: displayCompleted,
+                onToggleCompleted: triggerToggle,
+                onPostponeDeadline: onPostponeDeadline,
+                onEdit: onEdit,
+                onDelete: onDelete
+            )
         }
     }
 
-    @ViewBuilder
-    private func timelineRow(_ entry: ScheduleAggregator.DayEntry) -> some View {
-        switch entry {
-        case .course(let block, let start, let end):
-            let active = start <= today && today < end
-            let tint = CoursePalette.color(for: block)
-            Button {
-                onSelectCourse(block)
-            } label: {
-                timelineCard(
-                    startText: ScheduleView.hmText(start),
-                    endText: ScheduleView.hmText(end),
-                    accent: tint,
-                    highlighted: active
-                ) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(block.name)
+    private func triggerToggle() {
+        if commitTask != nil {
+            commitTask?.cancel()
+            commitTask = nil
+            withAnimation(.easeInOut(duration: 0.18)) {
+                optimisticCompleted = nil
+            }
+            return
+        }
+
+        let becomingCompleted = !item.isCompleted
+        if becomingCompleted {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                optimisticCompleted = true
+            }
+            commitTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(320))
+                guard !Task.isCancelled else { return }
+                commitTask = nil
+                onToggleCompleted()
+            }
+        } else {
+            onToggleCompleted()
+        }
+    }
+}
+
+private struct ScheduleDayTimelineItemRow: View {
+    let item: ScheduleItem
+    let dayDate: Date
+    let today: Date
+    let onEdit: () -> Void
+    let onToggleCompleted: () -> Void
+    let onPostponeDeadline: () -> Void
+    let onDelete: () -> Void
+
+    @State private var optimisticCompleted: Bool?
+    @State private var commitTask: Task<Void, Never>?
+
+    private var displayCompleted: Bool {
+        optimisticCompleted ?? item.isCompleted
+    }
+
+    var body: some View {
+        let start = item.startDate ?? item.resolvedDeadline ?? dayDate
+        let end = item.endDate ?? item.resolvedDeadline
+        let active = !displayCompleted && (end.map { start <= today && today < $0 } ?? false)
+        let accent = ScheduleView.color(for: item.kind)
+
+        ScheduleTimelineCard(
+            startText: ScheduleView.hmText(start),
+            endText: end.map(ScheduleView.hmText) ?? "",
+            accent: accent,
+            highlighted: active
+        ) {
+            HStack(alignment: .center, spacing: 8) {
+                if item.kind.supportsCompletion {
+                    DeadlineCheckButton(
+                        isCompleted: displayCompleted,
+                        tint: accent,
+                        uncheckedTint: .secondary,
+                        size: 20,
+                        hitTarget: 28
+                    ) {
+                        triggerToggle()
+                    }
+                }
+
+                Button(action: onEdit) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(item.title)
                                 .font(.subheadline.weight(.semibold))
+                                .strikethrough(displayCompleted)
+                                .foregroundStyle(displayCompleted ? .secondary : .primary)
                                 .lineLimit(2)
-                            let detailParts = [
-                                block.periodText,
-                                block.room.isEmpty ? nil : block.shortRoom,
-                                block.teacher.isEmpty ? nil : block.teacher
-                            ].compactMap { $0 }
-                            Text(detailParts.joined(separator: " · "))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+
+                            HStack(spacing: 4) {
+                                if active {
+                                    ScheduleBadgePill(text: "进行中", tint: accent)
+                                }
+                                ScheduleBadgePill(text: item.kind.shortLabel, tint: accent)
+                            }
+                        }
+                        let meta = ScheduleView.itemMetadata(item)
+                        if !meta.isEmpty {
+                            Text(meta)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-
-                        if active {
-                            ScheduleBadgePill(text: "进行中", tint: tint)
-                        }
                     }
+                    .opacity(displayCompleted ? 0.65 : 1.0)
+                    .animation(.easeInOut(duration: 0.2), value: displayCompleted)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
-
-        case .officialExam(let exam, let start, let end):
-            let active = end.map { start <= today && today < $0 } ?? false
-            timelineCard(
-                startText: ScheduleView.hmText(start),
-                endText: end.map(ScheduleView.hmText) ?? "",
-                accent: CampusFeatureColors.exam,
-                highlighted: active
-            ) {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(exam.course.isEmpty ? exam.name : exam.course)
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(2)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-
-                        HStack(spacing: 4) {
-                            if active {
-                                ScheduleBadgePill(text: "进行中", tint: CampusFeatureColors.exam)
-                            }
-                            ScheduleBadgePill(text: "考试", tint: CampusFeatureColors.exam)
-                        }
-                    }
-                    let loc = [
-                        exam.room.isEmpty ? nil : exam.room,
-                        exam.seat.isEmpty ? nil : "座位 \(exam.seat)"
-                    ].compactMap { $0 }.joined(separator: " · ")
-                    if !loc.isEmpty {
-                        Text(loc)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-            }
-
-        case .item(let item):
-            let start = item.startDate ?? item.resolvedDeadline ?? dayDate
-            let end = item.endDate ?? item.resolvedDeadline
-            let displayCompleted = pendingToggleIDs.contains(item.id) ? !item.isCompleted : item.isCompleted
-            let active = !displayCompleted && (end.map { start <= today && today < $0 } ?? false)
-            let accent = ScheduleView.color(for: item.kind)
-
-            timelineCard(
-                startText: ScheduleView.hmText(start),
-                endText: end.map(ScheduleView.hmText) ?? "",
-                accent: accent,
-                highlighted: active
-            ) {
-                HStack(alignment: .center, spacing: 8) {
-                    if item.kind.supportsCompletion {
-                        DeadlineCheckButton(
-                            isCompleted: displayCompleted,
-                            tint: accent,
-                            uncheckedTint: .secondary,
-                            size: 20,
-                            hitTarget: 28
-                        ) {
-                            onToggleCompleted(item)
-                        }
-                    }
-
-                    Button {
-                        onEditItem(item)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text(item.title)
-                                    .font(.subheadline.weight(.semibold))
-                                    .strikethrough(displayCompleted)
-                                    .foregroundStyle(displayCompleted ? .secondary : .primary)
-                                    .lineLimit(2)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                                HStack(spacing: 4) {
-                                    if active {
-                                        ScheduleBadgePill(text: "进行中", tint: accent)
-                                    }
-                                    ScheduleBadgePill(text: item.kind.shortLabel, tint: accent)
-                                }
-                            }
-                            let meta = ScheduleView.itemMetadata(item)
-                            if !meta.isEmpty {
-                                Text(meta)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                        }
-                        .opacity(displayCompleted ? 0.65 : 1.0)
-                        .animation(.easeInOut(duration: 0.2), value: displayCompleted)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .contextMenu {
-                itemContextMenu(item, displayCompleted: displayCompleted)
-            }
+        }
+        .onChange(of: item.isCompleted) { _, _ in
+            optimisticCompleted = nil
+        }
+        .contextMenu {
+            ScheduleDayItemContextMenu(
+                item: item,
+                displayCompleted: displayCompleted,
+                onToggleCompleted: triggerToggle,
+                onPostponeDeadline: onPostponeDeadline,
+                onEdit: onEdit,
+                onDelete: onDelete
+            )
         }
     }
 
-    @ViewBuilder
-    private func itemContextMenu(_ item: ScheduleItem, displayCompleted: Bool) -> some View {
+    private func triggerToggle() {
+        if commitTask != nil {
+            commitTask?.cancel()
+            commitTask = nil
+            withAnimation(.easeInOut(duration: 0.18)) {
+                optimisticCompleted = nil
+            }
+            return
+        }
+
+        let becomingCompleted = !item.isCompleted
+        if becomingCompleted {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                optimisticCompleted = true
+            }
+            commitTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(320))
+                guard !Task.isCancelled else { return }
+                commitTask = nil
+                onToggleCompleted()
+            }
+        } else {
+            onToggleCompleted()
+        }
+    }
+}
+
+private struct ScheduleDayItemContextMenu: View {
+    let item: ScheduleItem
+    let displayCompleted: Bool
+    let onToggleCompleted: () -> Void
+    let onPostponeDeadline: () -> Void
+    let onEdit: () -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
         if item.kind.supportsCompletion {
-            Button {
-                onToggleCompleted(item)
-            } label: {
+            Button(action: onToggleCompleted) {
                 Label(
                     displayCompleted ? "标记为未完成" : "标记为已完成",
                     systemImage: displayCompleted ? "circle" : "checkmark.circle"
                 )
             }
             if !displayCompleted {
-                Button {
-                    onPostponeDeadline(item)
-                } label: {
+                Button(action: onPostponeDeadline) {
                     Label("截止时间推迟 1 天", systemImage: "calendar.badge.plus")
                 }
             }
         }
-        Button {
-            onEditItem(item)
-        } label: {
+        Button(action: onEdit) {
             Label("编辑", systemImage: "pencil")
         }
-        Button(role: .destructive) {
-            onDeleteItem(item)
-        } label: {
+        Button(role: .destructive, action: onDelete) {
             Label("删除", systemImage: "trash")
         }
     }
+}
 
-    private func timelineCard<Content: View>(
-        startText: String,
-        endText: String,
-        accent: Color,
-        highlighted: Bool,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
+private struct ScheduleTimelineCard<Content: View>: View {
+    let startText: String
+    let endText: String
+    let accent: Color
+    let highlighted: Bool
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(startText)
@@ -1566,20 +1508,6 @@ private struct ScheduleNavigationTitleModifier: ViewModifier {
             content
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
-        } else {
-            content
-        }
-    }
-}
-
-private struct ScheduleToolbarModifier<ToolbarBody: ToolbarContent>: ViewModifier {
-    let enabled: Bool
-    @ToolbarContentBuilder let toolbarBody: () -> ToolbarBody
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if enabled {
-            content.toolbar(content: toolbarBody)
         } else {
             content
         }
