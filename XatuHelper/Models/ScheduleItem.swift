@@ -1287,9 +1287,9 @@ struct ScheduleDataIndex: Equatable {
         }
 
         if pinnedCount == 0 && timelineCount == 0 {
-            return 86
+            return 72
         }
-        return CGFloat(64 + pinnedCount * 68 + timelineCount * 76)
+        return CGFloat(52 + pinnedCount * 66 + timelineCount * 71)
     }
 }
 

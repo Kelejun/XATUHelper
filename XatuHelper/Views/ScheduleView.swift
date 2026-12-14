@@ -324,6 +324,7 @@ struct ScheduleView: View {
                     .padding(.horizontal, 84)
                     .allowsHitTesting(false)
             }
+            .frame(height: 28)
             .padding(.horizontal, 16)
             .animation(.easeInOut(duration: 0.18), value: isSelectedToday)
 

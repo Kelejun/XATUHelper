@@ -386,7 +386,6 @@ struct ScheduleDayStreamTableView<RowContent: View>: UIViewRepresentable {
         let tableView = DayStreamTableView(frame: .zero, style: .plain)
         tableView.backgroundColor = .clear
         tableView.clipsToBounds = true
-        tableView.contentInsetAdjustmentBehavior = .never
         tableView.separatorStyle = .none
         tableView.allowsSelection = false
         tableView.showsVerticalScrollIndicator = false
@@ -586,11 +585,14 @@ struct ScheduleDayStreamTableView<RowContent: View>: UIViewRepresentable {
             let dayDate = activeDays[indexPath.row]
             let schedule = parent.dataIndex.daySchedule(for: dayDate, calendar: parent.calendar)
 
-            cell.contentConfiguration = UIHostingConfiguration {
-                parent.rowContent(dayDate, schedule)
+            UIView.performWithoutAnimation {
+                cell.contentConfiguration = UIHostingConfiguration {
+                    parent.rowContent(dayDate, schedule)
+                        .id(dayDate)
+                }
+                .margins(.all, 0)
+                .background(Color.clear)
             }
-            .margins(.all, 0)
-            .background(Color.clear)
 
             return cell
         }
