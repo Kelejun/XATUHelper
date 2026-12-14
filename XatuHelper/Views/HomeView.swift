@@ -1043,7 +1043,7 @@ struct HomeView: View {
         let tint = CoursePalette.color(for: block)
         let active = snapshot.currentCourseID == entryID
         let next = snapshot.nextCourseID == entryID
-        let badge: String? = active ? "正在上" : next ? "下一节" : nil
+        let badge = active ? "正在上" : next ? "下一节" : "课程"
 
         return HStack(alignment: .top, spacing: 14) {
             VStack(alignment: .leading, spacing: 5) {
@@ -1067,15 +1067,13 @@ struct HomeView: View {
                     }
                 }
                 Spacer(minLength: 0)
-                if let badge {
-                    Text(badge)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(tint)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(tint.opacity(0.15), in: Capsule())
-                        .fixedSize()
-                }
+                Text(badge)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(tint)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(tint.opacity(0.15), in: Capsule())
+                    .fixedSize()
             }
             .padding(.leading, 14)
             .overlay(alignment: .leading) {
@@ -1087,7 +1085,7 @@ struct HomeView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(badge == nil ? Color.clear : tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        .background((active || next) ? tint.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 12))
     }
 
     /// 顶部那片浅蓝渐变，往下化到页面底色，跟健康 App 的摘要页一个意思
