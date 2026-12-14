@@ -715,16 +715,6 @@ struct HomeView: View {
                 let displayCompleted = pendingToggleIDs.contains(item.id) ? !item.isCompleted : item.isCompleted
                 let tint = deadlineTint(item)
                 HStack(spacing: 10) {
-                    DeadlineCheckButton(
-                        isCompleted: displayCompleted,
-                        tint: .accentColor,
-                        uncheckedTint: tint,
-                        size: 20,
-                        hitTarget: 28
-                    ) {
-                        handleHomeToggleCompleted(item)
-                    }
-
                     Button {
                         editingScheduleItem = item
                     } label: {
@@ -762,6 +752,16 @@ struct HomeView: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.primary)
+
+                    DeadlineCheckButton(
+                        isCompleted: displayCompleted,
+                        tint: .accentColor,
+                        uncheckedTint: tint,
+                        size: 20,
+                        hitTarget: 28
+                    ) {
+                        handleHomeToggleCompleted(item)
+                    }
                 }
                 if item.id != lastID {
                     Divider()

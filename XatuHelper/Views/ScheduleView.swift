@@ -622,17 +622,7 @@ struct ScheduleView: View {
         let displayCompleted = isDisplayCompleted(item)
         let accent = Self.color(for: item.kind)
 
-        return HStack(alignment: .center, spacing: 10) {
-            DeadlineCheckButton(
-                isCompleted: displayCompleted,
-                tint: .accentColor,
-                uncheckedTint: accent,
-                size: 22,
-                hitTarget: 32
-            ) {
-                handleToggleCompleted(item)
-            }
-
+        return HStack(alignment: .center, spacing: 12) {
             Button {
                 editingItem = item
             } label: {
@@ -694,6 +684,16 @@ struct ScheduleView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+
+            DeadlineCheckButton(
+                isCompleted: displayCompleted,
+                tint: .accentColor,
+                uncheckedTint: accent,
+                size: 22,
+                hitTarget: 32
+            ) {
+                handleToggleCompleted(item)
+            }
         }
         .padding(.vertical, 6)
         .swipeActions(edge: .trailing) {
@@ -1164,22 +1164,10 @@ private struct ScheduleDayPinnedItemRow: View {
         let accent = ScheduleView.color(for: item.kind)
 
         HStack(spacing: 10) {
-            if item.kind.supportsCompletion {
-                DeadlineCheckButton(
-                    isCompleted: displayCompleted,
-                    tint: .accentColor,
-                    uncheckedTint: accent,
-                    size: 20,
-                    hitTarget: 28
-                ) {
-                    triggerToggle()
-                }
-            } else {
-                Image(systemName: item.kind.systemImage)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(accent)
-                    .frame(width: 28, height: 28)
-            }
+            Image(systemName: item.kind.systemImage)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(displayCompleted ? .secondary : accent)
+                .frame(width: 28, height: 28)
 
             Button(action: onEdit) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -1230,6 +1218,18 @@ private struct ScheduleDayPinnedItemRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+
+            if item.kind.supportsCompletion {
+                DeadlineCheckButton(
+                    isCompleted: displayCompleted,
+                    tint: .accentColor,
+                    uncheckedTint: accent,
+                    size: 20,
+                    hitTarget: 28
+                ) {
+                    triggerToggle()
+                }
+            }
         }
         .onChange(of: item.isCompleted) { _, _ in
             optimisticCompleted = nil
@@ -1328,18 +1328,6 @@ private struct ScheduleDayTimelineItemRow: View {
             muted: isPast
         ) {
             HStack(alignment: .center, spacing: 10) {
-                if item.kind.supportsCompletion {
-                    DeadlineCheckButton(
-                        isCompleted: displayCompleted,
-                        tint: .accentColor,
-                        uncheckedTint: accent,
-                        size: 20,
-                        hitTarget: 28
-                    ) {
-                        triggerToggle()
-                    }
-                }
-
                 Button(action: onEdit) {
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -1384,6 +1372,18 @@ private struct ScheduleDayTimelineItemRow: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+
+                if item.kind.supportsCompletion {
+                    DeadlineCheckButton(
+                        isCompleted: displayCompleted,
+                        tint: .accentColor,
+                        uncheckedTint: accent,
+                        size: 20,
+                        hitTarget: 28
+                    ) {
+                        triggerToggle()
+                    }
+                }
             }
         }
         .onChange(of: item.isCompleted) { _, _ in

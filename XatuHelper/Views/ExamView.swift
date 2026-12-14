@@ -414,7 +414,11 @@ struct ExamView: View {
     @ViewBuilder
     private func examInteractiveRow(_ item: ExamDisplayItem, pending: Bool = false, countdown: Bool = false) -> some View {
         if let custom = item.scheduleItem {
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
+                examDetails(item, pending: pending, countdown: countdown)
+                    .contentShape(Rectangle())
+                    .onTapGesture { editingCustomExam = custom }
+
                 if custom.kind == .onlineExam {
                     DeadlineCheckButton(
                         isCompleted: custom.isCompleted,
@@ -428,9 +432,6 @@ struct ExamView: View {
                         }
                     }
                 }
-                examDetails(item, pending: pending, countdown: countdown)
-                    .contentShape(Rectangle())
-                    .onTapGesture { editingCustomExam = custom }
             }
             .swipeActions(edge: .trailing) {
                 Button("删除", role: .destructive) {
