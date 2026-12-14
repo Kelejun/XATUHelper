@@ -22,6 +22,7 @@ struct SettingsContent: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(CheckinLocationSettings.revealedKey) private var showCheckinLocation = false
     @AppStorage(AcademicRefreshSettings.reducedKey) private var reducedAcademicRefresh = false
+    @AppStorage(ScheduleDisplaySettings.includeOnlineExamInNextExamKey) private var includeOnlineExamInNextExam = false
     @State private var versionTapCount = 0
     @EnvironmentObject private var announcements: AnnouncementCenter
     @State private var selectedAnnouncement: ReceivedAnnouncement?
@@ -147,6 +148,7 @@ struct SettingsContent: View {
                 } label: {
                     Text("课程表")
                 }
+                Toggle("下一场考试显示线上考试", isOn: $includeOnlineExamInNextExam)
                 if !app.isDemoMode {
                     NavigationLink {
                         ChaoxingSyncView()

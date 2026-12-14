@@ -5,6 +5,7 @@ import UIKit
 struct ExamView: View {
     @EnvironmentObject var app: AppState
     @AppStorage("showDiagnostics") private var showDiagnostics = false
+    @AppStorage(ScheduleDisplaySettings.includeOnlineExamInNextExamKey) private var includeOnlineExamInNextExam = false
 
     /// 空表示跟当前学期走；选了历史学期就钉住那一个
     @State private var semesterID = ""
@@ -62,7 +63,11 @@ struct ExamView: View {
             .sorted { $0.key < $1.key }
     }
 
-    private var nextExam: ExamDisplayItem? { upcomingGroups.first?.items.first }
+    private var nextExam: ExamDisplayItem? {
+        upcomingGroups
+            .flatMap(\.items)
+            .first { includeOnlineExamInNextExam || !$0.isOnline }
+    }
 
     private var laterGroups: [(key: String, items: [ExamDisplayItem])] {
         upcomingGroups.compactMap { group in

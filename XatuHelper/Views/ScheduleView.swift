@@ -1038,12 +1038,9 @@ private struct ScheduleDaySectionView: View {
     @ViewBuilder
     private var timelineSection: some View {
         let entries = schedule.timelineEntries
-        let markerIndex = nowIndicatorInsertionIndex(in: entries)
 
         ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-            if isToday, markerIndex == index {
-                nowIndicatorLine
-            } else if index > 0 {
+            if index > 0 {
                 Divider().padding(.leading, 78)
             }
 
@@ -1051,46 +1048,14 @@ private struct ScheduleDaySectionView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 13)
         }
-
-        if isToday, markerIndex == entries.count {
-            nowIndicatorLine
-        }
-    }
-
-    private func nowIndicatorInsertionIndex(in entries: [ScheduleAggregator.DayEntry]) -> Int? {
-        guard isToday, !entries.isEmpty else { return nil }
-        for (index, entry) in entries.enumerated() {
-            let end = entry.endDate(on: dayDate, in: calendar) ?? entry.sortDate(on: dayDate, in: calendar)
-            if today <= end {
-                return index
-            }
-        }
-        return entries.count
-    }
-
-    private var nowIndicatorLine: some View {
-        HStack(spacing: 6) {
-            Text(ScheduleView.hmText(today))
-                .font(.caption2.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 48, alignment: .leading)
-            Circle()
-                .fill(Color.accentColor)
-                .frame(width: 6, height: 6)
-            Rectangle()
-                .fill(Color.accentColor.opacity(0.65))
-                .frame(height: 1)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 6)
     }
 
     @ViewBuilder
     private func timelineRow(_ entry: ScheduleAggregator.DayEntry) -> some View {
         switch entry {
         case .course(let block, let start, let end):
-            let active = start <= today && today < end
+            let active = isToday && start <= today && today < end
+            let isPast = isToday && end <= today
             let tint = CoursePalette.color(for: block)
             Button {
                 onSelectCourse(block)
@@ -1098,13 +1063,16 @@ private struct ScheduleDaySectionView: View {
                 ScheduleTimelineCard(
                     startText: ScheduleView.hmText(start),
                     endText: ScheduleView.hmText(end),
-                    accent: tint,
-                    highlighted: active
+                    accent: isPast ? tint.opacity(0.35) : tint,
+                    highlighted: active,
+                    startTint: isPast ? .secondary : .primary,
+                    muted: isPast
                 ) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         VStack(alignment: .leading, spacing: 5) {
                             Text(block.name)
                                 .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(isPast ? .secondary : .primary)
                                 .lineLimit(2)
                             let detailParts = [
                                 block.periodText,
@@ -1113,7 +1081,7 @@ private struct ScheduleDaySectionView: View {
                             ].compactMap { $0 }
                             Text(detailParts.joined(separator: " · "))
                                 .font(.footnote)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(isPast ? .tertiary : .secondary)
                                 .lineLimit(1)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1127,17 +1095,21 @@ private struct ScheduleDaySectionView: View {
             .buttonStyle(.plain)
 
         case .officialExam(let exam, let start, let end):
-            let active = end.map { start <= today && today < $0 } ?? false
+            let active = isToday && (end.map { start <= today && today < $0 } ?? false)
+            let isPast = isToday && (end ?? start) <= today
             ScheduleTimelineCard(
                 startText: ScheduleView.hmText(start),
                 endText: end.map(ScheduleView.hmText) ?? "",
-                accent: CampusFeatureColors.exam,
-                highlighted: active
+                accent: isPast ? CampusFeatureColors.exam.opacity(0.35) : CampusFeatureColors.exam,
+                highlighted: active,
+                startTint: isPast ? .secondary : .primary,
+                muted: isPast
             ) {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(exam.course.isEmpty ? exam.name : exam.course)
                             .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(isPast ? .secondary : .primary)
                             .lineLimit(2)
                             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -1145,7 +1117,7 @@ private struct ScheduleDaySectionView: View {
                             if active {
                                 ScheduleBadgePill(text: "进行中", tint: CampusFeatureColors.exam)
                             }
-                            ScheduleBadgePill(text: "考试", tint: CampusFeatureColors.exam)
+                            ScheduleBadgePill(text: "考试", tint: isPast ? .secondary : CampusFeatureColors.exam)
                         }
                     }
                     let loc = [
@@ -1155,7 +1127,7 @@ private struct ScheduleDaySectionView: View {
                     if !loc.isEmpty {
                         Text(loc)
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(isPast ? .tertiary : .secondary)
                             .lineLimit(1)
                     }
                 }
@@ -1337,19 +1309,28 @@ private struct ScheduleDayTimelineItemRow: View {
             }
             return ""
         }()
-        let active = !displayCompleted && moment?.secondaryLabel == nil && (end.map { start <= today && today < $0 } ?? false)
+        let isToday = calendar.isDate(dayDate, inSameDayAs: today)
+        let active = isToday && !displayCompleted && moment?.secondaryLabel == nil && (end.map { start <= today && today < $0 } ?? false)
         let isOverdue = item.kind.isDeadlineBased
             && moment?.secondaryLabel == "截止"
             && !displayCompleted
             && start < today
+        let isPast: Bool = {
+            if displayCompleted { return true }
+            if !item.kind.isDeadlineBased || moment?.secondaryLabel == nil {
+                return isToday && (end ?? start) <= today
+            }
+            return false
+        }()
         let accent = ScheduleView.color(for: item.kind)
 
         ScheduleTimelineCard(
             startText: startText,
             endText: endText,
-            accent: accent,
+            accent: isPast ? accent.opacity(0.35) : accent,
             highlighted: active,
-            startTint: isOverdue ? .red : .primary
+            startTint: isOverdue ? .red : (isPast ? .secondary : .primary),
+            muted: isPast
         ) {
             HStack(alignment: .center, spacing: 10) {
                 if item.kind.supportsCompletion {
@@ -1370,7 +1351,7 @@ private struct ScheduleDayTimelineItemRow: View {
                             Text(item.title)
                                 .font(.subheadline.weight(.semibold))
                                 .strikethrough(displayCompleted)
-                                .foregroundStyle(displayCompleted ? .secondary : .primary)
+                                .foregroundStyle(isPast ? .secondary : .primary)
                                 .lineLimit(2)
                                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -1381,10 +1362,10 @@ private struct ScheduleDayTimelineItemRow: View {
                                 if item.source == .chaoxing {
                                     ScheduleBadgePill(
                                         text: item.remoteStatusText == "待批阅" ? "待批阅" : "学习通",
-                                        tint: .indigo
+                                        tint: isPast ? .secondary : .indigo
                                     )
                                 }
-                                ScheduleBadgePill(text: item.kind.shortLabel, tint: accent)
+                                ScheduleBadgePill(text: item.kind.shortLabel, tint: isPast ? .secondary : accent)
                             }
                         }
                         let meta = ScheduleView.itemMetadata(item)
@@ -1393,12 +1374,12 @@ private struct ScheduleDayTimelineItemRow: View {
                                 if !meta.isEmpty {
                                     Text(meta)
                                         .font(.footnote)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(isPast ? .tertiary : .secondary)
                                         .lineLimit(1)
                                 }
                                 Spacer(minLength: 4)
                                 if let taskBadge = item.remainingTaskLabel {
-                                    ScheduleBadgePill(text: taskBadge, tint: .teal)
+                                    ScheduleBadgePill(text: taskBadge, tint: isPast ? .secondary : .teal)
                                 }
                             }
                         }
@@ -1489,6 +1470,7 @@ private struct ScheduleTimelineCard<Content: View>: View {
     let accent: Color
     let highlighted: Bool
     var startTint: Color = .primary
+    var muted: Bool = false
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -1500,7 +1482,7 @@ private struct ScheduleTimelineCard<Content: View>: View {
                 if !endText.isEmpty && endText != startText {
                     Text(endText)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(muted ? .tertiary : .secondary)
                 }
             }
             .monospacedDigit()

@@ -1,5 +1,14 @@
 import Foundation
 
+/// 日程与考试展示开关设置。
+enum ScheduleDisplaySettings {
+    static let includeOnlineExamInNextExamKey = "scheduleIncludeOnlineExamInNextExam"
+
+    static var includeOnlineExamInNextExam: Bool {
+        UserDefaults.standard.bool(forKey: includeOnlineExamInNextExamKey)
+    }
+}
+
 /// 日程与待办条目的类型。
 enum ScheduleItemKind: String, Codable, CaseIterable, Hashable, Identifiable {
     case event
@@ -865,16 +874,20 @@ enum ScheduleAggregator {
         return result
     }
 
-    /// 获取最近一场未结束、未完成的考试（教务考试 + 自建/线上考试）。
+    /// 获取最近一场未结束、未完成的考试（教务考试 + 自建/可选线上考试）。
     static func nextUpcomingExam(
         officialExams: [ExamRecord],
         scheduleItems: [ScheduleItem],
+        includeOnlineExams: Bool = false,
         now: Date = Date(),
         calendar: Calendar = ExamRecord.campusCalendar
     ) -> ExamDisplayItem? {
         mergedExamItems(officialExams: officialExams, scheduleItems: scheduleItems, calendar: calendar)
             .filter { item in
                 guard !item.isEnded(at: now, in: calendar) else { return false }
+                if !includeOnlineExams && item.isOnline {
+                    return false
+                }
                 return item.startDate != nil || !item.exam.dateKey.isEmpty
             }
             .sorted { lhs, rhs in

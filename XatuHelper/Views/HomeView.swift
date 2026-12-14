@@ -22,6 +22,7 @@ struct HomeView: View {
     @State private var pendingToggleIDs: Set<String> = []
     @State private var pendingToggleTasks: [String: Task<Void, Never>] = [:]
     @AppStorage(TimetableDisplaySettings.hideRemoteCoursesKey) private var hideRemoteCourses = true
+    @AppStorage(ScheduleDisplaySettings.includeOnlineExamInNextExamKey) private var includeOnlineExamInNextExam = false
 
     private let campusCalendar = ExamRecord.campusCalendar
 
@@ -129,12 +130,21 @@ struct HomeView: View {
         )
     }
 
+    private var tomorrowRemainingTimeline: [ScheduleAggregator.DayEntry] {
+        tomorrowSchedule.timelineEntries.filter { entry in
+            if case .item(let item) = entry, item.isCompleted {
+                return false
+            }
+            return true
+        }
+    }
+
     private var displayedPinned: [ScheduleItem] {
         showingTomorrow ? tomorrowSchedule.pinnedItems.filter { !$0.isCompleted } : todayRemainingPinned
     }
 
     private var displayedTimeline: [ScheduleAggregator.DayEntry] {
-        showingTomorrow ? tomorrowSchedule.timelineEntries : todayRemainingTimeline
+        showingTomorrow ? tomorrowRemainingTimeline : todayRemainingTimeline
     }
 
     private var todayCoursesCount: Int {
@@ -691,7 +701,7 @@ struct HomeView: View {
             }
             return hasOnlyCourses ? "明天要上这些课：" : "明天有这些安排："
         }
-        let hasOnlyCourses = todaySchedule.pinnedItems.isEmpty && todaySchedule.timelineEntries.allSatisfy {
+        let hasOnlyCourses = todayRemainingPinned.isEmpty && todayRemainingTimeline.allSatisfy {
             if case .course = $0 { return true }
             return false
         }
@@ -1004,6 +1014,7 @@ struct HomeView: View {
         ScheduleAggregator.nextUpcomingExam(
             officialExams: app.activeOfficialExams,
             scheduleItems: app.scheduleItems,
+            includeOnlineExams: includeOnlineExamInNextExam,
             now: now,
             calendar: campusCalendar
         )

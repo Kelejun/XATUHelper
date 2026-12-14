@@ -167,14 +167,23 @@ struct ScheduleTests {
         )
         precondition(filteredStudy.count == 1 && filteredStudy[0].items.map(\.id) == ["d-6"])
 
-        // 5. mergedExamItems 与 nextUpcomingExam（含线上考试完成排除）
+        // 5. mergedExamItems 与 nextUpcomingExam（默认排除线上考试，开启开关后纳入并排除已完成项）
         let earlyOnlineExam = ScheduleItem(
             id: "on-early", kind: .onlineExam, title: "马原线上测试",
             deadline: makeDate(2026, 12, 14, 21, 0), location: "学习通"
         )
+        let nextDefault = ScheduleAggregator.nextUpcomingExam(
+            officialExams: [officialExam],
+            scheduleItems: [earlyOnlineExam, cetExam],
+            now: now,
+            calendar: calendar
+        )
+        precondition(nextDefault?.exam.id == "off-1")
+
         let next1 = ScheduleAggregator.nextUpcomingExam(
             officialExams: [officialExam],
             scheduleItems: [earlyOnlineExam, cetExam],
+            includeOnlineExams: true,
             now: now,
             calendar: calendar
         )
@@ -185,6 +194,7 @@ struct ScheduleTests {
         let next2 = ScheduleAggregator.nextUpcomingExam(
             officialExams: [officialExam],
             scheduleItems: [completedOnline, cetExam],
+            includeOnlineExams: true,
             now: now,
             calendar: calendar
         )
