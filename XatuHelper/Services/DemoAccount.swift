@@ -37,6 +37,38 @@ extension AppState {
         exams = [ExamRecord(id: "demo-exam", course: "计算机网络", code: "DEMO101",
                             name: "期末考试", time: "\(ElectricityRecord.dayString(for: examDate)) 09:00-11:00",
                             room: "教3-109", seat: "16", note: "")]
+        let todayStart = calendar.startOfDay(for: now)
+        let homeworkDeadline = calendar.date(byAdding: .hour, value: 23, to: calendar.date(byAdding: .day, value: 1, to: todayStart) ?? now)
+        let cetStart = calendar.date(byAdding: .hour, value: 15, to: calendar.date(byAdding: .day, value: 6, to: todayStart) ?? now)
+        let cetEnd = cetStart.map { $0.addingTimeInterval(130 * 60) }
+        let onlineDeadline = calendar.date(byAdding: .hour, value: 22, to: calendar.date(byAdding: .day, value: 4, to: todayStart) ?? now)
+        scheduleItems = [
+            ScheduleItem(
+                id: "demo-hw-1",
+                kind: .homework,
+                title: "第 5 章课后习题",
+                courseName: "高等数学",
+                deadline: homeworkDeadline,
+                note: "提交 PDF 至平台"
+            ),
+            ScheduleItem(
+                id: "demo-cet-6",
+                kind: .customExam,
+                title: "大学英语六级",
+                startDate: cetStart,
+                endDate: cetEnd,
+                location: "教2-401",
+                seat: "12"
+            ),
+            ScheduleItem(
+                id: "demo-online-1",
+                kind: .onlineStudy,
+                title: "第 3 单元章节视频",
+                courseName: "形势与政策",
+                deadline: onlineDeadline,
+                remainingTaskCount: 4
+            )
+        ]
         grades = [
             GradeRecord(id: "demo-grade-1", course: "高等数学", code: "DEMO001", credit: "5", score: "92", gpa: "4.2", components: []),
             GradeRecord(id: "demo-grade-2", course: "大学英语", code: "DEMO002", credit: "3", score: "88", gpa: "3.8", components: [])

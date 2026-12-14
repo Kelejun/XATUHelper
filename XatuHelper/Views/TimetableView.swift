@@ -42,6 +42,8 @@ struct TimetableView: View {
     @AppStorage(TimetableDisplaySettings.hideRemoteCoursesKey) private var hideRemoteCourses = true
     /// 周次由主导航持有，折叠／展开重建布局时继续停留在所选周。
     @Binding var visibleWeek: Int?
+    var embedsNavigationStack: Bool = true
+    var showsNavigationTitle: Bool = true
 
     private var isViewingOnlySelf: Bool {
         app.selectedParticipantIDs.count == 1 && app.selectedParticipantIDs.first == TimetableMemberID.selfID
@@ -350,10 +352,15 @@ struct TimetableView: View {
     }
 
 
+    @ViewBuilder
     var body: some View {
-        NavigationStack {
+        if embedsNavigationStack {
+            NavigationStack {
+                content
+                    .campusSidebarToolbar()
+            }
+        } else {
             content
-                .campusSidebarToolbar()
         }
     }
 
@@ -383,7 +390,7 @@ struct TimetableView: View {
         .onAppear {
             if visibleWeek == nil { visibleWeek = week }
         }
-        .navigationTitle(app.semesterName)
+        .navigationTitle(showsNavigationTitle ? app.semesterName : "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -833,6 +840,7 @@ struct CourseDetailSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var editMode: TimetableEditSheet.Operation?
     @State private var editingManualBlock: CourseBlock?
+    @State private var addingDDLForCourse: String?
 
     var body: some View {
         NavigationStack {
@@ -859,6 +867,13 @@ struct CourseDetailSheet: View {
                         LabeledContent("教师", value: block.teacher.isEmpty ? "—" : block.teacher)
                         if !selection.readOnly, !block.courseKey.hasPrefix("local-"), !block.courseKey.isEmpty {
                             LabeledContent("课程号", value: block.courseKey)
+                        }
+                        if !selection.readOnly {
+                            Button {
+                                addingDDLForCourse = block.name
+                            } label: {
+                                Label("为此课程添加作业 / DDL", systemImage: "checklist")
+                            }
                         }
                         if !selection.readOnly, app.canEditTimetable {
                             Button("修改课程") { editMode = .move(block) }
@@ -892,6 +907,62 @@ struct CourseDetailSheet: View {
                         defaultWeek: selection.week,
                         onFinished: { dismiss() }
                     )
+                }
+            }
+            .sheet(isPresented: Binding(
+                get: { addingDDLForCourse != nil },
+                set: { if !$0 { addingDDLForCourse = nil } }
+            )) {
+                ScheduleItemEditorSheet(
+                    initialKind: .homework,
+                    initialCourseName: addingDDLForCourse ?? ""
+                )
+            }
+        }
+    }
+}
+
+/// 窄屏底栏「课表 / 日程」二级分段切换容器。
+struct TimetableScheduleHubView: View {
+    enum Segment: String, CaseIterable, Identifiable {
+        case timetable
+        case schedule
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .timetable: return "课表"
+            case .schedule: return "日程"
+            }
+        }
+    }
+
+    @Binding var visibleWeek: Int?
+    @State private var segment: Segment = .timetable
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if segment == .timetable {
+                    TimetableView(
+                        visibleWeek: $visibleWeek,
+                        embedsNavigationStack: false,
+                        showsNavigationTitle: false
+                    )
+                } else {
+                    ScheduleView(initialMode: .day, embeddedInTimetableTab: true)
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Picker("视图切换", selection: $segment) {
+                        ForEach(Segment.allCases) { item in
+                            Text(item.title).tag(item)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 156)
                 }
             }
         }

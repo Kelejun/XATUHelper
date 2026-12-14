@@ -16,12 +16,18 @@ struct HomeView: View {
     @State private var showsAddCourse = false
     @State private var showsTimetableSettings = false
     @State private var showsUniversalImport = false
+    @State private var showsAddScheduleItem = false
+    @State private var addingScheduleKind: ScheduleItemKind = .homework
+    @State private var editingScheduleItem: ScheduleItem?
     @AppStorage(TimetableDisplaySettings.hideRemoteCoursesKey) private var hideRemoteCourses = true
+
+    private let campusCalendar = ExamRecord.campusCalendar
 
     private enum HomeDestination: Hashable {
         case electricity
         case calendar
         case exam
+        case schedule(ScheduleDisplayMode)
     }
 
     private var usesWorkspace: Bool {
@@ -42,8 +48,17 @@ struct HomeView: View {
             case .electricity: destination = .electricity
             case .calendar: destination = .calendar
             case .exam: destination = .exam
+            case .schedule: destination = .schedule(.day)
             default: navigate?(page)
             }
+        }
+    }
+
+    private func openSchedule(_ mode: ScheduleDisplayMode) {
+        if usesWorkspace {
+            navigate?(.schedule)
+        } else {
+            destination = .schedule(mode)
         }
     }
 
@@ -54,72 +69,100 @@ struct HomeView: View {
         CampusGreeting.text(at: now)
     }
 
-    private var nowMinutes: Int {
-        let parts = Calendar.current.dateComponents([.hour, .minute], from: now)
-        return (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+    // MARK: - 今日 / 明日日程
+
+    private var activeOccurrences: [CourseOccurrence] {
+        app.hasHomeTimetable ? app.reminderOccurrences : []
     }
 
-    // MARK: - 今天的课
-
-    /// 卡片按哪一天算。零点一过就算新的一天
-    private var baseDate: Date { now }
-
-    /// 周一 = 1 … 周日 = 7
-    private var todayWeekday: Int { isoWeekday(of: baseDate) }
-
-    private var todayBlocks: [CourseBlock] {
-        guard app.hasHomeTimetable else { return [] }
-        return app.homeOccurrences(in: TimetableDates.week(of: baseDate, monday: app.reminderMonday))
-            .filter { $0.day == todayWeekday && TimetableDisplaySettings.shouldDisplay($0, hideRemoteCourses: hideRemoteCourses) }
-            .courseBlocks()
-            .sorted { $0.startPeriod < $1.startPeriod }
+    private var todaySchedule: ScheduleAggregator.DaySchedule {
+        ScheduleAggregator.daySchedule(
+            for: now,
+            occurrences: activeOccurrences,
+            weekOneMonday: app.reminderMonday,
+            periodSchedule: app.periodSchedule,
+            hideRemoteCourses: hideRemoteCourses,
+            officialExams: app.activeOfficialExams,
+            items: app.scheduleItems,
+            calendar: campusCalendar
+        )
     }
 
-    /// 这会儿正在上的课（深夜不算，那天已经过完了）
-    private var currentBlock: CourseBlock? {
-        todayBlocks.first {
-            PeriodSchedule.startMinutes(of: $0) <= nowMinutes
-                && nowMinutes < PeriodSchedule.endMinutes(of: $0)
+    private var todayRemainingTimeline: [ScheduleAggregator.DayEntry] {
+        todaySchedule.timelineEntries.filter { entry in
+            if case .item(let item) = entry, item.isCompleted {
+                return false
+            }
+            let end = entry.endDate ?? entry.sortDate
+            return end > now
         }
     }
 
-    /// 还没开始的课
-    private var remainingToday: [CourseBlock] {
-        todayBlocks.filter { PeriodSchedule.startMinutes(of: $0) > nowMinutes }
+    private var todayRemainingPinned: [ScheduleItem] {
+        todaySchedule.pinnedItems.filter { !$0.isCompleted }
     }
 
-    /// 今天没有正在上的、也没有剩下的，就翻到明天
     private var showingTomorrow: Bool {
-        currentBlock == nil && remainingToday.isEmpty
+        todayRemainingTimeline.isEmpty && todayRemainingPinned.isEmpty
     }
 
-    /// 从卡片基准日往后推一天。深夜时基准日还是昨天，推出来就是刚到的今天
     private var nextDay: Date? {
-        Calendar.current.date(byAdding: .day, value: 1, to: baseDate)
+        campusCalendar.date(byAdding: .day, value: 1, to: now)
     }
 
-    private var tomorrowBlocks: [CourseBlock] {
-        guard app.hasHomeTimetable, let nextDay else { return [] }
-        let weekday = isoWeekday(of: nextDay)
-        let week = TimetableDates.week(of: nextDay, monday: app.reminderMonday)
-        return app.homeOccurrences(in: week)
-            .filter { $0.day == weekday && TimetableDisplaySettings.shouldDisplay($0, hideRemoteCourses: hideRemoteCourses) }
-            .courseBlocks()
-            .sorted { $0.startPeriod < $1.startPeriod }
+    private var tomorrowSchedule: ScheduleAggregator.DaySchedule {
+        guard let nextDay else {
+            return ScheduleAggregator.DaySchedule(date: now, pinnedItems: [], timelineEntries: [])
+        }
+        return ScheduleAggregator.daySchedule(
+            for: nextDay,
+            occurrences: activeOccurrences,
+            weekOneMonday: app.reminderMonday,
+            periodSchedule: app.periodSchedule,
+            hideRemoteCourses: hideRemoteCourses,
+            officialExams: app.activeOfficialExams,
+            items: app.scheduleItems,
+            calendar: campusCalendar
+        )
+    }
+
+    private var displayedPinned: [ScheduleItem] {
+        showingTomorrow ? tomorrowSchedule.pinnedItems.filter { !$0.isCompleted } : todayRemainingPinned
+    }
+
+    private var displayedTimeline: [ScheduleAggregator.DayEntry] {
+        showingTomorrow ? tomorrowSchedule.timelineEntries : todayRemainingTimeline
+    }
+
+    private var todayCoursesCount: Int {
+        todayRemainingTimeline.reduce(0) { count, entry in
+            if case .course = entry { return count + 1 }
+            return count
+        }
+    }
+
+    private var todayTotalCoursesCount: Int {
+        todaySchedule.timelineEntries.reduce(0) { count, entry in
+            if case .course = entry { return count + 1 }
+            return count
+        }
     }
 
     private var tomorrowWeekdayLabel: String {
         guard let nextDay else { return "" }
-        return "周" + weekdayNames[isoWeekday(of: nextDay) - 1]
+        return "周" + weekdayNames[ScheduleAggregator.isoWeekday(of: nextDay, in: campusCalendar) - 1]
     }
 
-    private var todayWeekdayLabel: String { "周" + weekdayNames[todayWeekday - 1] }
+    private var todayWeekdayLabel: String {
+        "周" + weekdayNames[ScheduleAggregator.isoWeekday(of: now, in: campusCalendar) - 1]
+    }
 
     private let weekdayNames = ["一", "二", "三", "四", "五", "六", "日"]
 
-    private func isoWeekday(of date: Date) -> Int {
-        let weekday = Calendar.current.component(.weekday, from: date)
-        return weekday == 1 ? 7 : weekday - 1
+    // MARK: - 近期 DDL
+
+    private var upcomingDeadlines: [ScheduleItem] {
+        ScheduleAggregator.upcomingDeadlines(from: app.scheduleItems, limit: 3, now: now, calendar: campusCalendar)
     }
 
     // MARK: - 放假/开学
@@ -218,6 +261,7 @@ struct HomeView: View {
                 case .electricity: ElectricityView()
                 case .calendar: SchoolCalendarView()
                 case .exam: ExamView()
+                case .schedule(let mode): ScheduleView(initialMode: mode)
                 }
             }
         }
@@ -245,6 +289,12 @@ struct HomeView: View {
         .sheet(isPresented: $showsUniversalImport) {
             UniversalImportSheet()
         }
+        .sheet(isPresented: $showsAddScheduleItem) {
+            ScheduleItemEditorSheet(initialKind: addingScheduleKind)
+        }
+        .sheet(item: $editingScheduleItem) { item in
+            ScheduleItemEditorSheet(editingItem: item)
+        }
         .task {
             guard !app.hasPlayedIntro else {
                 showsGreeting = true
@@ -262,8 +312,8 @@ struct HomeView: View {
 
     private func homeOverview(width: CGFloat, height: CGFloat) -> some View {
         let _ = app.periodSchedule
-        let hasSupporting = !app.isStandaloneMode
-        let wide = !app.isStandaloneMode && hasSupporting && width >= 740 && !dynamicTypeSize.isAccessibilitySize
+        let hasSupporting = !app.isStandaloneMode || !upcomingDeadlines.isEmpty || nextExamItem != nil
+        let wide = hasSupporting && width >= 740 && !dynamicTypeSize.isAccessibilitySize
         let layout = wide
             ? AnyLayout(AlignedHomeColumns())
             : AnyLayout(VStackLayout(alignment: .leading, spacing: 20))
@@ -285,18 +335,36 @@ struct HomeView: View {
                 }
 
                 if showsContent {
-                    if app.isStandaloneMode {
+                    if app.isStandaloneMode && app.reminderOccurrences.isEmpty && app.scheduleItems.isEmpty {
                         standaloneOverviewCard
                             .transition(.offset(y: 40).combined(with: .opacity))
-                    } else {
-                        layout {
-                            overviewButton(.timetable, fillHeight: wide) {
+                    } else if app.isStandaloneMode {
+                        VStack(alignment: .leading, spacing: 20) {
+                            overviewButton(.schedule, fillHeight: false) {
                                 scheduleOverview
                             }
-
-                            if !app.isStandaloneMode {
-                                supportingCards(fillHeight: wide)
+                            if !upcomingDeadlines.isEmpty {
+                                upcomingDDLCard
                             }
+                            if let exam = nextExamItem {
+                                overviewButton(.exam, fillHeight: false) {
+                                    examCard(exam)
+                                }
+                            }
+                        }
+                        .transition(.offset(y: 40).combined(with: .opacity))
+                    } else {
+                        layout {
+                            VStack(alignment: .leading, spacing: 20) {
+                                overviewButton(.schedule, fillHeight: wide && upcomingDeadlines.isEmpty) {
+                                    scheduleOverview
+                                }
+                                if !upcomingDeadlines.isEmpty {
+                                    upcomingDDLCard
+                                }
+                            }
+
+                            supportingCards(fillHeight: wide)
                         }
                         .transition(.offset(y: 40).combined(with: .opacity))
                     }
@@ -317,50 +385,53 @@ struct HomeView: View {
 
     @ViewBuilder
     private var standaloneOverviewCard: some View {
-        if app.reminderOccurrences.isEmpty {
-            let shape = RoundedRectangle(cornerRadius: 20)
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("还没有课程")
-                        .font(.title3.weight(.semibold))
-                    Text("可以从学校教务系统导入课表，或手动添加课程、配置作息与本地学期。")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
+        let shape = RoundedRectangle(cornerRadius: 20)
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("还没有课程")
+                    .font(.title3.weight(.semibold))
+                Text("可以从学校教务系统导入课表，或手动添加课程、日程与作息。")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            Button {
+                showsUniversalImport = true
+            } label: {
+                Label("从教务系统导入", systemImage: "square.and.arrow.down")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+
+            HStack(spacing: 12) {
                 Button {
-                    showsUniversalImport = true
+                    showsAddCourse = true
                 } label: {
-                    Label("从教务系统导入", systemImage: "square.and.arrow.down")
+                    Label("手动添加课程", systemImage: "plus")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.bordered)
 
-                HStack(spacing: 12) {
-                    Button {
-                        showsAddCourse = true
-                    } label: {
-                        Label("手动添加课程", systemImage: "plus")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-
-                    Button {
-                        showsTimetableSettings = true
-                    } label: {
-                        Text("作息与学期")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
+                Button {
+                    showsTimetableSettings = true
+                } label: {
+                    Text("作息与学期")
+                        .frame(maxWidth: .infinity)
                 }
+                .buttonStyle(.bordered)
             }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(.secondarySystemGroupedBackground), in: shape)
-        } else {
-            overviewButton(.timetable, fillHeight: false) {
-                scheduleOverview
+
+            Button {
+                addingScheduleKind = .event
+                showsAddScheduleItem = true
+            } label: {
+                Label("添加日程 / 作业 DDL", systemImage: "checklist")
+                    .frame(maxWidth: .infinity)
             }
+            .buttonStyle(.bordered)
         }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground), in: shape)
     }
 
     private func supportingCards(fillHeight: Bool) -> some View {
@@ -374,8 +445,14 @@ struct HomeView: View {
                         }
                     }
                     .fixedSize(horizontal: false, vertical: true)
+                    if nextExamItem != nil {
+                        examOverview(fillHeight: false)
+                    }
                 } else {
                     overviewButton(.electricity, fillHeight: fillHeight) { electricityCard }
+                    if nextExamItem != nil {
+                        examOverview(fillHeight: fillHeight)
+                    }
                     if let holiday = nextHoliday {
                         overviewButton(.calendar, fillHeight: fillHeight) { holidayCard(holiday) }
                     }
@@ -401,13 +478,13 @@ struct HomeView: View {
 
     private func examOverview(fillHeight: Bool) -> some View {
         overviewButton(.exam, fillHeight: fillHeight) {
-            if let exam = nextExam {
+            if let exam = nextExamItem {
                 examCard(exam)
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("考试安排").font(.headline)
                     Text("暂无待考科目").font(.subheadline).foregroundStyle(.secondary)
-                    Text("查看全部考试")
+                    Text("查看或添加考试")
                         .font(.subheadline)
                         .foregroundStyle(Color.accentColor)
                 }
@@ -432,12 +509,162 @@ struct HomeView: View {
         .foregroundStyle(.primary)
     }
 
+    // MARK: - 近期 DDL 卡片（独立交互按钮，避免按钮嵌套）
+
+    private var upcomingDDLCard: some View {
+        let shape = RoundedRectangle(cornerRadius: 20)
+        let summary = ScheduleAggregator.urgentDeadlineCount(from: app.scheduleItems, now: now, calendar: campusCalendar)
+        let badgeCount = summary.overdue + summary.urgent
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 8) {
+                Button {
+                    openSchedule(.deadlines)
+                } label: {
+                    HStack(spacing: 8) {
+                        Text("近期 DDL")
+                            .font(.headline)
+                        if badgeCount > 0 {
+                            Text("\(badgeCount)")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(summary.overdue > 0 ? .red : .orange)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(
+                                    (summary.overdue > 0 ? Color.red : Color.orange).opacity(0.14),
+                                    in: Capsule()
+                                )
+                        }
+                        Spacer(minLength: 4)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.primary)
+
+                Button {
+                    addingScheduleKind = .homework
+                    showsAddScheduleItem = true
+                } label: {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(Color.accentColor)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("添加作业或DDL")
+            }
+
+            Divider()
+
+            ForEach(upcomingDeadlines) { item in
+                HStack(spacing: 10) {
+                    Button {
+                        app.toggleScheduleItemCompleted(id: item.id)
+                    } label: {
+                        Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
+                            .font(.title3)
+                            .foregroundStyle(deadlineTint(item))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        editingScheduleItem = item
+                    } label: {
+                        HStack(alignment: .center, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(item.title)
+                                    .font(.subheadline.weight(.medium))
+                                    .lineLimit(1)
+                                HStack(spacing: 6) {
+                                    if !item.courseName.isEmpty {
+                                        Text(item.courseName)
+                                    }
+                                    if let taskLabel = item.remainingTaskLabel {
+                                        Text(taskLabel)
+                                            .foregroundStyle(.teal)
+                                    }
+                                }
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                            }
+                            Spacer(minLength: 8)
+                            if let deadline = item.deadline {
+                                Text(ddlRelativeText(deadline))
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(deadline < now ? .red : .secondary)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.primary)
+                }
+                if item.id != upcomingDeadlines.last?.id {
+                    Divider()
+                }
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground), in: shape)
+    }
+
+    private func deadlineTint(_ item: ScheduleItem) -> Color {
+        switch item.kind {
+        case .homework: return .orange
+        case .onlineExam, .customExam: return CampusFeatureColors.exam
+        case .onlineStudy: return .teal
+        case .event: return .blue
+        }
+    }
+
+    private func ddlRelativeText(_ deadline: Date) -> String {
+        let diff = deadline.timeIntervalSince(now)
+        if diff < 0 {
+            return "已逾期"
+        }
+        if campusCalendar.isDate(deadline, inSameDayAs: now) {
+            return "今天 \(hmText(deadline))"
+        }
+        let days = campusCalendar.dateComponents(
+            [.day],
+            from: campusCalendar.startOfDay(for: now),
+            to: campusCalendar.startOfDay(for: deadline)
+        ).day ?? 1
+        if days == 1 { return "明天 \(hmText(deadline))" }
+        return "\(days)天后"
+    }
+
+    // MARK: - 今日日程卡片
+
     private var scheduleTitle: String {
         if showingTomorrow {
-            return tomorrowBlocks.isEmpty ? "明天没有课，好好休息下吧" : "明天要上这些课："
+            if displayedPinned.isEmpty && displayedTimeline.isEmpty {
+                return "明天没有日程，好好休息下吧"
+            }
+            let hasOnlyCourses = displayedPinned.isEmpty && displayedTimeline.allSatisfy {
+                if case .course = $0 { return true }
+                return false
+            }
+            return hasOnlyCourses ? "明天要上这些课：" : "明天有这些安排："
         }
-        if currentBlock != nil { return "今天还有这些课：" }
-        return remainingToday.count == todayBlocks.count ? "今天要上这些课：" : "今天还有这些课："
+        let hasOnlyCourses = todaySchedule.pinnedItems.isEmpty && todaySchedule.timelineEntries.allSatisfy {
+            if case .course = $0 { return true }
+            return false
+        }
+        if hasOnlyCourses {
+            if currentCourseEntry != nil { return "今天还有这些课：" }
+            return todayCoursesCount == todayTotalCoursesCount ? "今天要上这些课：" : "今天还有这些课："
+        }
+        return "今日日程"
+    }
+
+    private var currentCourseEntry: ScheduleAggregator.DayEntry? {
+        todayRemainingTimeline.first { entry in
+            guard case .course(_, let start, let end) = entry else { return false }
+            return start <= now && now < end
+        }
     }
 
     private var scheduleOverview: some View {
@@ -451,41 +678,191 @@ struct HomeView: View {
             }
             Divider()
 
-            let displayed = showingTomorrow ? tomorrowBlocks : todayBlocks.filter { PeriodSchedule.endMinutes(of: $0) > nowMinutes }
-            if displayed.isEmpty {
+            if displayedPinned.isEmpty && displayedTimeline.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "sun.horizon.fill")
                         .font(.system(size: 32, weight: .light))
                         .foregroundStyle(.teal)
                         .frame(width: 60, height: 60)
                         .background(Color.teal.opacity(0.08), in: Circle())
-                    Text("明天没有课程安排").font(.headline)
-                    Text("本周的其他课程可在课程表中查看")
+                    Text("明天没有日程安排").font(.headline)
+                    Text("点击查看日程或添加作业、考试安排")
                         .font(.subheadline).foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
             } else {
-                ForEach(displayed) { block in
-                    courseOverviewRow(block)
-                    if block.id != displayed.last?.id { Divider() }
+                ForEach(displayedPinned) { item in
+                    pinnedOverviewRow(item)
+                    if item.id != displayedPinned.last?.id || !displayedTimeline.isEmpty {
+                        Divider()
+                    }
+                }
+                ForEach(displayedTimeline) { entry in
+                    dayEntryOverviewRow(entry)
+                    if entry.id != displayedTimeline.last?.id {
+                        Divider()
+                    }
                 }
             }
         }
     }
 
-    private func courseOverviewRow(_ block: CourseBlock) -> some View {
+    private func pinnedOverviewRow(_ item: ScheduleItem) -> some View {
+        let tint = deadlineTint(item)
+        return HStack(alignment: .center, spacing: 14) {
+            Text(item.isAllDay ? "全天" : "DDL")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(tint)
+                .frame(width: 54, alignment: .leading)
+
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(item.title)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                        Text(item.kind.shortLabel)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(tint)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(tint.opacity(0.14), in: Capsule())
+                    }
+                    let sub = [
+                        item.courseName.isEmpty ? nil : item.courseName,
+                        item.remainingTaskLabel,
+                        item.location.isEmpty ? nil : item.location
+                    ].compactMap { $0 }.joined(separator: " · ")
+                    if !sub.isEmpty {
+                        Text(sub)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+                if let deadline = item.deadline {
+                    Text(hmText(deadline))
+                        .font(.caption.weight(.medium))
+                        .monospacedDigit()
+                        .foregroundStyle(deadline < now ? .red : .secondary)
+                }
+            }
+            .padding(.leading, 14)
+            .overlay(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(tint)
+                    .frame(width: 3)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+    }
+
+    @ViewBuilder
+    private func dayEntryOverviewRow(_ entry: ScheduleAggregator.DayEntry) -> some View {
+        switch entry {
+        case .course(let block, let start, let end):
+            courseOverviewRow(block, start: start, end: end)
+
+        case .officialExam(let exam, let start, let end):
+            let active = !showingTomorrow && (end.map { start <= now && now < $0 } ?? false)
+            scheduleTimelineRow(
+                startText: hmText(start),
+                endText: end.map(hmText) ?? "",
+                title: exam.course.isEmpty ? exam.name : exam.course,
+                subtitle: [exam.room, exam.seat.isEmpty ? "" : "座位 \(exam.seat)"].filter { !$0.isEmpty }.joined(separator: " · "),
+                tint: CampusFeatureColors.exam,
+                badge: active ? "正在考" : "考试",
+                highlighted: active
+            )
+
+        case .item(let item):
+            let start = item.startDate ?? item.deadline ?? now
+            let end = item.endDate ?? item.deadline
+            let active = !showingTomorrow && (end.map { start <= now && now < $0 } ?? false)
+            let tint = deadlineTint(item)
+            scheduleTimelineRow(
+                startText: hmText(start),
+                endText: end.map(hmText) ?? "",
+                title: item.title,
+                subtitle: [
+                    item.courseName.isEmpty ? nil : item.courseName,
+                    item.location.isEmpty ? nil : item.location
+                ].compactMap { $0 }.joined(separator: " · "),
+                tint: tint,
+                badge: active ? "进行中" : item.kind.shortLabel,
+                highlighted: active
+            )
+        }
+    }
+
+    private func scheduleTimelineRow(
+        startText: String,
+        endText: String,
+        title: String,
+        subtitle: String,
+        tint: Color,
+        badge: String?,
+        highlighted: Bool
+    ) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(startText).font(.headline)
+                if !endText.isEmpty && endText != startText {
+                    Text(endText).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .monospacedDigit()
+            .frame(width: 54, alignment: .leading)
+
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(title).font(.headline)
+                    if !subtitle.isEmpty {
+                        Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 0)
+                if let badge {
+                    Text(badge)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(tint)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(tint.opacity(0.15), in: Capsule())
+                        .fixedSize()
+                }
+            }
+            .padding(.leading, 14)
+            .overlay(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(tint)
+                    .frame(width: 3)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(highlighted ? tint.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func courseOverviewRow(_ block: CourseBlock, start: Date, end: Date) -> some View {
         let tint = CoursePalette.color(for: block)
-        let active = !showingTomorrow && currentBlock?.id == block.id
-        let next = !showingTomorrow && currentBlock == nil && remainingToday.first?.id == block.id
+        let active = !showingTomorrow && start <= now && now < end
+        let next = !showingTomorrow && currentCourseEntry == nil && todayRemainingTimeline.first(where: {
+            if case .course = $0 { return true }
+            return false
+        })?.id == "course-\(block.id)-\(Int(start.timeIntervalSince1970))"
         let badge: String? = active ? "正在上" : next ? "下一节" : nil
 
         return HStack(alignment: .top, spacing: 14) {
             VStack(alignment: .leading, spacing: 5) {
-                Text(PeriodSchedule.startTime(for: block))
+                Text(hmText(start))
                     .font(.headline)
-                Text(PeriodSchedule.endTime(for: block))
+                Text(hmText(end))
                     .font(.caption).foregroundStyle(.secondary)
             }
             .monospacedDigit()
@@ -544,53 +921,55 @@ struct HomeView: View {
 
     // MARK: - 顶部那行状态
 
-    /// 第 N 周 · 今天还有 2 节课 · 下次考试还有 6 天
+    /// 第 N 周 · 今天还有 2 节课 · 2 项 DDL 临近 · 下次考试还有 6 天
     private var statusLine: String {
         var parts: [String] = []
         if app.hasHomeTimetable, app.homeWeek > 0 {
             parts.append("第 \(app.homeWeek) 周")
         }
-        if remainingCount == 0 {
+        if todayCoursesCount == 0 {
             parts.append("今天没课了")
         } else {
-            parts.append("今天还有 \(remainingCount) 节课")
+            parts.append("今天还有 \(todayCoursesCount) 节课")
         }
-        if !app.isStandaloneMode, let exam = nextExam, let days = daysUntil(exam) {
+        let ddlCount = ScheduleAggregator.urgentDeadlineCount(from: app.scheduleItems, now: now, calendar: campusCalendar)
+        if ddlCount.overdue > 0 {
+            parts.append("\(ddlCount.overdue) 项 DDL 已逾期")
+        } else if ddlCount.urgent > 0 {
+            parts.append("\(ddlCount.urgent) 项 DDL 临近")
+        }
+        if let exam = nextExamItem, let days = exam.daysUntil(from: now, in: campusCalendar) {
             parts.append(days <= 0 ? "今天有考试" : "下次考试还有 \(days) 天")
         }
         return parts.joined(separator: " · ")
     }
 
-    private var remainingCount: Int {
-        remainingToday.count + (currentBlock == nil ? 0 : 1)
+    private var nextExamItem: ExamDisplayItem? {
+        ScheduleAggregator.nextUpcomingExam(
+            officialExams: app.activeOfficialExams,
+            scheduleItems: app.scheduleItems,
+            now: now,
+            calendar: campusCalendar
+        )
     }
 
-    private var nextExam: ExamRecord? {
-        Self.examCandidates(app.isDemoMode ? app.exams : app.currentExams, from: now).first
-    }
-
-    private func daysUntil(_ exam: ExamRecord) -> Int? {
-        exam.daysUntil(from: now)
-    }
-
-    /// 尚未结束的考试，按开考时间升序
-    static func examCandidates(_ exams: [ExamRecord], from now: Date) -> [ExamRecord] {
-        exams
-            .compactMap { exam -> (ExamRecord, Date)? in
-                guard let start = exam.startDate(), !exam.isEnded(at: now) else { return nil }
-                return (exam, start)
-            }
-            .sorted { $0.1 == $1.1 ? $0.0.time < $1.0.time : $0.1 < $1.1 }
-            .map { $0.0 }
-    }
-
-    private func examCard(_ exam: ExamRecord) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+    private func examCard(_ item: ExamDisplayItem) -> some View {
+        let exam = item.exam
+        let days = item.daysUntil(from: now, in: campusCalendar)
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("下一场考试")
                     .font(.headline)
+                if item.isOnline {
+                    Text("线上")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.teal)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.teal.opacity(0.14), in: Capsule())
+                }
                 Spacer(minLength: 8)
-                if let days = daysUntil(exam) {
+                if let days {
                     Text(days <= 0 ? "今天" : "还有 \(days) 天")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(Color.orange)
@@ -672,9 +1051,15 @@ struct HomeView: View {
         return parts.joined(separator: " · ")
     }
 
-
+    private func hmText(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = campusCalendar
+        formatter.timeZone = campusCalendar.timeZone
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "HH:mm"
+        return formatter.string(from: date)
+    }
 }
-
 
 #Preview {
     HomeView()

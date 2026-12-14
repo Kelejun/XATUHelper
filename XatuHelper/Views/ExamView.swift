@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// 考试安排。数据来自教务「我的考试」，按日期分组排。
+/// 考试安排。整合教务「我的考试」（本科生）与用户自建自定义考试/线上考试。
 struct ExamView: View {
     @EnvironmentObject var app: AppState
     @AppStorage("showDiagnostics") private var showDiagnostics = false
@@ -13,6 +13,12 @@ struct ExamView: View {
     @State private var now = Date()
     @State private var showNotificationSetup = false
     @State private var showsCompleted = false
+    @State private var showsAddExam = false
+    @State private var editingCustomExam: ScheduleItem?
+
+    private var supportsOfficialExams: Bool {
+        app.isUndergraduateMode
+    }
 
     private var effectiveSemesterID: String {
         semesterID.isEmpty ? app.currentSemesterID : semesterID
@@ -37,68 +43,99 @@ struct ExamView: View {
         return ordered + names.subtracting(ordered).sorted()
     }
 
+    private var includesCustomExams: Bool {
+        !supportsOfficialExams || app.currentSemesterID.isEmpty || effectiveSemesterID == app.currentSemesterID
+    }
+
+    private var mergedItems: [ExamDisplayItem] {
+        ScheduleAggregator.mergedExamItems(
+            officialExams: supportsOfficialExams ? app.exams : [],
+            scheduleItems: includesCustomExams ? app.scheduleItems : []
+        )
+    }
+
     /// 尚未结束、而且认得出日期的，按日期和开考时间排在前面
-    private var upcomingGroups: [(key: String, items: [ExamRecord])] {
-        let upcoming = app.exams.filter { !$0.dateKey.isEmpty && !$0.isEnded(at: now) }
-        return Dictionary(grouping: upcoming) { $0.dateKey }
+    private var upcomingGroups: [(key: String, items: [ExamDisplayItem])] {
+        let upcoming = mergedItems.filter { !$0.exam.dateKey.isEmpty && !$0.isEnded(at: now) }
+        return Dictionary(grouping: upcoming) { $0.exam.dateKey }
             .map { (key: $0.key, items: $0.value.sorted(by: Self.examAscending)) }
             .sorted { $0.key < $1.key }
     }
 
-    private var nextExam: ExamRecord? { upcomingGroups.first?.items.first }
+    private var nextExam: ExamDisplayItem? { upcomingGroups.first?.items.first }
 
-    private var laterGroups: [(key: String, items: [ExamRecord])] {
+    private var laterGroups: [(key: String, items: [ExamDisplayItem])] {
         upcomingGroups.compactMap { group in
             let items = group.items.filter { $0.id != nextExam?.id }
             return items.isEmpty ? nil : (key: group.key, items: items)
         }
     }
 
-    private var pendingExams: [ExamRecord] {
-        app.exams.filter { $0.dateKey.isEmpty }
+    private var pendingExams: [ExamDisplayItem] {
+        mergedItems.filter { $0.exam.dateKey.isEmpty && !$0.isEnded(at: now) }
     }
 
-    private var completedExams: [ExamRecord] {
-        app.exams.filter { !$0.dateKey.isEmpty && $0.isEnded(at: now) }
-            .sorted { $0.dateKey == $1.dateKey ? Self.examAscending($0, $1) : $0.dateKey > $1.dateKey }
+    private var completedExams: [ExamDisplayItem] {
+        mergedItems.filter { $0.isEnded(at: now) }
+            .sorted {
+                if $0.exam.dateKey != $1.exam.dateKey {
+                    return $0.exam.dateKey > $1.exam.dateKey
+                }
+                return Self.examAscending($0, $1)
+            }
     }
 
-    private static func examAscending(_ lhs: ExamRecord, _ rhs: ExamRecord) -> Bool {
-        let leftStart = lhs.startMinutes ?? Int.max
-        let rightStart = rhs.startMinutes ?? Int.max
-        return leftStart == rightStart ? lhs.time < rhs.time : leftStart < rightStart
+    private static func examAscending(_ lhs: ExamDisplayItem, _ rhs: ExamDisplayItem) -> Bool {
+        let lDate = lhs.startDate ?? lhs.exam.startDate() ?? .distantFuture
+        let rDate = rhs.startDate ?? rhs.exam.startDate() ?? .distantFuture
+        if lDate != rDate { return lDate < rDate }
+        let leftStart = lhs.exam.startMinutes ?? Int.max
+        let rightStart = rhs.exam.startMinutes ?? Int.max
+        return leftStart == rightStart ? lhs.exam.time < rhs.exam.time : leftStart < rightStart
     }
 
     var body: some View {
         List {
-            if let error = app.examsError {
+            if supportsOfficialExams, let error = app.examsError {
                 Section {
                     Label(error, systemImage: "exclamationmark.circle")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
 
-            if app.exams.isEmpty {
-                if app.examsLoading {
+            if mergedItems.isEmpty {
+                if supportsOfficialExams && app.examsLoading {
                     Section {
                         HStack {
                             ProgressView()
                             Text("正在查考试安排…").foregroundStyle(.secondary)
                         }
                     }
-                } else if app.examsError == nil {
+                } else if !supportsOfficialExams || app.examsError == nil {
                     Section {
-                        ContentUnavailableView(
-                            "还没有考试安排", systemImage: "calendar.badge.clock",
-                            description: Text("学校排考后会出现在这里")
-                        )
+                        ContentUnavailableView {
+                            Label("还没有考试安排", systemImage: "calendar.badge.clock")
+                        } description: {
+                            Text(supportsOfficialExams
+                                 ? "学校排考后会出现在这里，也可点击右上角 + 添加四六级或线上考试"
+                                 : "点击右上角 + 添加自定义考试或线上考试")
+                        } actions: {
+                            Button {
+                                showsAddExam = true
+                            } label: {
+                                Label("添加考试", systemImage: "plus")
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
                     }
                 }
-                debugSection
+                if supportsOfficialExams {
+                    debugSection
+                }
             } else {
-                if let exam = nextExam {
+                if let item = nextExam {
                     Section {
-                        nextExamCard(exam)
+                        nextExamRow(item)
                             .listRowBackground(
                                 LinearGradient(
                                     colors: [CampusFeatureColors.exam.opacity(0.09), Color(uiColor: .secondarySystemGroupedBackground)],
@@ -110,7 +147,7 @@ struct ExamView: View {
                 if !laterGroups.isEmpty {
                     Section {
                         ForEach(laterGroups, id: \.key) { group in
-                            dateGroup(group.key, exams: group.items)
+                            dateGroup(group.key, items: group.items)
                         }
                     } header: {
                         sectionHeading("后续考试", count: laterGroups.reduce(0) { $0 + $1.items.count })
@@ -118,8 +155,8 @@ struct ExamView: View {
                 }
                 if !pendingExams.isEmpty {
                     Section {
-                        ForEach(pendingExams) { exam in
-                            examDetails(exam, pending: true)
+                        ForEach(pendingExams) { item in
+                            examInteractiveRow(item, pending: true)
                         }
                     } header: {
                         sectionHeading("时间待定", count: pendingExams.count)
@@ -128,11 +165,13 @@ struct ExamView: View {
                 if !completedExams.isEmpty {
                     Section {
                         DisclosureGroup(isExpanded: $showsCompleted) {
-                            ForEach(completedExams) { exam in
+                            ForEach(completedExams) { item in
                                 VStack(alignment: .leading, spacing: 5) {
-                                    Text(dateText(exam.dateKey, format: "M月d日 EEEE"))
-                                        .font(.caption).foregroundStyle(.secondary)
-                                    examDetails(exam)
+                                    if !item.exam.dateKey.isEmpty {
+                                        Text(dateText(item.exam.dateKey, format: "M月d日 EEEE"))
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    examInteractiveRow(item)
                                 }
                                 .padding(.vertical, 5)
                             }
@@ -151,27 +190,45 @@ struct ExamView: View {
         .listStyle(.insetGrouped)
         .navigationTitle("考试安排")
         .navigationBarTitleDisplayMode(.large)
-        .refreshable { await app.refreshExams(semesterID: effectiveSemesterID) }
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                semesterMenu
+        .refreshable {
+            if supportsOfficialExams {
+                await app.refreshExams(semesterID: effectiveSemesterID)
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    Task { await app.refreshExams(semesterID: effectiveSemesterID) }
-                } label: {
-                    if app.examsLoading { ProgressView() }
-                    else { Image(systemName: "arrow.clockwise") }
+        }
+        .toolbar {
+            if supportsOfficialExams {
+                ToolbarItem(placement: .topBarLeading) {
+                    semesterMenu
                 }
-                .accessibilityLabel("刷新考试安排")
-                .disabled(app.examsLoading)
+            }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    showsAddExam = true
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .accessibilityLabel("添加自定义考试")
+
+                if supportsOfficialExams {
+                    Button {
+                        Task { await app.refreshExams(semesterID: effectiveSemesterID) }
+                    } label: {
+                        if app.examsLoading { ProgressView() }
+                        else { Image(systemName: "arrow.clockwise") }
+                    }
+                    .accessibilityLabel("刷新考试安排")
+                    .disabled(app.examsLoading)
+                }
             }
         }
         .task {
-            if !app.hasExamContext(effectiveSemesterID) || app.isStale(.exams) { await app.refreshExams(semesterID: effectiveSemesterID) }
+            guard supportsOfficialExams else { return }
+            if !app.hasExamContext(effectiveSemesterID) || app.isStale(.exams) {
+                await app.refreshExams(semesterID: effectiveSemesterID)
+            }
         }
         .task(id: reviewPending) {
-            guard !reviewPending else { return }
+            guard supportsOfficialExams, !reviewPending else { return }
             if !app.isDemoMode && (!NotificationSettings.hasPromptedExam || !UserDefaults.standard.bool(forKey: CourseActivityController.examPromptedKey)) {
                 showNotificationSetup = true
             }
@@ -183,6 +240,20 @@ struct ExamView: View {
         }
         .sheet(isPresented: $showNotificationSetup) {
             ExamNotificationSetupSheet()
+        }
+        .sheet(isPresented: $showsAddExam) {
+            ScheduleItemEditorSheet(
+                initialKind: .customExam,
+                allowedKinds: [.customExam, .onlineExam]
+            )
+            .presentationDetents([.large])
+        }
+        .sheet(item: $editingCustomExam) { item in
+            ScheduleItemEditorSheet(
+                editingItem: item,
+                allowedKinds: [.customExam, .onlineExam]
+            )
+            .presentationDetents([.large])
         }
     }
 
@@ -214,30 +285,65 @@ struct ExamView: View {
         .textCase(nil)
     }
 
-    private func nextExamCard(_ exam: ExamRecord) -> some View {
+    @ViewBuilder
+    private func nextExamRow(_ item: ExamDisplayItem) -> some View {
+        if let custom = item.scheduleItem {
+            nextExamCard(item)
+                .contentShape(Rectangle())
+                .onTapGesture { editingCustomExam = custom }
+                .swipeActions(edge: .trailing) {
+                    Button("删除", role: .destructive) {
+                        app.deleteScheduleItem(id: custom.id)
+                    }
+                }
+        } else {
+            nextExamCard(item)
+        }
+    }
+
+    private func nextExamCard(_ item: ExamDisplayItem) -> some View {
+        let exam = item.exam
         let tint = CampusFeatureColors.exam
 
         return VStack(alignment: .leading, spacing: 20) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("下一场考试")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
+                        Text("下一场考试")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        if item.isCustom {
+                            customExamTag(isOnline: item.isOnline)
+                        }
+                    }
                     Text(courseTitle(exam))
                         .font(.title2.bold())
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "calendar.badge.clock")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(tint)
-                    .frame(width: 48, height: 48)
-                    .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
-                    .accessibilityHidden(true)
+                if let custom = item.scheduleItem, custom.kind == .onlineExam {
+                    Button {
+                        app.toggleScheduleItemCompleted(id: custom.id)
+                    } label: {
+                        Image(systemName: custom.isCompleted ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 24))
+                            .foregroundStyle(custom.isCompleted ? tint : .secondary)
+                            .frame(width: 48, height: 48)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(custom.isCompleted ? "标记未完成" : "标记已完成")
+                } else {
+                    Image(systemName: "calendar.badge.clock")
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(tint)
+                        .frame(width: 48, height: 48)
+                        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+                        .accessibilityHidden(true)
+                }
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(remainingText(for: exam))
+                Text(remainingText(for: item))
                     .font(.system(.largeTitle, design: .rounded, weight: .bold))
                     .monospacedDigit()
                 Text([dateText(exam.dateKey, format: "M月d日 EEEE"), exam.timeWithoutDate]
@@ -252,13 +358,17 @@ struct ExamView: View {
 
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: 24) {
-                    locationField("考场", value: exam.room.isEmpty ? "待公布" : exam.room)
-                    Spacer(minLength: 12)
-                    locationField("座位号", value: exam.seat.isEmpty ? "待公布" : exam.seat, alignment: .trailing)
+                    locationField(item.isOnline ? "平台" : "考场", value: exam.room.isEmpty ? "待公布" : exam.room)
+                    if !item.isOnline {
+                        Spacer(minLength: 12)
+                        locationField("座位号", value: exam.seat.isEmpty ? "待公布" : exam.seat, alignment: .trailing)
+                    }
                 }
                 VStack(alignment: .leading, spacing: 12) {
-                    locationField("考场", value: exam.room.isEmpty ? "待公布" : exam.room)
-                    locationField("座位号", value: exam.seat.isEmpty ? "待公布" : exam.seat)
+                    locationField(item.isOnline ? "平台" : "考场", value: exam.room.isEmpty ? "待公布" : exam.room)
+                    if !item.isOnline {
+                        locationField("座位号", value: exam.seat.isEmpty ? "待公布" : exam.seat)
+                    }
                 }
             }
             if !exam.note.isEmpty {
@@ -277,7 +387,7 @@ struct ExamView: View {
         }
     }
 
-    private func dateGroup(_ key: String, exams: [ExamRecord]) -> some View {
+    private func dateGroup(_ key: String, items: [ExamDisplayItem]) -> some View {
         HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 5) {
                 Text(dateText(key, format: "M.dd")).font(.headline).monospacedDigit()
@@ -286,14 +396,53 @@ struct ExamView: View {
             .frame(minWidth: 48, alignment: .leading)
             .accessibilityElement(children: .combine)
             VStack(alignment: .leading, spacing: 14) {
-                ForEach(Array(exams.enumerated()), id: \.element.id) { index, exam in
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                     if index > 0 { Divider() }
-                    examDetails(exam, countdown: index == 0)
+                    examInteractiveRow(item, countdown: index == 0)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, 6)
+    }
+
+    @ViewBuilder
+    private func examInteractiveRow(_ item: ExamDisplayItem, pending: Bool = false, countdown: Bool = false) -> some View {
+        if let custom = item.scheduleItem {
+            HStack(alignment: .top, spacing: 10) {
+                if custom.kind == .onlineExam {
+                    Button {
+                        app.toggleScheduleItemCompleted(id: custom.id)
+                    } label: {
+                        Image(systemName: custom.isCompleted ? "checkmark.circle.fill" : "circle")
+                            .font(.title3)
+                            .foregroundStyle(custom.isCompleted ? CampusFeatureColors.exam : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 1)
+                }
+                examDetails(item, pending: pending, countdown: countdown)
+                    .contentShape(Rectangle())
+                    .onTapGesture { editingCustomExam = custom }
+            }
+            .swipeActions(edge: .trailing) {
+                Button("删除", role: .destructive) {
+                    app.deleteScheduleItem(id: custom.id)
+                }
+            }
+        } else {
+            examDetails(item, pending: pending, countdown: countdown)
+        }
+    }
+
+    private func customExamTag(isOnline: Bool) -> some View {
+        let tint: Color = isOnline ? .teal : CampusFeatureColors.exam
+        return Text(isOnline ? "线上" : "自定义")
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(tint)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(tint.opacity(0.14), in: Capsule())
     }
 
     private func courseTitle(_ exam: ExamRecord) -> String {
@@ -351,20 +500,33 @@ struct ExamView: View {
         return parts.isEmpty ? "没看出明显特征" : parts.joined(separator: "、")
     }
 
-    private func examDetails(_ exam: ExamRecord, pending: Bool = false, countdown: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
+    private func examDetails(_ item: ExamDisplayItem, pending: Bool = false, countdown: Bool = false) -> some View {
+        let exam = item.exam
+        return VStack(alignment: .leading, spacing: 7) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(courseTitle(exam)).font(.body.weight(.medium))
+                    Text(courseTitle(exam))
+                        .font(.body.weight(.medium))
+                        .strikethrough(item.isCompleted)
+                    if item.isCustom {
+                        customExamTag(isOnline: item.isOnline)
+                    }
                     Spacer(minLength: 0)
                     if countdown {
-                        Text(remainingText(for: exam)).font(.caption2).foregroundStyle(.secondary)
+                        Text(remainingText(for: item)).font(.caption2).foregroundStyle(.secondary)
                     }
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(courseTitle(exam)).font(.body.weight(.medium))
+                    HStack(spacing: 6) {
+                        Text(courseTitle(exam))
+                            .font(.body.weight(.medium))
+                            .strikethrough(item.isCompleted)
+                        if item.isCustom {
+                            customExamTag(isOnline: item.isOnline)
+                        }
+                    }
                     if countdown {
-                        Text(remainingText(for: exam)).font(.caption2).foregroundStyle(.secondary)
+                        Text(remainingText(for: item)).font(.caption2).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -376,18 +538,28 @@ struct ExamView: View {
             } else if pending {
                 Text("考试时间待公布").font(.caption).foregroundStyle(.secondary)
             }
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(exam.room.isEmpty ? "考场待公布" : exam.room)
-                    Spacer(minLength: 0)
-                    Text(exam.seat.isEmpty ? "座位待公布" : "座位 \(exam.seat)")
+            if item.isCustom {
+                if !exam.room.isEmpty || !exam.seat.isEmpty {
+                    HStack(spacing: 12) {
+                        if !exam.room.isEmpty { Text(exam.room) }
+                        if !exam.seat.isEmpty { Text("座位 \(exam.seat)") }
+                    }
+                    .font(.caption).foregroundStyle(.secondary)
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(exam.room.isEmpty ? "考场待公布" : exam.room)
-                    Text(exam.seat.isEmpty ? "座位待公布" : "座位 \(exam.seat)")
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Text(exam.room.isEmpty ? "考场待公布" : exam.room)
+                        Spacer(minLength: 0)
+                        Text(exam.seat.isEmpty ? "座位待公布" : "座位 \(exam.seat)")
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(exam.room.isEmpty ? "考场待公布" : exam.room)
+                        Text(exam.seat.isEmpty ? "座位待公布" : "座位 \(exam.seat)")
+                    }
                 }
+                .font(.caption).foregroundStyle(.secondary)
             }
-            .font(.caption).foregroundStyle(.secondary)
             if !exam.note.isEmpty {
                 Text(exam.note).font(.caption).foregroundStyle(.secondary)
             }
@@ -397,14 +569,14 @@ struct ExamView: View {
     /// 课程序号在前、考试名称在后
     private func subtitle(for exam: ExamRecord) -> String {
         [exam.code, exam.name]
-            .filter { !$0.isEmpty && $0 != exam.course }
+            .filter { !$0.isEmpty && $0 != exam.course && $0 != "自定义" && $0 != "线上考试" }
             .joined(separator: " · ")
     }
 
     /// 课程名右边的「还有几天」
-    private func remainingText(for exam: ExamRecord) -> String {
-        guard !exam.isEnded(at: now),
-              let days = exam.daysUntil(from: now) else {
+    private func remainingText(for item: ExamDisplayItem) -> String {
+        guard !item.isEnded(at: now),
+              let days = item.daysUntil(from: now) else {
             return ""
         }
         if days == 1 { return "明天" }

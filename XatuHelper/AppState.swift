@@ -148,6 +148,8 @@ final class AppState: ObservableObject {
     private var currentExamsFetchedAt: Date?
     private var examContext = ""
     private var gradeContext = ""
+    private let scheduleStore = ScheduleStore()
+    @Published var scheduleItems: [ScheduleItem] = []
 
     func hasExamContext(_ semester: String) -> Bool { examContext == semester }
     func hasGradeContext(_ semester: String) -> Bool {
@@ -375,6 +377,7 @@ final class AppState: ObservableObject {
                 kind = parsed
             }
             rebuildTimetable()
+            reloadScheduleItems()
             if isCurrentSemester && kind == .student {
                 currentTable = snapshot
                 if diskCurrentTable?.semesterID != snapshot.semesterID || diskCurrentTable?.studentID != studentID {
@@ -478,6 +481,7 @@ final class AppState: ObservableObject {
             Preferences.appMode = .standalone
         }
         syncFromStandaloneWorkspace(workspace)
+        reloadScheduleItems()
         isLoggedIn = true
     }
 
@@ -516,6 +520,7 @@ final class AppState: ObservableObject {
         pendingTimetableEdits = [:]
         peerTimetables = []
         selectedParticipantIDs = [TimetableMemberID.selfID]
+        scheduleItems = []
         semesters = []
         selectedSemesterID = ""
         currentSemesterID = ""
@@ -1233,6 +1238,7 @@ final class AppState: ObservableObject {
         pendingTimetableEdits = [:]
         peerTimetables = []
         selectedParticipantIDs = [TimetableMemberID.selfID]
+        scheduleItems = []
         occurrences = []
         studentID = ""
         semesters = []
@@ -2625,6 +2631,85 @@ final class AppState: ObservableObject {
         timetableEdits = edits
         applyTimetable(editedTimetable(edits))
         reloadPeerTimetables()
+        reloadScheduleItems()
+    }
+
+    // MARK: - 日程与 DDL（按账号独立归档）
+
+    var scheduleAccountKey: String {
+        isStandaloneMode ? Self.standaloneAccountID : studentID
+    }
+
+    var activeOfficialExams: [ExamRecord] {
+        if isDemoMode { return exams }
+        if isUndergraduateMode { return currentExams }
+        return []
+    }
+
+    var suggestedCourseNames: [String] {
+        let source = reminderOccurrences.isEmpty ? occurrences : reminderOccurrences
+        let names = Set(
+            source
+                .filter { !$0.isPlaceholder }
+                .map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+        )
+        return names.sorted()
+    }
+
+    func reloadScheduleItems() {
+        guard !isDemoMode else { return }
+        let account = scheduleAccountKey
+        guard !account.isEmpty else {
+            scheduleItems = []
+            return
+        }
+        scheduleItems = scheduleStore.items(account: account)
+    }
+
+    func upsertScheduleItem(_ item: ScheduleItem) {
+        if isDemoMode {
+            var next = item
+            next.updatedAt = Date()
+            if let index = scheduleItems.firstIndex(where: { $0.id == next.id }) {
+                scheduleItems[index] = next
+            } else {
+                scheduleItems.append(next)
+            }
+            scheduleItems = ScheduleStore.sorted(scheduleItems)
+            return
+        }
+        let account = scheduleAccountKey
+        guard !account.isEmpty else { return }
+        scheduleItems = scheduleStore.upsert(item, account: account)
+    }
+
+    func deleteScheduleItem(id: String) {
+        if isDemoMode {
+            scheduleItems.removeAll { $0.id == id }
+            return
+        }
+        let account = scheduleAccountKey
+        guard !account.isEmpty else { return }
+        scheduleItems = scheduleStore.delete(id: id, account: account)
+    }
+
+    func toggleScheduleItemCompleted(id: String) {
+        let now = Date()
+        if isDemoMode {
+            if let index = scheduleItems.firstIndex(where: { $0.id == id }) {
+                let nextState = !scheduleItems[index].isCompleted
+                scheduleItems[index].isCompleted = nextState
+                scheduleItems[index].completedAt = nextState ? now : nil
+                scheduleItems[index].manualCompleted = nextState
+                scheduleItems[index].updatedAt = now
+            }
+            scheduleItems = ScheduleStore.sorted(scheduleItems)
+            return
+        }
+        let account = scheduleAccountKey
+        guard !account.isEmpty else { return }
+        scheduleItems = scheduleStore.toggleCompleted(id: id, account: account, at: now)
     }
 
     // MARK: - 多人课表（按账号与学期独立归档）

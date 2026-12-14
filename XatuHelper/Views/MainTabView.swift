@@ -2,13 +2,14 @@ import SwiftUI
 
 /// 宽屏侧边栏与窄屏校园页共用的目的地。
 enum CampusPage: String, Identifiable, Hashable {
-    case home, timetable, exam, grade, plan, info, electricity, calendar, netfee, checkin, leave, ehall, jwgl, yjsy, xgyj, library, notices, freeClassroom, settings
+    case home, schedule, timetable, exam, grade, plan, info, electricity, calendar, netfee, checkin, leave, ehall, jwgl, yjsy, xgyj, library, notices, freeClassroom, settings
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .home: return "首页"
+        case .schedule: return "日程"
         case .timetable: return "课程表"
         case .exam: return "考试安排"
         case .grade: return "成绩"
@@ -33,6 +34,7 @@ enum CampusPage: String, Identifiable, Hashable {
     var icon: String {
         switch self {
         case .home: return "square.grid.2x2"
+        case .schedule: return "calendar.day.timeline.left"
         case .timetable: return "calendar"
         case .exam: return "calendar.badge.clock"
         case .grade: return "chart.bar.xaxis"
@@ -155,6 +157,8 @@ struct MainTabView: View {
             switch page {
             case .home:
                 selection = .home
+            case .schedule:
+                selection = .timetable
             case .timetable:
                 selection = .timetable
             case .settings:
@@ -197,14 +201,14 @@ struct MainTabView: View {
             let resolved: CampusPage
             if app.isStandaloneMode {
                 switch target {
-                case .home, .timetable, .settings:
+                case .home, .schedule, .timetable, .exam, .settings:
                     resolved = target
                 default:
                     resolved = .home
                 }
             } else if app.isGraduateMode {
                 switch target {
-                case .home, .timetable, .grade, .calendar, .electricity, .netfee, .leave, .library, .notices, .ehall, .yjsy, .settings:
+                case .home, .schedule, .timetable, .exam, .grade, .calendar, .electricity, .netfee, .leave, .library, .notices, .ehall, .yjsy, .settings:
                     resolved = target
                 default:
                     resolved = .home
@@ -266,11 +270,13 @@ struct MainTabView: View {
             List(selection: sidebarSelectionBinding) {
                 Section("日常") {
                     sidebarLink(.home)
+                    sidebarLink(.schedule)
                     sidebarLink(.timetable)
                 }
                 if !app.isStandaloneMode {
                     if app.isGraduateMode {
                         Section("教务") {
+                            sidebarLink(.exam)
                             sidebarLink(.grade)
                             sidebarLink(.calendar)
                         }
@@ -387,6 +393,11 @@ struct MainTabView: View {
         } else {
             switch page {
             case .home: HomeView()
+            case .schedule:
+                NavigationStack {
+                    ScheduleView()
+                        .campusSidebarToolbar()
+                }
             case .timetable: TimetableView(visibleWeek: $timetableWeek)
             case .info:
                 InfoView()
@@ -432,7 +443,7 @@ struct MainTabView: View {
                 .environment(\.campusNavigation, { sidebarSelection = $0 })
                 .tabItem { Label("首页", systemImage: "house") }
                 .tag(Tab.home)
-            TimetableView(visibleWeek: $timetableWeek)
+            TimetableScheduleHubView(visibleWeek: $timetableWeek)
                 .tabItem { Label("课程表", systemImage: "calendar") }
                 .tag(Tab.timetable)
             if app.isStandaloneMode {

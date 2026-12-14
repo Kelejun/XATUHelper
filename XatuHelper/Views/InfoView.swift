@@ -161,7 +161,7 @@ struct InfoView: View {
                     } else {
                         VStack(alignment: .leading, spacing: 26) {
                             if app.isGraduateMode {
-                                group("教务", entries: [.grade, .calendar], columns: columns(for: proxy.size.width))
+                                group("教务", entries: [.exam, .grade, .calendar], columns: columns(for: proxy.size.width))
                                 group("生活", entries: [.bill, .netfee, .leave], columns: columns(for: proxy.size.width))
                                 group("课外", entries: [.library, .notices], columns: columns(for: proxy.size.width))
                                 group("杂项", entries: [.ehall, .yjsy], columns: columns(for: proxy.size.width))
@@ -233,7 +233,7 @@ struct InfoView: View {
 
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 24, alignment: .top), count: twoColumns ? 2 : 1), alignment: .leading, spacing: 28) {
                 if app.isGraduateMode {
-                    group("教务查询", entries: [.grade, .calendar], columns: [GridItem(.flexible())])
+                    group("教务查询", entries: [.exam, .grade, .calendar], columns: [GridItem(.flexible())])
                     group("生活服务", entries: [.bill, .netfee, .leave], columns: [GridItem(.flexible())])
                     group("课外拓展", entries: [.library, .notices], columns: [GridItem(.flexible())])
                     group("常用网站", entries: [.ehall, .yjsy], columns: [GridItem(.flexible())])

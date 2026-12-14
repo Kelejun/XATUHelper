@@ -1,0 +1,183 @@
+import Foundation
+
+@main
+struct ScheduleTests {
+    static func main() {
+        let calendar = ExamRecord.campusCalendar
+        func makeDate(_ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int) -> Date {
+            calendar.date(from: DateComponents(
+                timeZone: calendar.timeZone,
+                year: year, month: month, day: day, hour: hour, minute: minute
+            ))!
+        }
+
+        // 1. Codable 与二期预留字段往返
+        let deadlineDate = makeDate(2026, 12, 16, 23, 59)
+        let studyItem = ScheduleItem(
+            id: "cx-study-1",
+            kind: .onlineStudy,
+            title: "第 4 章视频学习",
+            courseName: "形势与政策",
+            deadline: deadlineDate,
+            remainingTaskCount: 7,
+            manualCompleted: true,
+            source: .chaoxing,
+            externalID: "mooc-99182",
+            sourceURL: "https://mooc1.chaoxing.com/course/1"
+        )
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let data = try! encoder.encode(studyItem)
+        let decoded = try! decoder.decode(ScheduleItem.self, from: data)
+        precondition(decoded.source == .chaoxing)
+        precondition(decoded.externalID == "mooc-99182")
+        precondition(decoded.remainingTaskCount == 7)
+        precondition(decoded.remainingTaskLabel == "剩余 7 个任务点")
+        precondition(decoded.manualCompleted == true)
+        precondition(decoded.sourceURL == "https://mooc1.chaoxing.com/course/1")
+
+        // 2. ScheduleStore 增/改/删/勾选完成与多账号隔离
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("xatune-schedule-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let store = ScheduleStore(fileURL: tempDir.appendingPathComponent("schedule-items.json"))
+
+        let hw = ScheduleItem(
+            id: "hw-1",
+            kind: .homework,
+            title: "高数习题",
+            courseName: "高等数学",
+            deadline: makeDate(2026, 12, 15, 22, 0)
+        )
+        let otherAccountItem = ScheduleItem(
+            id: "ev-other",
+            kind: .event,
+            title: "研究生组会",
+            startDate: makeDate(2026, 12, 15, 15, 0),
+            endDate: makeDate(2026, 12, 15, 16, 30)
+        )
+        let savedA = store.upsert(hw, account: "2024001")
+        precondition(savedA.count == 1)
+        _ = store.upsert(otherAccountItem, account: "2024002")
+        precondition(store.items(account: "2024001").count == 1)
+        precondition(store.items(account: "2024002").count == 1)
+
+        let toggled = store.toggleCompleted(id: "hw-1", account: "2024001", at: makeDate(2026, 12, 14, 19, 0))
+        precondition(toggled.first?.isCompleted == true)
+        precondition(toggled.first?.manualCompleted == true)
+
+        let afterDelete = store.delete(id: "hw-1", account: "2024001")
+        precondition(afterDelete.isEmpty)
+        precondition(store.items(account: "2024002").count == 1)
+
+        // 3. DaySchedule 聚合：课程 + 远程隐藏 + 非本周过滤 + 教务考试 + 自定义考试 + 全天/时段日程 + 当天 DDL
+        let monday = makeDate(2026, 12, 14, 0, 0)
+        let targetTuesday = makeDate(2026, 12, 15, 0, 0) // 第 1 周周二
+        let occurrences = [
+            CourseOccurrence(id: "c1", courseKey: "K1", name: "数据结构", teacher: "陈老师", room: "教2-201", day: 2, period: 1, weeks: [1], isRemote: false, isPlaceholder: false),
+            CourseOccurrence(id: "c2", courseKey: "K1", name: "数据结构", teacher: "陈老师", room: "教2-201", day: 2, period: 2, weeks: [1], isRemote: false, isPlaceholder: false),
+            CourseOccurrence(id: "c3", courseKey: "K2", name: "线上选修", teacher: "李老师", room: "学习通", day: 2, period: 3, weeks: [1], isRemote: true, isPlaceholder: false),
+            CourseOccurrence(id: "c4", courseKey: "K3", name: "单周实验", teacher: "王老师", room: "实101", day: 2, period: 5, weeks: [2], isRemote: false, isPlaceholder: false)
+        ]
+        let officialExam = ExamRecord(
+            id: "off-1", course: "计算机网络", code: "CN101", name: "期末考试",
+            time: "2026-12-15 14:00-16:00", room: "教3-102", seat: "18", note: ""
+        )
+        let cetExam = ScheduleItem(
+            id: "cet-1", kind: .customExam, title: "大学英语六级",
+            startDate: makeDate(2026, 12, 15, 19, 0),
+            endDate: makeDate(2026, 12, 15, 21, 10),
+            location: "教1-305", seat: "07"
+        )
+        let allDayEvent = ScheduleItem(
+            id: "ev-all", kind: .event, title: "校园开放日",
+            startDate: targetTuesday, endDate: targetTuesday, isAllDay: true
+        )
+        let timedEvent = ScheduleItem(
+            id: "ev-timed", kind: .event, title: "班会",
+            startDate: makeDate(2026, 12, 15, 12, 30),
+            endDate: makeDate(2026, 12, 15, 13, 15),
+            location: "工2-101"
+        )
+        let todayDDL = ScheduleItem(
+            id: "ddl-tue", kind: .homework, title: "实验报告",
+            courseName: "数据结构", deadline: makeDate(2026, 12, 15, 23, 59)
+        )
+
+        let day = ScheduleAggregator.daySchedule(
+            for: targetTuesday,
+            occurrences: occurrences,
+            weekOneMonday: monday,
+            periodSchedule: .xatuDefault,
+            hideRemoteCourses: true,
+            officialExams: [officialExam],
+            items: [cetExam, allDayEvent, timedEvent, todayDDL],
+            calendar: calendar
+        )
+        precondition(day.pinnedItems.map(\.id) == ["ev-all", "ddl-tue"])
+        precondition(day.timelineEntries.count == 4)
+        // 时间顺序应为：08:20 数据结构(1-2节) -> 12:30 班会 -> 14:00 计算机网络考试 -> 19:00 六级
+        if case .course(let block, _, _) = day.timelineEntries[0] {
+            precondition(block.name == "数据结构" && block.startPeriod == 1 && block.endPeriod == 2)
+        } else { preconditionFailure("first entry should be course") }
+        if case .item(let item1) = day.timelineEntries[1] {
+            precondition(item1.id == "ev-timed")
+        } else { preconditionFailure("second entry should be timed event") }
+        if case .officialExam(let ex, _, _) = day.timelineEntries[2] {
+            precondition(ex.id == "off-1")
+        } else { preconditionFailure("third entry should be official exam") }
+        if case .item(let item3) = day.timelineEntries[3] {
+            precondition(item3.id == "cet-1")
+        } else { preconditionFailure("fourth entry should be custom exam") }
+
+        // 4. deadlineBuckets 分桶与过滤
+        let now = makeDate(2026, 12, 14, 18, 0)
+        let overdueHW = ScheduleItem(id: "d-over", kind: .homework, title: "逾期", deadline: makeDate(2026, 12, 14, 12, 0))
+        let todayHW = ScheduleItem(id: "d-today", kind: .homework, title: "今晚", deadline: makeDate(2026, 12, 14, 23, 0))
+        let day3Exam = ScheduleItem(id: "d-3", kind: .onlineExam, title: "线上测验", deadline: makeDate(2026, 12, 16, 20, 0))
+        let day6Study = ScheduleItem(id: "d-6", kind: .onlineStudy, title: "网课", deadline: makeDate(2026, 12, 20, 20, 0), remainingTaskCount: 5)
+        let day10HW = ScheduleItem(id: "d-10", kind: .homework, title: "更晚", deadline: makeDate(2026, 12, 26, 20, 0))
+        let doneHW = ScheduleItem(id: "d-done", kind: .homework, title: "已完成", deadline: makeDate(2026, 12, 14, 21, 0), isCompleted: true)
+
+        let buckets = ScheduleAggregator.deadlineBuckets(
+            from: [overdueHW, todayHW, day3Exam, day6Study, day10HW, doneHW, allDayEvent],
+            now: now,
+            calendar: calendar
+        )
+        precondition(buckets.map(\.urgency) == [.overdue, .today, .withinThreeDays, .withinSevenDays, .later])
+        precondition(buckets.flatMap(\.items).allSatisfy { $0.id != "d-done" && $0.id != "ev-all" })
+
+        let filteredStudy = ScheduleAggregator.deadlineBuckets(
+            from: [overdueHW, todayHW, day3Exam, day6Study],
+            filter: .onlineStudy,
+            now: now,
+            calendar: calendar
+        )
+        precondition(filteredStudy.count == 1 && filteredStudy[0].items.map(\.id) == ["d-6"])
+
+        // 5. mergedExamItems 与 nextUpcomingExam（含线上考试完成排除）
+        let earlyOnlineExam = ScheduleItem(
+            id: "on-early", kind: .onlineExam, title: "马原线上测试",
+            deadline: makeDate(2026, 12, 14, 21, 0), location: "学习通"
+        )
+        let next1 = ScheduleAggregator.nextUpcomingExam(
+            officialExams: [officialExam],
+            scheduleItems: [earlyOnlineExam, cetExam],
+            now: now,
+            calendar: calendar
+        )
+        precondition(next1?.scheduleItem?.id == "on-early")
+
+        var completedOnline = earlyOnlineExam
+        completedOnline.isCompleted = true
+        let next2 = ScheduleAggregator.nextUpcomingExam(
+            officialExams: [officialExam],
+            scheduleItems: [completedOnline, cetExam],
+            now: now,
+            calendar: calendar
+        )
+        precondition(next2?.exam.id == "off-1")
+    }
+}
