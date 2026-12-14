@@ -1139,6 +1139,40 @@ final class AppState: ObservableObject {
         await reloadTable()
     }
 
+    /// 回到当前学期的学生课表（合并切换学期与课表类型，避免重复拉取）
+    func returnToCurrentStudentTimetable() async {
+        if isStandaloneMode {
+            let targetID = standaloneWorkspace?.currentSemester().id ?? currentSemesterID
+            if !targetID.isEmpty, targetID != selectedSemesterID {
+                await selectSemester(targetID)
+            }
+            return
+        }
+        let targetSemester = currentSemesterID.isEmpty ? selectedSemesterID : currentSemesterID
+        let targetKind: TableKind = .student
+        guard !isLoading, !targetSemester.isEmpty else { return }
+        guard selectedSemesterID != targetSemester || kind != targetKind else { return }
+        if isCurrentSemester && kind == .student && fetchedAt != nil {
+            persist()
+        }
+        selectedSemesterID = targetSemester
+        kind = targetKind
+        if let cached = validCurrentTable {
+            officialOccurrences = cached.occurrences
+            unitCount = cached.unitCount
+            fetchedAt = cached.fetchedAt
+            hasHiddenCoursesInSnapshot = cached.includesHiddenCourses == true
+            rebuildTimetable()
+            if isDemoMode { return }
+        } else {
+            officialOccurrences = []
+            fetchedAt = nil
+            rebuildTimetable()
+            if isDemoMode { return }
+        }
+        await reloadTable()
+    }
+
     func logout() {
         sessionGeneration = UUID()
         reloginTask?.cancel()

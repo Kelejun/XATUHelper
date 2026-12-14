@@ -47,6 +47,10 @@ struct TimetableView: View {
         app.selectedParticipantIDs.count == 1 && app.selectedParticipantIDs.first == TimetableMemberID.selfID
     }
 
+    private var isViewingCurrentStudent: Bool {
+        app.isCurrentSemester && (app.isStandaloneMode || app.isGraduateMode || app.kind == .student)
+    }
+
     private var soleSelectedManualPeer: PeerTimetable? {
         guard app.selectedParticipantIDs.count == 1,
               let onlyID = app.selectedParticipantIDs.first,
@@ -725,14 +729,14 @@ struct TimetableView: View {
             Spacer(minLength: 6)
 
             HStack(spacing: 10) {
-                if app.isCurrentSemester, week != app.currentWeek {
+                if isViewingCurrentStudent, week != app.currentWeek {
                     Button(app.peerTimetables.isEmpty ? "回到本周" : "本周") { jump(to: app.currentWeek) }
                         .font(.footnote)
                         .fixedSize(horizontal: true, vertical: false)
-                } else if !app.isCurrentSemester {
+                } else if !isViewingCurrentStudent && (!app.currentSemesterID.isEmpty || (!app.isStandaloneMode && !app.isGraduateMode && app.kind != .student)) {
                     Button(app.peerTimetables.isEmpty ? "回到现在" : "现在") {
                         Task {
-                            await app.selectSemester(app.currentSemesterID)
+                            await app.returnToCurrentStudentTimetable()
                             jump(to: app.currentWeek, animated: false)
                         }
                     }
