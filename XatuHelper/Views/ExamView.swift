@@ -107,163 +107,131 @@ struct ExamView: View {
         return leftStart == rightStart ? lhs.exam.time < rhs.exam.time : leftStart < rightStart
     }
 
+    private var isLoadingEmptyState: Bool {
+        (supportsOfficialExams && app.examsLoading) || (!supportsOfficialExams && app.chaoxingSyncing)
+    }
+
+    private var showsStandaloneEmptyState: Bool {
+        mergedItems.isEmpty
+            && !isLoadingEmptyState
+            && (!supportsOfficialExams || app.examsError == nil)
+            && !(supportsOfficialExams && showDiagnostics)
+    }
+
     var body: some View {
-        List {
-            if supportsOfficialExams, let error = app.examsError {
-                Section {
-                    Label(error, systemImage: "exclamationmark.circle")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-            if !supportsOfficialExams, let bannerMessage = chaoxingBannerMessage {
-                Section {
-                    Button {
-                        showingChaoxingSync = true
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: app.chaoxingAuthExpired ? "exclamationmark.triangle.fill" : "info.circle.fill")
-                                .foregroundStyle(app.chaoxingAuthExpired ? .orange : .secondary)
-                            Text(bannerMessage)
-                                .font(.footnote)
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            Text("查看")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.tint)
+        Group {
+            if showsStandaloneEmptyState {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        if !supportsOfficialExams, let bannerMessage = chaoxingBannerMessage {
+                            chaoxingBannerButton(bannerMessage)
+                                .padding(12)
+                                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+                                .padding(.horizontal, 16)
+                                .padding(.top, 8)
                         }
+                        examEmptyStateView
+                            .padding(.top, 56)
                     }
-                    .buttonStyle(.plain)
+                    .frame(maxWidth: .infinity)
                 }
-            }
-
-            if mergedItems.isEmpty {
-                if supportsOfficialExams && app.examsLoading {
-                    Section {
-                        HStack {
-                            ProgressView()
-                            Text("正在查考试安排…").foregroundStyle(.secondary)
-                        }
-                    }
-                } else if !supportsOfficialExams && app.chaoxingSyncing {
-                    Section {
-                        HStack {
-                            ProgressView()
-                            Text(app.chaoxingSyncProgress ?? "正在同步学习通…").foregroundStyle(.secondary)
-                        }
-                    }
-                } else if !supportsOfficialExams || app.examsError == nil {
-                    Section {
-                        if hiddenOnlineExamCount > 0 {
-                            ContentUnavailableView {
-                                Label("有 \(hiddenOnlineExamCount) 场线上考试未在此显示", systemImage: "laptopcomputer")
-                            } description: {
-                                Text("当前未开启「考试安排显示线上考试」，仅在日程与 DDL 中展示。")
-                            } actions: {
-                                Button {
-                                    includeOnlineExamInNextExam = true
-                                    app.publishWidgetSnapshot()
-                                    Task {
-                                        await app.rescheduleNotifications()
-                                        await app.syncCalendarIfNeeded()
-                                    }
-                                } label: {
-                                    Label("显示线上考试", systemImage: "eye")
-                                }
-                                .buttonStyle(.borderedProminent)
-
-                                Button {
-                                    showsAddExam = true
-                                } label: {
-                                    Label("添加考试", systemImage: "plus")
-                                }
-                                .buttonStyle(.bordered)
-                            }
-                        } else {
-                            ContentUnavailableView {
-                                Label("还没有考试安排", systemImage: "calendar.badge.clock")
-                            } description: {
-                                Text(supportsOfficialExams
-                                     ? "学校排考后会出现在这里，也可点击右上角 + 添加四六级或线上考试"
-                                     : "可点击右上角 + 手动添加考试，或同步学习通自动获取线上考试")
-                            } actions: {
-                                Button {
-                                    showsAddExam = true
-                                } label: {
-                                    Label("添加考试", systemImage: "plus")
-                                }
-                                .buttonStyle(.borderedProminent)
-
-                                if !supportsOfficialExams && !app.isDemoMode && !app.isChaoxingConnected {
-                                    Button {
-                                        showingChaoxingSync = true
-                                    } label: {
-                                        Label("同步学习通线上考试", systemImage: "arrow.triangle.2.circlepath")
-                                    }
-                                    .buttonStyle(.bordered)
-                                }
-                            }
-                        }
-                    }
-                }
-                if supportsOfficialExams {
-                    debugSection
-                }
+                .background(Color(.systemGroupedBackground))
             } else {
-                if let item = nextExam {
-                    Section {
-                        nextExamRow(item)
-                            .listRowBackground(
-                                LinearGradient(
-                                    colors: [CampusFeatureColors.exam.opacity(0.09), Color(uiColor: .secondarySystemGroupedBackground)],
-                                    startPoint: .topLeading, endPoint: .bottomTrailing
-                                )
-                            )
-                    }
-                }
-                if !laterGroups.isEmpty {
-                    Section {
-                        ForEach(laterGroups, id: \.key) { group in
-                            dateGroup(group.key, items: group.items)
+                List {
+                    if supportsOfficialExams, let error = app.examsError {
+                        Section {
+                            Label(error, systemImage: "exclamationmark.circle")
+                                .font(.footnote).foregroundStyle(.secondary)
                         }
-                    } header: {
-                        sectionHeading("后续考试", count: laterGroups.reduce(0) { $0 + $1.items.count })
                     }
-                }
-                if !pendingExams.isEmpty {
-                    Section {
-                        ForEach(pendingExams) { item in
-                            examInteractiveRow(item, pending: true)
+                    if !supportsOfficialExams, let bannerMessage = chaoxingBannerMessage {
+                        Section {
+                            chaoxingBannerButton(bannerMessage)
                         }
-                    } header: {
-                        sectionHeading("时间待定", count: pendingExams.count)
                     }
-                }
-                if !completedExams.isEmpty {
-                    Section {
-                        DisclosureGroup(isExpanded: $showsCompleted) {
-                            ForEach(completedExams) { item in
-                                VStack(alignment: .leading, spacing: 5) {
-                                    if !item.exam.dateKey.isEmpty {
-                                        Text(dateText(item.exam.dateKey, format: "M月d日 EEEE"))
+
+                    if mergedItems.isEmpty {
+                        if supportsOfficialExams && app.examsLoading {
+                            Section {
+                                HStack {
+                                    ProgressView()
+                                    Text("正在查考试安排…").foregroundStyle(.secondary)
+                                }
+                            }
+                        } else if !supportsOfficialExams && app.chaoxingSyncing {
+                            Section {
+                                HStack {
+                                    ProgressView()
+                                    Text(app.chaoxingSyncProgress ?? "正在同步学习通…").foregroundStyle(.secondary)
+                                }
+                            }
+                        } else if !supportsOfficialExams || app.examsError == nil {
+                            Section {
+                                examEmptyStateView
+                                    .listRowBackground(Color.clear)
+                            }
+                        }
+                        if supportsOfficialExams {
+                            debugSection
+                        }
+                    } else {
+                        if let item = nextExam {
+                            Section {
+                                nextExamRow(item)
+                                    .listRowBackground(
+                                        LinearGradient(
+                                            colors: [CampusFeatureColors.exam.opacity(0.09), Color(uiColor: .secondarySystemGroupedBackground)],
+                                            startPoint: .topLeading, endPoint: .bottomTrailing
+                                        )
+                                    )
+                            }
+                        }
+                        if !laterGroups.isEmpty {
+                            Section {
+                                ForEach(laterGroups, id: \.key) { group in
+                                    dateGroup(group.key, items: group.items)
+                                }
+                            } header: {
+                                sectionHeading("后续考试", count: laterGroups.reduce(0) { $0 + $1.items.count })
+                            }
+                        }
+                        if !pendingExams.isEmpty {
+                            Section {
+                                ForEach(pendingExams) { item in
+                                    examInteractiveRow(item, pending: true)
+                                }
+                            } header: {
+                                sectionHeading("时间待定", count: pendingExams.count)
+                            }
+                        }
+                        if !completedExams.isEmpty {
+                            Section {
+                                DisclosureGroup(isExpanded: $showsCompleted) {
+                                    ForEach(completedExams) { item in
+                                        VStack(alignment: .leading, spacing: 5) {
+                                            if !item.exam.dateKey.isEmpty {
+                                                Text(dateText(item.exam.dateKey, format: "M月d日 EEEE"))
+                                                    .font(.caption).foregroundStyle(.secondary)
+                                            }
+                                            examInteractiveRow(item)
+                                        }
+                                        .padding(.vertical, 5)
+                                    }
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Text("已结束").foregroundStyle(.primary)
+                                        Text("\(completedExams.count) 场")
                                             .font(.caption).foregroundStyle(.secondary)
                                     }
-                                    examInteractiveRow(item)
                                 }
-                                .padding(.vertical, 5)
-                            }
-                        } label: {
-                            HStack(spacing: 8) {
-                                Text("已结束").foregroundStyle(.primary)
-                                Text("\(completedExams.count) 场")
-                                    .font(.caption).foregroundStyle(.secondary)
+                                .tint(.secondary)
                             }
                         }
-                        .tint(.secondary)
                     }
                 }
+                .listStyle(.insetGrouped)
             }
         }
-        .listStyle(.insetGrouped)
         .navigationTitle("考试安排")
         .navigationBarTitleDisplayMode(.large)
         .refreshable {
@@ -379,6 +347,92 @@ struct ExamView: View {
             return "学习通同步失败：\(err)"
         }
         return nil
+    }
+
+    private func chaoxingBannerButton(_ bannerMessage: String) -> some View {
+        Button {
+            showingChaoxingSync = true
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: app.chaoxingAuthExpired ? "exclamationmark.triangle.fill" : "info.circle.fill")
+                    .foregroundStyle(app.chaoxingAuthExpired ? .orange : .secondary)
+                Text(bannerMessage)
+                    .font(.footnote)
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.leading)
+                Spacer()
+                Text("查看")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tint)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var examEmptyStateView: some View {
+        if hiddenOnlineExamCount > 0 {
+            ContentUnavailableView {
+                Label("有 \(hiddenOnlineExamCount) 场线上考试未在此显示", systemImage: "laptopcomputer")
+            } description: {
+                Text("当前未开启「考试安排显示线上考试」，仅在日程与 DDL 中展示。")
+            } actions: {
+                VStack(spacing: 10) {
+                    Button {
+                        includeOnlineExamInNextExam = true
+                        app.publishWidgetSnapshot()
+                        Task {
+                            await app.rescheduleNotifications()
+                            await app.syncCalendarIfNeeded()
+                        }
+                    } label: {
+                        emptyActionLabel("显示线上考试", systemImage: "eye")
+                    }
+                    .buttonStyle(.borderedProminent)
+
+                    Button {
+                        showsAddExam = true
+                    } label: {
+                        emptyActionLabel("添加考试", systemImage: "plus")
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+        } else {
+            ContentUnavailableView {
+                Label("还没有考试安排", systemImage: "calendar.badge.clock")
+            } description: {
+                Text(supportsOfficialExams
+                     ? "学校排考后会出现在这里，也可点击右上角 + 添加四六级或线上考试"
+                     : "可点击右上角 + 手动添加考试，或同步学习通自动获取线上考试")
+            } actions: {
+                VStack(spacing: 10) {
+                    Button {
+                        showsAddExam = true
+                    } label: {
+                        emptyActionLabel("添加考试", systemImage: "plus")
+                    }
+                    .buttonStyle(.borderedProminent)
+
+                    if !supportsOfficialExams && !app.isDemoMode && !app.isChaoxingConnected {
+                        Button {
+                            showingChaoxingSync = true
+                        } label: {
+                            emptyActionLabel("同步学习通线上考试", systemImage: "arrow.triangle.2.circlepath")
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+            }
+        }
+    }
+
+    private func emptyActionLabel(_ title: String, systemImage: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: systemImage)
+            Text(title)
+        }
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private var semesterMenu: some View {
