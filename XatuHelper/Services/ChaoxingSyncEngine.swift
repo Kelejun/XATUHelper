@@ -109,7 +109,6 @@ enum ChaoxingSyncEngine {
                 .map(normalizeCourseName)
                 .filter { !$0.isEmpty }
         )
-        let retiredCutoff = now.addingTimeInterval(-30 * 86_400)
 
         var reasons: [String: ChaoxingCourseSyncReason] = [:]
         reasons.reserveCapacity(courses.count)
@@ -125,7 +124,7 @@ enum ChaoxingSyncEngine {
             } else if activeTaskCourseIDs.contains(course.courseID) {
                 reason = .activeTask
                 hasExplicitAnchor = true
-            } else if course.isRetired || (course.endDate.map { $0 < retiredCutoff } ?? false) {
+            } else if course.isRetired {
                 reason = .retired
             } else if includeAllActive {
                 reason = .fallbackRecent
@@ -336,6 +335,9 @@ enum ChaoxingSyncEngine {
                 if preserved.personID <= 0 {
                     preserved.personID = course.personID
                 }
+                preserved.courseName = course.courseName
+                preserved.clazzName = course.clazzName
+                preserved.isRetired = course.isRetired
                 resolvedProgress = preserved
             }
         }

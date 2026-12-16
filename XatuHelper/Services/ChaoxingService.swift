@@ -436,7 +436,7 @@ final class ChaoxingClient: @unchecked Sendable {
         return TimeInterval(days * 86_400 + hours * 3_600 + minutes * 60)
     }
 
-    /// 解析 `backclazzdata?view=json&rss=1` 课程列表 JSON；不对 `isretire` 做预过滤。
+    /// 解析 `backclazzdata?view=json&rss=1` 课程列表 JSON；以 `content.state == 1` 判定已结课（`isretire` 为退课相关字段而非结课标记），且不做预过滤。
     static func parseCourses(jsonData: Data) -> [ChaoxingCourseInfo] {
         guard let root = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any],
               let channels = root["channelList"] as? [[String: Any]] else {
@@ -449,28 +449,27 @@ final class ChaoxingClient: @unchecked Sendable {
         for channel in channels {
             guard let content = channel["content"] as? [String: Any] else { continue }
             let clazzID = readInt64(content["id"])
-            let personID = readInt64(content["cpi"])
+            let contentCPI = readInt64(content["cpi"])
+            let personID = contentCPI > 0 ? contentCPI : readInt64(channel["cpi"])
             let clazzName = (content["name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let isRetired = readInt64(content["isretire"]) == 1
+            // 超星 backclazzdata 中 content.state == 1 表示已结课，0 表示开课中；
+            // content.isretire 并非结课标记（未结课课程常为 1），不可用于判断结课。
+            let isRetired = readInt64(content["state"]) == 1
 
             var courseID: Int64 = 0
             var courseName = ""
-            var rawEndDate: Any? = content["enddate"]
             if let course = content["course"] as? [String: Any],
                let data = course["data"] as? [[String: Any]],
                let first = data.first {
                 courseID = readInt64(first["id"])
                 courseName = (first["name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                if rawEndDate == nil {
-                    rawEndDate = first["enddate"]
-                }
             }
 
             guard clazzID > 0, courseID > 0, personID > 0 else { continue }
             let key = "\(courseID)-\(clazzID)"
             guard seen.insert(key).inserted else { continue }
 
-            let endDate = parseOptionalEpochDate(rawEndDate)
+            let endDate = parseOptionalEpochDate(content["enddate"])
             let resolvedName = courseName.isEmpty ? clazzName : courseName
             list.append(ChaoxingCourseInfo(
                 courseID: courseID,

@@ -98,8 +98,10 @@ struct ChaoxingTests {
                 "id": 153050293,
                 "cpi": 500602665,
                 "name": "2026-2027-1-通信",
+                "state": 0,
+                "isretire": 1,
                 "course": {
-                  "data": [{ "id": 244459960, "name": "信号与系统" }]
+                  "data": [{ "id": 244459960, "name": "信号与系统", "enddate": 1700000000000 }]
                 }
               }
             },
@@ -108,7 +110,8 @@ struct ChaoxingTests {
                 "id": 888,
                 "cpi": 999,
                 "name": "已结课班级",
-                "isretire": 1,
+                "state": 1,
+                "isretire": 0,
                 "course": {
                   "data": [{ "id": 777, "name": "" }]
                 }
@@ -129,11 +132,13 @@ struct ChaoxingTests {
         precondition(courses.count == 2)
 
         // 三元组不错位：clazzId=content.id, courseId=course.data[0].id, personId=content.cpi
+        // state == 0 时即使 isretire == 1 或 course.data[0].enddate 过期，也不应误判为已结课
         precondition(courses[0].clazzID == 153050293)
         precondition(courses[0].courseID == 244459960)
         precondition(courses[0].personID == 500602665)
         precondition(courses[0].courseName == "信号与系统")
         precondition(courses[0].isRetired == false)
+        precondition(courses[0].endDate == nil)
         precondition(courses[0].coursePageURL == "https://mooc1-2.chaoxing.com/visit/stucoursemiddle?courseid=244459960&clazzid=153050293&vc=1&cpi=500602665")
 
         precondition(courses[1].courseName == "已结课班级")
@@ -545,10 +550,10 @@ struct ChaoxingTests {
         // 2. 74 门历史/活跃课程智能分类
         let now = Date(timeIntervalSince1970: 1_797_300_000)
         var courses: [ChaoxingCourseInfo] = [
-            ChaoxingCourseInfo(courseID: 1, clazzID: 101, personID: 1, clazzName: "26秋", courseName: "信号与系统A", isRetired: false),
+            ChaoxingCourseInfo(courseID: 1, clazzID: 101, personID: 1, clazzName: "26秋", courseName: "信号与系统A", isRetired: false, endDate: now.addingTimeInterval(-60 * 86_400)),
             ChaoxingCourseInfo(courseID: 2, clazzID: 102, personID: 1, clazzName: "26秋", courseName: "形式与政策", isRetired: false),
             ChaoxingCourseInfo(courseID: 3, clazzID: 103, personID: 1, clazzName: "24秋", courseName: "军事理论", isRetired: true),
-            ChaoxingCourseInfo(courseID: 4, clazzID: 104, personID: 1, clazzName: "25春", courseName: "已过期网课", isRetired: false, endDate: now.addingTimeInterval(-60 * 86_400)),
+            ChaoxingCourseInfo(courseID: 4, clazzID: 104, personID: 1, clazzName: "25春", courseName: "未结课但带旧截止时间的非课表课", isRetired: false, endDate: now.addingTimeInterval(-60 * 86_400)),
             ChaoxingCourseInfo(courseID: 5, clazzID: 105, personID: 1, clazzName: "26秋", courseName: "被用户关闭的课表课", isRetired: false),
             ChaoxingCourseInfo(courseID: 6, clazzID: 106, personID: 1, clazzName: "24春", courseName: "用户钉选的老课", isRetired: true)
         ]
@@ -571,7 +576,7 @@ struct ChaoxingTests {
         precondition(reasons["1-101"] == .currentTimetable)
         precondition(reasons["2-102"] == .activeTask)
         precondition(reasons["3-103"] == .retired)
-        precondition(reasons["4-104"] == .retired)
+        precondition(reasons["4-104"] == .inactiveHistory)
         precondition(reasons["5-105"] == .excluded)
         precondition(reasons["6-106"] == .pinned)
         precondition(reasons["7-107"] == .inactiveHistory)
