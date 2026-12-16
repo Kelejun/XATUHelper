@@ -292,8 +292,12 @@ final class AppState: ObservableObject {
     @Published private(set) var calendarSyncing = false
     @Published private(set) var calendarLastSyncedAt: Date?
     @Published private(set) var calendarSyncError: String?
+    @Published private(set) var reminderSyncing = false
+    @Published private(set) var reminderLastSyncedAt: Date?
+    @Published private(set) var reminderSyncError: String?
     private var notificationRefresh: Task<Void, Never>?
     private var calendarSyncTask: Task<Void, Never>?
+    private var reminderSyncTask: Task<Void, Never>?
     private let cas = CASService()
     private let eams = EamsService()
     private let graduate = GraduateService()
@@ -319,6 +323,8 @@ final class AppState: ObservableObject {
         }
         calendarLastSyncedAt = CalendarSyncSettings.lastSyncedAt
         calendarSyncError = CalendarSyncSettings.lastError
+        reminderLastSyncedAt = ReminderSyncSettings.lastSyncedAt
+        reminderSyncError = ReminderSyncSettings.lastError
 
         if Preferences.appMode == .standalone {
             activateStandaloneWorkspace(persistMode: false)
@@ -1953,11 +1959,62 @@ final class AppState: ObservableObject {
         }
     }
 
+    func syncRemindersIfNeeded() async {
+        guard !isDemoMode, isLoggedIn, ReminderSyncSettings.enabled else { return }
+        let generation = sessionGeneration
+        let previous = reminderSyncTask
+        let next = Task {
+            await previous?.value
+            await applyReminderSync(expectedGeneration: generation)
+        }
+        reminderSyncTask = next
+        await next.value
+    }
+
+    func removeManagedReminders() async -> String? {
+        let previous = reminderSyncTask
+        var failure: String?
+        let next = Task {
+            await previous?.value
+            reminderSyncing = true
+            defer { reminderSyncing = false }
+            failure = await ReminderSyncService.removeManagedList()
+            if failure == nil {
+                reminderSyncError = nil
+            } else {
+                reminderSyncError = failure
+            }
+        }
+        reminderSyncTask = next
+        await next.value
+        return failure
+    }
+
+    private func applyReminderSync(expectedGeneration: UUID) async {
+        guard !isDemoMode, isLoggedIn, expectedGeneration == sessionGeneration,
+              ReminderSyncSettings.enabled else { return }
+        reminderSyncing = true
+        defer { reminderSyncing = false }
+
+        let outcome = await ReminderSyncService.sync(scheduleItems: scheduleItems)
+        guard expectedGeneration == sessionGeneration else { return }
+        switch outcome {
+        case .synced(_, _, _, _, let syncedAt):
+            reminderLastSyncedAt = syncedAt
+            reminderSyncError = nil
+        case .permissionDenied:
+            reminderSyncError = "未获得系统提醒事项的完全访问权限。"
+        case .failed(let message):
+            reminderSyncError = message
+        }
+    }
+
     func startupRefreshIfNeeded() async {
         guard !isDemoMode else { return }
         guard isLoggedIn else { return }
         await rescheduleNotifications()
         await syncCalendarIfNeeded()
+        await syncRemindersIfNeeded()
         if isChaoxingConnected {
             Task { await self.syncChaoxing(force: false) }
         }
@@ -2716,6 +2773,7 @@ final class AppState: ObservableObject {
         Task {
             await rescheduleNotifications()
             await syncCalendarIfNeeded()
+            await syncRemindersIfNeeded()
         }
     }
 
@@ -2924,7 +2982,9 @@ final class AppState: ObservableObject {
                 measuredAt: result.measuredAt,
                 tasksSucceeded: true,
                 coursesSucceeded: true,
-                syncedCourseIDs: result.fetchedCourseIDs
+                syncedCourseIDs: result.fetchedCourseIDs,
+                activities: result.activities,
+                activitiesSucceeded: true
             )
             scheduleItems = scheduleStore.replaceItems(merged, account: account)
             chaoxingCourses = result.courses
@@ -2978,7 +3038,8 @@ final class AppState: ObservableObject {
                 courses: chaoxingCourses,
                 measuredAt: measuredAt,
                 tasksSucceeded: true,
-                coursesSucceeded: false
+                coursesSucceeded: false,
+                activitiesSucceeded: false
             )
             scheduleItems = scheduleStore.replaceItems(merged, account: account)
             chaoxingActiveTaskCourseIDs = activeIDs
@@ -3057,6 +3118,17 @@ final class AppState: ObservableObject {
                 clazzID: target.clazzID,
                 personID: target.personID
             )
+            let fid = ChaoxingCookieHelper.cookieValue(named: "fid", in: cookieHeader) ?? "0"
+            let uid = ChaoxingCookieHelper.cookieValue(named: "_uid", in: cookieHeader)
+            let courseActivities = (try? await client.fetchCourseActivities(
+                courseID: target.courseID,
+                clazzID: target.clazzID,
+                personID: target.personID,
+                courseName: target.courseName,
+                fid: fid,
+                uid: uid
+            )) ?? []
+
             let now = Date()
             var updated = target
             updated.pendingTaskPoints = points.pendingTotal
@@ -3074,18 +3146,20 @@ final class AppState: ObservableObject {
                 measuredAt: now,
                 tasksSucceeded: false,
                 coursesSucceeded: true,
-                syncedCourseIDs: [updated.id]
+                syncedCourseIDs: [updated.id],
+                activities: courseActivities,
+                activitiesSucceeded: true
             )
-            // 保留其他未被本次单课刷新覆盖的课程任务点条目
             let targetExtID = "course:\(updated.id)"
-            let otherCourseItems = scheduleItems.filter {
-                $0.source == .chaoxing && ($0.externalID?.hasPrefix("course:") == true) && $0.externalID != targetExtID
+            let activityExtIDs = Set(courseActivities.map { "\($0.kind.externalIDPrefix):\($0.activeID)" })
+            let updatedItems = merged.filter {
+                $0.externalID == targetExtID || ($0.externalID.map { activityExtIDs.contains($0) } ?? false)
             }
-            let updatedTargetItems = merged.filter { $0.externalID == targetExtID }
-            var combined = scheduleItems.filter { $0.externalID != targetExtID }
-            if !otherCourseItems.isEmpty || !updatedTargetItems.isEmpty {
-                combined.append(contentsOf: updatedTargetItems)
+            var combined = scheduleItems.filter { item in
+                guard let extID = item.externalID else { return true }
+                return extID != targetExtID && !activityExtIDs.contains(extID)
             }
+            combined.append(contentsOf: updatedItems)
             scheduleItems = scheduleStore.replaceItems(ScheduleStore.sorted(combined), account: account)
             saveChaoxingSnapshot(account: account)
             scheduleItemsDidChange()

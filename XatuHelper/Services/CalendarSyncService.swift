@@ -457,7 +457,330 @@ extension ScheduleItem {
             durationMinutes: durationMinutes,
             remainingTaskCount: remainingTaskCount,
             note: note,
-            isCompleted: isCompleted
+            isCompleted: isCompleted,
+            completedAt: completedAt,
+            displayTypeLabel: displayTypeLabel
         )
+    }
+}
+
+// MARK: - 系统提醒事项（待办）同步
+
+enum ReminderSyncSettings {
+    static let enabledKey = "reminderSync.enabled"
+    static let lastSyncedAtKey = "reminderSync.lastSyncedAt"
+    static let lastErrorKey = "reminderSync.lastError"
+    static let listIDKey = "reminderSync.listID"
+
+    static var enabled: Bool {
+        get { UserDefaults.standard.bool(forKey: enabledKey) }
+        set { UserDefaults.standard.set(newValue, forKey: enabledKey) }
+    }
+
+    static var lastSyncedAt: Date? {
+        get { UserDefaults.standard.object(forKey: lastSyncedAtKey) as? Date }
+        set { UserDefaults.standard.set(newValue, forKey: lastSyncedAtKey) }
+    }
+
+    static var lastError: String? {
+        get { UserDefaults.standard.string(forKey: lastErrorKey) }
+        set { UserDefaults.standard.set(newValue, forKey: lastErrorKey) }
+    }
+
+    static var listIdentifier: String? {
+        get { UserDefaults.standard.string(forKey: listIDKey) }
+        set {
+            if let newValue, !newValue.isEmpty {
+                UserDefaults.standard.set(newValue, forKey: listIDKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: listIDKey)
+            }
+        }
+    }
+}
+
+enum ReminderSyncService {
+    private static let runner = ReminderSyncRunner()
+
+    static func authorizationStatus() -> CalendarSyncAuthorization {
+        switch EKEventStore.authorizationStatus(for: .reminder) {
+        case .fullAccess:
+            return .fullAccess
+        case .notDetermined:
+            return .notDetermined
+        case .writeOnly, .denied, .restricted:
+            return .denied
+        @unknown default:
+            return .denied
+        }
+    }
+
+    static func requestFullAccess() async -> Bool {
+        await runner.requestFullAccess()
+    }
+
+    static func hasManagedList() async -> Bool {
+        await runner.hasManagedList()
+    }
+
+    static func sync(scheduleItems: [ScheduleItem]) async -> CalendarSyncOutcome {
+        await runner.sync(scheduleInputs: scheduleItems.map(\.calendarSyncInput))
+    }
+
+    static func removeManagedList() async -> String? {
+        await runner.removeManagedList()
+    }
+}
+
+private actor ReminderSyncRunner {
+    private var store = EKEventStore()
+
+    func requestFullAccess() async -> Bool {
+        do {
+            let granted = try await store.requestFullAccessToReminders()
+            if granted {
+                store = EKEventStore()
+            }
+            return granted
+        } catch {
+            return false
+        }
+    }
+
+    func hasManagedList() -> Bool {
+        guard ReminderSyncService.authorizationStatus() == .fullAccess else { return false }
+        store.reset()
+        return findExistingList() != nil
+    }
+
+    func sync(scheduleInputs: [CalendarScheduleInput]) async -> CalendarSyncOutcome {
+        guard ReminderSyncService.authorizationStatus() == .fullAccess else {
+            return .permissionDenied
+        }
+        store.reset()
+
+        let planned = ReminderSyncPlanner.planReminders(inputs: scheduleInputs)
+
+        do {
+            let list = try resolveOrCreateList()
+            let (existingItems, reminderMap) = await fetchExistingReminders(in: list)
+            let diff = ReminderSyncPlanner.diff(existing: existingItems, planned: planned)
+
+            if diff.hasChanges {
+                for id in diff.deletes {
+                    if let reminder = reminderMap[id] {
+                        try store.remove(reminder, commit: false)
+                    }
+                }
+                for item in diff.updates {
+                    if let reminder = reminderMap[item.identifier] {
+                        apply(item.reminder, to: reminder, in: list)
+                        try store.save(reminder, commit: false)
+                    }
+                }
+                for item in diff.creates {
+                    let reminder = EKReminder(eventStore: store)
+                    apply(item, to: reminder, in: list)
+                    try store.save(reminder, commit: false)
+                }
+                try store.commit()
+            }
+
+            let now = Date()
+            ReminderSyncSettings.lastSyncedAt = now
+            ReminderSyncSettings.lastError = nil
+            return .synced(
+                created: diff.creates.count,
+                updated: diff.updates.count,
+                deleted: diff.deletes.count,
+                total: planned.count,
+                syncedAt: now
+            )
+        } catch {
+            store.reset()
+            let message = error.localizedDescription
+            ReminderSyncSettings.lastError = message
+            return .failed(message)
+        }
+    }
+
+    func removeManagedList() async -> String? {
+        guard ReminderSyncService.authorizationStatus() == .fullAccess else {
+            ReminderSyncSettings.listIdentifier = nil
+            return nil
+        }
+        store.reset()
+        guard let list = findExistingList() else {
+            ReminderSyncSettings.listIdentifier = nil
+            return nil
+        }
+        do {
+            try store.removeCalendar(list, commit: true)
+            ReminderSyncSettings.listIdentifier = nil
+            ReminderSyncSettings.lastError = nil
+            return nil
+        } catch {
+            do {
+                let (_, reminderMap) = await fetchExistingReminders(in: list)
+                if !reminderMap.isEmpty {
+                    for reminder in reminderMap.values {
+                        try store.remove(reminder, commit: false)
+                    }
+                    try store.commit()
+                }
+                ReminderSyncSettings.listIdentifier = nil
+                ReminderSyncSettings.lastError = nil
+                return nil
+            } catch {
+                store.reset()
+                return error.localizedDescription
+            }
+        }
+    }
+
+    private func findExistingList() -> EKCalendar? {
+        if let savedID = ReminderSyncSettings.listIdentifier,
+           let list = store.calendar(withIdentifier: savedID),
+           list.allowsContentModifications {
+            return list
+        }
+        if let matched = store.calendars(for: .reminder).first(where: {
+            $0.title == ReminderSyncPlanner.listTitle && $0.allowsContentModifications
+        }) {
+            ReminderSyncSettings.listIdentifier = matched.calendarIdentifier
+            return matched
+        }
+        return nil
+    }
+
+    private func resolveOrCreateList() throws -> EKCalendar {
+        if let existing = findExistingList() {
+            if existing.title != ReminderSyncPlanner.listTitle {
+                existing.title = ReminderSyncPlanner.listTitle
+                try? store.saveCalendar(existing, commit: true)
+            }
+            return existing
+        }
+
+        let candidates = candidateReminderSources()
+        var lastError: Error?
+        for source in candidates {
+            let list = EKCalendar(for: .reminder, eventStore: store)
+            list.title = ReminderSyncPlanner.listTitle
+            list.cgColor = UIColor.systemTeal.cgColor
+            list.source = source
+            do {
+                try store.saveCalendar(list, commit: true)
+                ReminderSyncSettings.listIdentifier = list.calendarIdentifier
+                return list
+            } catch {
+                lastError = error
+            }
+        }
+
+        if let lastError {
+            throw lastError
+        }
+        throw NSError(
+            domain: "ReminderSyncService",
+            code: 1,
+            userInfo: [NSLocalizedDescriptionKey: "未找到可用的系统提醒事项账户，请检查系统提醒事项设置。"]
+        )
+    }
+
+    private func candidateReminderSources() -> [EKSource] {
+        let writable = store.sources.filter { source in
+            source.sourceType != .subscribed && source.sourceType != .birthdays
+        }
+        var ordered: [EKSource] = []
+        var seen: Set<String> = []
+        func append(_ source: EKSource?) {
+            guard let source,
+                  source.sourceType != .subscribed,
+                  source.sourceType != .birthdays,
+                  seen.insert(source.sourceIdentifier).inserted else { return }
+            ordered.append(source)
+        }
+
+        append(store.defaultCalendarForNewReminders()?.source)
+        for source in writable where source.sourceType == .calDAV && source.title.localizedCaseInsensitiveContains("icloud") {
+            append(source)
+        }
+        for source in writable where source.sourceType == .calDAV {
+            append(source)
+        }
+        for source in writable where source.sourceType == .local {
+            append(source)
+        }
+        for source in writable {
+            append(source)
+        }
+        return ordered
+    }
+
+    private func fetchExistingReminders(
+        in list: EKCalendar
+    ) async -> ([ExistingReminder], [String: EKReminder]) {
+        let predicate = store.predicateForReminders(in: [list])
+        let fetched: [EKReminder] = await withCheckedContinuation { continuation in
+            store.fetchReminders(matching: predicate) { reminders in
+                continuation.resume(returning: reminders ?? [])
+            }
+        }
+        var map: [String: EKReminder] = [:]
+        var items: [ExistingReminder] = []
+        let campusCalendar = ExamRecord.campusCalendar
+
+        for reminder in fetched {
+            let id = reminder.calendarItemIdentifier
+            guard !id.isEmpty, map[id] == nil else { continue }
+            map[id] = reminder
+
+            let dueDate: Date? = {
+                guard let comps = reminder.dueDateComponents else { return nil }
+                var resolvedComps = comps
+                if resolvedComps.calendar == nil { resolvedComps.calendar = campusCalendar }
+                if resolvedComps.timeZone == nil { resolvedComps.timeZone = campusCalendar.timeZone }
+                return resolvedComps.date ?? campusCalendar.date(from: resolvedComps)
+            }()
+
+            items.append(ExistingReminder(
+                identifier: id,
+                syncKey: ReminderSyncPlanner.syncKey(from: reminder.url),
+                title: reminder.title ?? "",
+                notes: reminder.notes ?? "",
+                dueDate: dueDate,
+                isCompleted: reminder.isCompleted,
+                priority: reminder.priority
+            ))
+        }
+        return (items, map)
+    }
+
+    private func apply(_ planned: PlannedReminder, to reminder: EKReminder, in list: EKCalendar) {
+        let campusCalendar = ExamRecord.campusCalendar
+        reminder.calendar = list
+        reminder.title = planned.title
+        reminder.notes = planned.notes
+        reminder.url = planned.syncURL
+        reminder.priority = planned.priority
+        reminder.isCompleted = planned.isCompleted
+        reminder.completionDate = planned.isCompleted ? (planned.completionDate ?? Date()) : nil
+
+        if let due = planned.dueDate {
+            var comps = campusCalendar.dateComponents([.year, .month, .day, .hour, .minute], from: due)
+            comps.calendar = campusCalendar
+            comps.timeZone = campusCalendar.timeZone
+            reminder.dueDateComponents = comps
+        } else {
+            reminder.dueDateComponents = nil
+        }
+
+        if let alarms = reminder.alarms, !alarms.isEmpty {
+            for alarm in alarms {
+                reminder.removeAlarm(alarm)
+            }
+        }
+        reminder.alarms = nil
     }
 }

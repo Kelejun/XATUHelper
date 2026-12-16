@@ -18,6 +18,7 @@ enum ChaoxingSyncEngine {
         var homework: [ChaoxingRawTask]
         var exams: [ChaoxingRawTask]
         var courses: [ChaoxingCourseProgress]
+        var activities: [ChaoxingRawActivity]
         var warnings: [String]
         var measuredAt: Date
         var activeTaskCourseIDs: Set<Int64>
@@ -194,11 +195,14 @@ enum ChaoxingSyncEngine {
         }
 
         var fetchedResults: [Int: ChaoxingCourseProgress] = [:]
+        var fetchedActivities: [Int: [ChaoxingRawActivity]] = [:]
         var warnings: [String] = []
         let totalTargets = targetIndices.count
+        let fid = ChaoxingCookieHelper.cookieValue(named: "fid", in: cookieHeader) ?? "0"
+        let uid = ChaoxingCookieHelper.cookieValue(named: "_uid", in: cookieHeader)
 
         if totalTargets > 0 {
-            try await withThrowingTaskGroup(of: (Int, ChaoxingCourseProgress?, String?).self) { group in
+            try await withThrowingTaskGroup(of: (Int, ChaoxingCourseProgress?, [ChaoxingRawActivity], [String]).self) { group in
                 var nextOffset = 0
                 let initialBatch = min(maxConcurrentCourseFetches, totalTargets)
                 for _ in 0..<initialBatch {
@@ -211,21 +215,26 @@ enum ChaoxingSyncEngine {
                             index: index,
                             course: course,
                             cached: cached,
+                            fid: fid,
+                            uid: uid,
                             client: client
                         )
                     }
                 }
 
                 var completed = 0
-                while let (index, progress, warning) = try await group.next() {
+                while let (index, progress, courseActivities, courseWarnings) = try await group.next() {
                     completed += 1
                     let course = courses[index]
-                    onProgress?("正在读取课程任务点 \(completed)/\(totalTargets)：\(course.courseName)")
+                    onProgress?("正在读取课程任务与活动 \(completed)/\(totalTargets)：\(course.courseName)")
                     if let progress {
                         fetchedResults[index] = progress
                     }
-                    if let warning {
-                        warnings.append(warning)
+                    if !courseActivities.isEmpty {
+                        fetchedActivities[index] = courseActivities
+                    }
+                    if !courseWarnings.isEmpty {
+                        warnings.append(contentsOf: courseWarnings)
                     }
 
                     if nextOffset < totalTargets {
@@ -239,6 +248,8 @@ enum ChaoxingSyncEngine {
                                 index: nextIndex,
                                 course: nextCourse,
                                 cached: nextCached,
+                                fid: fid,
+                                uid: uid,
                                 client: client
                             )
                         }
@@ -250,8 +261,12 @@ enum ChaoxingSyncEngine {
         let measuredAt = Date()
         var progressList: [ChaoxingCourseProgress] = []
         progressList.reserveCapacity(courses.count)
+        var allActivities: [ChaoxingRawActivity] = []
 
         for (index, course) in courses.enumerated() {
+            if let courseActivities = fetchedActivities[index] {
+                allActivities.append(contentsOf: courseActivities)
+            }
             if let fetched = fetchedResults[index] {
                 var stamped = fetched
                 stamped.lastCheckedAt = measuredAt
@@ -276,6 +291,7 @@ enum ChaoxingSyncEngine {
             homework: homework,
             exams: exams,
             courses: progressList,
+            activities: allActivities,
             warnings: warnings,
             measuredAt: measuredAt,
             activeTaskCourseIDs: activeIDs,
@@ -288,16 +304,21 @@ enum ChaoxingSyncEngine {
         index: Int,
         course: ChaoxingCourseInfo,
         cached: ChaoxingCourseProgress?,
+        fid: String,
+        uid: String?,
         client: ChaoxingClient
-    ) async throws -> (Int, ChaoxingCourseProgress?, String?) {
+    ) async throws -> (Int, ChaoxingCourseProgress?, [ChaoxingRawActivity], [String]) {
         try Task.checkCancellation()
+        var warnings: [String] = []
+        var resolvedProgress: ChaoxingCourseProgress?
+
         do {
             let points = try await client.fetchPendingTaskPoints(
                 courseID: course.courseID,
                 clazzID: course.clazzID,
                 personID: course.personID
             )
-            let progress = ChaoxingCourseProgress(
+            resolvedProgress = ChaoxingCourseProgress(
                 courseID: course.courseID,
                 clazzID: course.clazzID,
                 personID: course.personID,
@@ -307,19 +328,35 @@ enum ChaoxingSyncEngine {
                 pendingTaskPoints: points.pendingTotal,
                 leaves: points.leaves
             )
-            return (index, progress, nil)
         } catch ChaoxingError.authExpired {
             throw ChaoxingError.authExpired
         } catch {
-            let warning = "\(course.courseName)：任务点读取失败（\(error.localizedDescription)）"
+            warnings.append("\(course.courseName)：任务点读取失败（\(error.localizedDescription)）")
             if var preserved = cached {
                 if preserved.personID <= 0 {
                     preserved.personID = course.personID
                 }
-                return (index, preserved, warning)
+                resolvedProgress = preserved
             }
-            return (index, nil, warning)
         }
+
+        var activities: [ChaoxingRawActivity] = []
+        do {
+            activities = try await client.fetchCourseActivities(
+                courseID: course.courseID,
+                clazzID: course.clazzID,
+                personID: course.personID,
+                courseName: course.courseName,
+                fid: fid,
+                uid: uid
+            )
+        } catch ChaoxingError.authExpired {
+            throw ChaoxingError.authExpired
+        } catch {
+            warnings.append("\(course.courseName)：分组/讨论读取失败（\(error.localizedDescription)）")
+        }
+
+        return (index, resolvedProgress, activities, warnings)
     }
 
     /// 将学习通同步结果与既有日程合并，保留全部手动条目、用户备注和手动完成状态。
@@ -331,19 +368,24 @@ enum ChaoxingSyncEngine {
         measuredAt: Date,
         tasksSucceeded: Bool,
         coursesSucceeded: Bool,
-        syncedCourseIDs: Set<String>? = nil
+        syncedCourseIDs: Set<String>? = nil,
+        activities: [ChaoxingRawActivity] = [],
+        activitiesSucceeded: Bool = true
     ) -> [ScheduleItem] {
         var result: [ScheduleItem] = existingItems.filter { $0.source == .manual }
 
         var existingByExternalID: [String: ScheduleItem] = [:]
         var oldTaskItems: [ScheduleItem] = []
         var oldCourseItems: [ScheduleItem] = []
+        var oldActivityItems: [ScheduleItem] = []
 
         for item in existingItems where item.source == .chaoxing {
             if let extID = item.externalID, !extID.isEmpty {
                 existingByExternalID[extID] = item
                 if extID.hasPrefix("course:") {
                     oldCourseItems.append(item)
+                } else if extID.hasPrefix("group:") || extID.hasPrefix("discuss:") {
+                    oldActivityItems.append(item)
                 } else {
                     oldTaskItems.append(item)
                 }
@@ -497,6 +539,94 @@ enum ChaoxingSyncEngine {
             }
         } else {
             result.append(contentsOf: oldCourseItems)
+        }
+
+        if activitiesSucceeded {
+            let recentEndedCutoff = measuredAt.addingTimeInterval(-7 * 86_400)
+            var seenActivityExtIDs = Set<String>()
+            for activity in activities {
+                let prefix = activity.kind.externalIDPrefix
+                let extID = "\(prefix):\(activity.activeID)"
+                guard seenActivityExtIDs.insert(extID).inserted else { continue }
+
+                let existing = existingByExternalID[extID]
+                if existing == nil && activity.status == .completed {
+                    if let endDate = activity.endDate, endDate < recentEndedCutoff {
+                        continue
+                    }
+                    if activity.endDate == nil {
+                        continue
+                    }
+                }
+
+                let remoteDeadline = activity.endDate ?? activity.remainingSeconds.map { measuredAt.addingTimeInterval($0) }
+                let remoteRemaining = remoteDeadline.map { $0.timeIntervalSince(measuredAt) }
+                let preserveManualDeadline = existing?.manualDeadline == true
+                let computedDeadline: Date?
+                let anchor: Date?
+                let remaining: TimeInterval?
+
+                if preserveManualDeadline {
+                    computedDeadline = existing?.deadline
+                    if let remoteRemaining {
+                        anchor = measuredAt
+                        remaining = remoteRemaining
+                    } else if activity.status.isStudentActionDone {
+                        anchor = existing?.deadlineAnchor
+                        remaining = existing?.remainingSecondsAtSync
+                    } else {
+                        anchor = nil
+                        remaining = nil
+                    }
+                } else if let remoteDeadline, let remoteRemaining {
+                    computedDeadline = remoteDeadline
+                    anchor = measuredAt
+                    remaining = remoteRemaining
+                } else if activity.status.isStudentActionDone {
+                    computedDeadline = existing?.deadline
+                    anchor = existing?.deadlineAnchor
+                    remaining = existing?.remainingSecondsAtSync
+                } else {
+                    computedDeadline = nil
+                    anchor = nil
+                    remaining = nil
+                }
+
+                let remoteDone = activity.status.isStudentActionDone
+                let manualDone = existing?.manualCompleted ?? false
+                let isCompleted = manualDone ? true : remoteDone
+                let completedAt: Date? = isCompleted ? (existing?.completedAt ?? measuredAt) : nil
+
+                result.append(ScheduleItem(
+                    id: existing?.id ?? "cx-\(prefix)-\(activity.activeID)",
+                    kind: .homework,
+                    title: activity.title,
+                    courseName: activity.courseName,
+                    startDate: existing?.startDate ?? activity.startDate,
+                    endDate: existing?.endDate,
+                    deadline: computedDeadline,
+                    deadlineAnchor: anchor,
+                    remainingSecondsAtSync: remaining,
+                    remoteStatusText: activity.rawStatus,
+                    isAllDay: false,
+                    location: "学习通",
+                    seat: "",
+                    durationMinutes: existing?.durationMinutes,
+                    remainingTaskCount: nil,
+                    note: existing?.note ?? "",
+                    isCompleted: isCompleted,
+                    completedAt: completedAt,
+                    manualCompleted: manualDone,
+                    manualDeadline: preserveManualDeadline,
+                    source: .chaoxing,
+                    externalID: extID,
+                    sourceURL: activity.sourceURL,
+                    createdAt: existing?.createdAt ?? measuredAt,
+                    updatedAt: measuredAt
+                ))
+            }
+        } else {
+            result.append(contentsOf: oldActivityItems)
         }
 
         return ScheduleStore.sorted(result)

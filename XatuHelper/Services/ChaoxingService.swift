@@ -110,6 +110,19 @@ enum ChaoxingCookieHelper {
         return (normalized, uid)
     }
 
+    /// 从持久化的 Cookie 头中按名称提取指定键值（例如 `_uid`、`fid`）。
+    static func cookieValue(named name: String, in cookieHeader: String) -> String? {
+        for rawPart in cookieHeader.components(separatedBy: ";") {
+            let part = rawPart.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let eqIndex = part.firstIndex(of: "=") else { continue }
+            let key = String(part[..<eqIndex]).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard key == name else { continue }
+            let val = String(part[part.index(after: eqIndex)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !val.isEmpty { return val }
+        }
+        return nil
+    }
+
     /// 把持久化 Cookie 头还原为 `.chaoxing.com` 作用域的 `HTTPCookie`，供内嵌 WebView 注入。
     static func makeHTTPCookies(from cookieHeader: String) -> [HTTPCookie] {
         let parts = cookieHeader.components(separatedBy: ";")
@@ -183,6 +196,69 @@ final class ChaoxingClient: @unchecked Sendable {
         }
         let html = try await getString(url: url, referer: "https://mooc1-2.chaoxing.com/")
         return Self.parseTaskPoints(html: html)
+    }
+
+    /// 抓取单门课程「任务」页内的分组任务（activeType=35）与主题讨论（activeType=5），并按需核对真实提交状态与跳转链接。
+    func fetchCourseActivities(
+        courseID: Int64,
+        clazzID: Int64,
+        personID: Int64,
+        courseName: String,
+        fid: String,
+        uid: String?
+    ) async throws -> [ChaoxingRawActivity] {
+        guard let listURL = ChaoxingURLs.activeList(courseID: courseID, clazzID: clazzID, fid: fid) else {
+            return []
+        }
+        let data = try await getData(url: listURL, referer: "https://mobilelearn.chaoxing.com/")
+        var activities = Self.parseCourseActivities(
+            jsonData: data,
+            courseID: courseID,
+            clazzID: clazzID,
+            courseName: courseName,
+            fid: fid,
+            personID: personID
+        )
+
+        for idx in activities.indices where activities[idx].status == .notStarted {
+            try Task.checkCancellation()
+            switch activities[idx].kind {
+            case .groupTask:
+                guard let uid, !uid.isEmpty,
+                      let infoURL = ChaoxingURLs.groupTaskMyInfo(activeID: activities[idx].activeID, puid: uid) else {
+                    continue
+                }
+                do {
+                    let infoData = try await getData(url: infoURL, referer: "https://mobilelearn.chaoxing.com/")
+                    let check = Self.parseGroupTaskSubmissionStatus(jsonData: infoData)
+                    if check.submitted {
+                        activities[idx].status = .completed
+                        activities[idx].rawStatus = check.isMarked ? "分组任务 · 已批阅" : "分组任务 · 已提交"
+                    }
+                } catch ChaoxingError.authExpired {
+                    throw ChaoxingError.authExpired
+                } catch {
+                    // 单条分组详情失败时保留“未提交”兜底，不中断课程同步
+                }
+
+            case .topicDiscuss:
+                guard let topicURL = ChaoxingURLs.topicDiscussInfo(activeID: activities[idx].activeID) else {
+                    continue
+                }
+                do {
+                    let topicData = try await getData(url: topicURL, referer: "https://mobilelearn.chaoxing.com/")
+                    if let resolvedURL = Self.parseTopicDiscussURL(jsonData: topicData, personID: personID) {
+                        activities[idx].sourceURL = resolvedURL
+                    }
+                } catch ChaoxingError.authExpired {
+                    throw ChaoxingError.authExpired
+                } catch {
+                    // 主题讨论跳转信息失败时保留课程任务列表兜底链接
+                }
+            }
+        }
+
+        return activities
     }
 
     /// 探测当前 Cookie 是否真实有效（请求课程列表 JSON 并检查 `channelList`）。
@@ -486,6 +562,133 @@ final class ChaoxingClient: @unchecked Sendable {
 
         let total = leaves.reduce(0) { $0 + $1.pendingCount }
         return (total, leaves)
+    }
+
+    /// 解析课程任务流 JSON（`mobilelearn.chaoxing.com/v2/apis/active/student/activelist`），提取分组任务（35）与主题讨论（5）。
+    static func parseCourseActivities(
+        jsonData: Data,
+        courseID: Int64,
+        clazzID: Int64,
+        courseName: String,
+        fid: String,
+        personID: Int64
+    ) -> [ChaoxingRawActivity] {
+        guard let root = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any],
+              let dataObj = root["data"] as? [String: Any],
+              let activeList = dataObj["activeList"] as? [[String: Any]] else {
+            return []
+        }
+
+        var results: [ChaoxingRawActivity] = []
+        var seen = Set<Int64>()
+
+        for item in activeList {
+            let activeID = readInt64(item["id"])
+            guard activeID > 0, seen.insert(activeID).inserted else { continue }
+
+            let activeType = readInt64(item["activeType"])
+            let resolvedType = activeType > 0 ? activeType : readInt64(item["type"])
+            let kind: ChaoxingActivityKind
+            switch resolvedType {
+            case 35: kind = .groupTask
+            case 5: kind = .topicDiscuss
+            default: continue
+            }
+
+            let rawTitle = (item["nameOne"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = decodeHTMLEntities(rawTitle.isEmpty ? kind.label : rawTitle)
+            let rawRemaining = (item["nameFour"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let statusNum = readInt64(item["status"])
+            let startDate = parseOptionalEpochDate(item["startTime"])
+            let endDate = parseOptionalEpochDate(item["endTime"])
+
+            let status: ChaoxingTaskStatus
+            let rawStatus: String
+            if statusNum == 2 {
+                status = .completed
+                rawStatus = "\(kind.label) · 已结束"
+            } else {
+                status = .notStarted
+                rawStatus = kind == .groupTask ? "分组任务 · 未提交" : "主题讨论 · 进行中"
+            }
+
+            let fallbackURL: String = {
+                switch kind {
+                case .groupTask:
+                    return ChaoxingURLs.groupTaskDetail(activeID: activeID, courseID: courseID, clazzID: clazzID, fid: fid)
+                case .topicDiscuss:
+                    return ChaoxingURLs.activeListPage(courseID: courseID, clazzID: clazzID, personID: personID)
+                }
+            }()
+
+            results.append(ChaoxingRawActivity(
+                activeID: activeID,
+                courseID: courseID,
+                clazzID: clazzID,
+                courseName: courseName,
+                kind: kind,
+                title: title,
+                rawStatus: rawStatus,
+                status: status,
+                startDate: startDate,
+                endDate: endDate,
+                remainingSeconds: parseRemaining(rawRemaining),
+                sourceURL: fallbackURL
+            ))
+        }
+
+        return results
+    }
+
+    /// 解析分组任务详情（`getMyGroupInfo`）中的小组或个人真实提交状态。
+    static func parseGroupTaskSubmissionStatus(jsonData: Data) -> (submitted: Bool, isMarked: Bool) {
+        guard let root = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any],
+              let dataObj = root["data"] as? [String: Any] else {
+            return (false, false)
+        }
+
+        let groupInfo = dataObj["taskGroupInfo"] as? [String: Any]
+        let userAttend = dataObj["pptUserAttend"] as? [String: Any]
+
+        let hasGroupSubmitTime = hasNonEmptyValue(groupInfo?["submitTime"])
+        let groupSubmitted = readInt64(groupInfo?["submitStatus"]) > 0
+            || readInt64(groupInfo?["stusubnum"]) > 0
+            || hasGroupSubmitTime
+
+        let hasUserSubmitTime = hasNonEmptyValue(userAttend?["submittime"])
+        let userSubmitted = readInt64(userAttend?["status"]) > 0 || hasUserSubmitTime
+
+        let isMarked = readInt64(groupInfo?["ifMark"]) > 0 || readInt64(groupInfo?["ifMarkGroup"]) > 0
+        return (groupSubmitted || userSubmitted, isMarked)
+    }
+
+    /// 解析主题讨论详情（`getTopicDiscussInfo`）的跳转 URL，并补全 `cpi`。
+    static func parseTopicDiscussURL(jsonData: Data, personID: Int64) -> String? {
+        guard let root = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any],
+              let dataObj = root["data"] as? [String: Any],
+              var rawURL = (dataObj["topicV3Url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !rawURL.isEmpty else {
+            return nil
+        }
+        if personID > 0 {
+            if rawURL.contains("cpi=&") {
+                rawURL = rawURL.replacingOccurrences(of: "cpi=&", with: "cpi=\(personID)&")
+            } else if rawURL.hasSuffix("cpi=") {
+                rawURL += "\(personID)"
+            }
+        }
+        return rawURL
+    }
+
+    private static func hasNonEmptyValue(_ raw: Any?) -> Bool {
+        guard let raw, !(raw is NSNull) else { return false }
+        if let str = raw as? String {
+            return !str.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        if let num = raw as? NSNumber {
+            return num.int64Value > 0
+        }
+        return true
     }
 
     // MARK: - 私有辅助

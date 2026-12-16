@@ -217,7 +217,7 @@ struct CalendarSyncTests {
         precondition(windows.first!.start <= makeDate(2025, 11, 30))
         precondition(windows.last!.end >= makeDate(2032, 6, 1, 11, 0))
 
-        // 5. 二期日程 / 自定义考试 / DDL 写入系统日历规划
+        // 5. 日历仅同步日程与自定义考试；所有待办（作业 / 线上考试 / 线上学习）不写入日历，改写系统提醒事项
         let scheduleInputs: [CalendarScheduleInput] = [
             CalendarScheduleInput(
                 id: "ev-1",
@@ -233,14 +233,36 @@ struct CalendarSyncTests {
                 title: "算法作业",
                 courseName: "算法设计与分析",
                 deadline: makeDate(2026, 12, 16, 23, 59),
-                location: "学习通"
+                location: "学习通",
+                displayTypeLabel: "作业"
             ),
             CalendarScheduleInput(
                 id: "hw-done",
                 kind: .homework,
                 title: "已完成作业",
                 deadline: makeDate(2026, 12, 16, 20, 0),
-                isCompleted: true
+                isCompleted: true,
+                completedAt: makeDate(2026, 12, 16, 18, 0),
+                displayTypeLabel: "作业"
+            ),
+            CalendarScheduleInput(
+                id: "oex-1",
+                kind: .onlineExam,
+                title: "形势与政策机考",
+                courseName: "形势与政策",
+                deadline: makeDate(2026, 12, 17, 22, 0),
+                location: "学习通",
+                durationMinutes: 60,
+                displayTypeLabel: "线上考"
+            ),
+            CalendarScheduleInput(
+                id: "study-1",
+                kind: .onlineStudy,
+                title: "操作系统 任务点",
+                courseName: "操作系统",
+                location: "学习通",
+                remainingTaskCount: 5,
+                displayTypeLabel: "线上课"
             ),
             CalendarScheduleInput(
                 id: "cex-1",
@@ -262,18 +284,72 @@ struct CalendarSyncTests {
             includeCourses: true,
             includeExams: true,
             includeScheduleItems: true,
+            includeOnlineExams: true,
             manageScheduleSlot: true
         )
         precondition(separateWithSchedule.activeBuckets.map(\.slot) == [.courses, .exams, .schedule])
-        precondition(separateWithSchedule.activeBuckets[1].events.count == 4) // 3 official + 1 customExam
+        precondition(separateWithSchedule.activeBuckets[1].events.count == 4) // 3 official + 1 customExam (onlineExam excluded)
         let scheduleBucketEvents = separateWithSchedule.activeBuckets[2].events
-        precondition(scheduleBucketEvents.count == 2) // ev-1 + hw-1 (hw-done excluded)
-        precondition(scheduleBucketEvents.contains { $0.title == "项目评审" && $0.location == "教2-102" })
-        precondition(scheduleBucketEvents.contains {
-            $0.title == "作业截止：算法作业"
-                && $0.startDate == makeDate(2026, 12, 16, 23, 29)
-                && $0.endDate == makeDate(2026, 12, 16, 23, 59)
-        })
+        precondition(scheduleBucketEvents.count == 1) // 仅保留 ev-1，待办不写日历
+        precondition(scheduleBucketEvents[0].title == "项目评审" && scheduleBucketEvents[0].location == "教2-102")
+
+        // 6. 系统提醒事项（ReminderSyncPlanner）规划与增量 Diff
+        let plannedReminders = ReminderSyncPlanner.planReminders(inputs: scheduleInputs)
+        precondition(plannedReminders.count == 4) // hw-1, oex-1, study-1, hw-done（排除 ev-1 与 cex-1）
+
+        let hwPlanned = plannedReminders.first(where: { $0.title == "算法作业" })!
+        precondition(hwPlanned.dueDate == makeDate(2026, 12, 16, 23, 59))
+        precondition(!hwPlanned.isCompleted)
+        precondition(hwPlanned.notes.contains("类型：作业") && hwPlanned.notes.contains("课程：算法设计与分析"))
+        precondition(ReminderSyncPlanner.syncKey(from: hwPlanned.syncURL) == hwPlanned.syncKey)
+
+        let studyPlanned = plannedReminders.first(where: { $0.title == "操作系统 任务点" })!
+        precondition(studyPlanned.dueDate == nil)
+        precondition(studyPlanned.notes.contains("剩余 5 个任务点"))
+
+        let examPlanned = plannedReminders.first(where: { $0.title == "形势与政策机考" })!
+        precondition(examPlanned.priority == 1)
+        precondition(examPlanned.notes.contains("限时 60 分钟"))
+
+        let donePlanned = plannedReminders.first(where: { $0.title == "已完成作业" })!
+        precondition(donePlanned.isCompleted == true)
+        precondition(donePlanned.completionDate == makeDate(2026, 12, 16, 18, 0))
+
+        let existingReminders: [ExistingReminder] = [
+            ExistingReminder(
+                identifier: "rem-hw-1",
+                syncKey: hwPlanned.syncKey,
+                title: hwPlanned.title,
+                notes: hwPlanned.notes,
+                dueDate: hwPlanned.dueDate,
+                isCompleted: false,
+                priority: 0
+            ),
+            ExistingReminder(
+                identifier: "rem-oex-1",
+                syncKey: examPlanned.syncKey,
+                title: examPlanned.title,
+                notes: "旧备注",
+                dueDate: examPlanned.dueDate,
+                isCompleted: false,
+                priority: 0
+            ),
+            ExistingReminder(
+                identifier: "rem-stale",
+                syncKey: "obsolete-key",
+                title: "已删除待办",
+                notes: "",
+                dueDate: nil,
+                isCompleted: false,
+                priority: 0
+            )
+        ]
+
+        let reminderDiff = ReminderSyncPlanner.diff(existing: existingReminders, planned: plannedReminders)
+        precondition(reminderDiff.unchangedCount == 1)
+        precondition(reminderDiff.updates.count == 1 && reminderDiff.updates[0].identifier == "rem-oex-1")
+        precondition(reminderDiff.creates.count == 2)
+        precondition(reminderDiff.deletes == ["rem-stale"])
 
         print("CalendarSyncTests passed")
     }

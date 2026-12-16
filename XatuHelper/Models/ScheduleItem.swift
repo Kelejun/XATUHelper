@@ -220,6 +220,15 @@ struct ScheduleItem: Identifiable, Codable, Hashable {
         updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
     }
 
+    /// 用于展示的细分类别标签（区分学习通分组任务、主题讨论与普通作业）。
+    var displayTypeLabel: String {
+        if let extID = externalID {
+            if extID.hasPrefix("group:") { return "分组任务" }
+            if extID.hasPrefix("discuss:") { return "主题讨论" }
+        }
+        return kind.shortLabel
+    }
+
     /// 实际生效的截止时间：手动覆盖时严格采用显式截止时间（含清空为 nil）；否则优先显式截止时间，其次由“基准时刻 + 同步时相对剩余时间”推算。
     var resolvedDeadline: Date? {
         if manualDeadline {
@@ -481,7 +490,7 @@ enum ScheduleDisplayMode: String, CaseIterable, Hashable, Identifiable {
     var label: String {
         switch self {
         case .day: return "日程"
-        case .deadlines: return "DDL"
+        case .deadlines: return "待办"
         }
     }
 }

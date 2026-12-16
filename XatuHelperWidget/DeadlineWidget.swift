@@ -31,7 +31,7 @@ struct DeadlineWidget: Widget {
             DeadlineWidgetView(entry: entry)
                 .containerBackground(for: .widget) { WidgetBackdrop(tint: .orange) }
         }
-        .configurationDisplayName("DDL 与待办")
+        .configurationDisplayName("待办事项")
         .description("查看即将截止的作业、线上考试和学习任务。")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryCircular, .accessoryInline])
     }
@@ -80,14 +80,14 @@ struct DeadlineWidgetView: View {
     }
 
     private var inlineText: String {
-        guard let first = deadlines.first else { return "暂无待办 DDL" }
+        guard let first = deadlines.first else { return "暂无待办" }
         return "\(relativeText(for: first)) · \(first.title)"
     }
 
     private var lockScreenRectangular: some View {
         Group {
             if let first = deadlines.first {
-                let heading = overdueCount > 0 ? "DDL · 已逾期 \(overdueCount)" : "近期 DDL · \(deadlines.count)"
+                let heading = overdueCount > 0 ? "待办 · 已逾期 \(overdueCount)" : "近期待办 · \(deadlines.count)"
                 let subtitle = [
                     first.courseName.isEmpty ? nil : first.courseName,
                     relativeText(for: first)
@@ -114,7 +114,7 @@ struct DeadlineWidgetView: View {
                     HStack(spacing: 4) {
                         Image(systemName: icon)
                             .accessibilityHidden(true)
-                        Text("近期 DDL")
+                        Text("近期待办")
                     }
                     .font(.caption.weight(.bold))
                     .widgetAccentable()
@@ -177,7 +177,7 @@ struct DeadlineWidgetView: View {
                 Image(systemName: "checkmark.seal.fill")
                     .font(.system(size: 27, weight: .light))
                     .foregroundStyle(.teal)
-                Text("暂无待办 DDL")
+                Text("暂无待办")
                     .font(.system(size: 15, weight: .semibold))
                     .padding(.top, 8)
                     .lineLimit(1)
@@ -201,7 +201,7 @@ struct DeadlineWidgetView: View {
                         .font(.system(size: 26, weight: .light))
                         .foregroundStyle(.teal)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("暂无待办 DDL")
+                        Text("暂无待办")
                             .font(.system(size: 15, weight: .semibold))
                         Text("可以在 App 内添加作业或同步学习通任务")
                             .font(.system(size: 11))
@@ -247,7 +247,7 @@ struct DeadlineWidgetView: View {
                 .foregroundStyle(overdueCount > 0 ? Color.red : Color.orange)
                 .frame(width: 13, height: 14)
                 .accessibilityHidden(true)
-            Text("近期 DDL")
+            Text("近期待办")
                 .foregroundStyle(.secondary)
             Spacer(minLength: 4)
             if !deadlines.isEmpty {

@@ -116,7 +116,9 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>签到时需要读取当前位置，定位签到时使用。</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>用于将当前学期的课程与考试写入系统日历，并在数据变动时自动更新。</string>
+	<string>用于将当前学期的课程、考试与日程写入系统日历，并在数据变动时自动更新。</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>用于将作业、线上考试和学习任务等待办写入系统提醒事项，并在完成或变动时自动同步。</string>
 	<key>NSCameraUsageDescription</key>
 	<string>用于扫描课表二维码以导入好友课表。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

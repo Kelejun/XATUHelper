@@ -319,6 +319,7 @@ private struct ReminderSettingsContent: View {
     var body: some View {
         Form {
             CalendarSyncSettingsSection()
+            ReminderSyncSettingsSection()
             ClassNotificationSection()
             ExamNotificationSection()
             DDLNotificationSection()

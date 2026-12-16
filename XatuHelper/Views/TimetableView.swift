@@ -800,7 +800,7 @@ struct CourseDetailSheet: View {
                                 Button {
                                     addingDDLForCourse = block.name
                                 } label: {
-                                    detailLabel("为此课程添加作业 / DDL", systemImage: "checklist", tint: .accentColor)
+                                    detailLabel("为此课程添加作业 / 待办", systemImage: "checklist", tint: .accentColor)
                                 }
                             }
                             if !selection.readOnly, app.canEditTimetable {

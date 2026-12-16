@@ -342,7 +342,7 @@ struct LoginView: View {
                     Text("其他高校 · 免登录使用")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
-                    Text("免登录，支持多校课表导入、日程 DDL 与考试管理")
+                    Text("免登录，支持多校课表导入、日程待办与考试管理")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

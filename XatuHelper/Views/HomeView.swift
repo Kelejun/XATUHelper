@@ -256,9 +256,9 @@ struct HomeView: View {
             parts.append("今天还有 \(todayCoursesCount) 节课")
         }
         if urgentSummary.overdue > 0 {
-            parts.append("\(urgentSummary.overdue) 项 DDL 已逾期")
+            parts.append("\(urgentSummary.overdue) 项待办已逾期")
         } else if urgentSummary.urgent > 0 {
-            parts.append("\(urgentSummary.urgent) 项 DDL 临近")
+            parts.append("\(urgentSummary.urgent) 项待办临近")
         }
         if let exam = nextExamItem, let days = exam.daysUntil(from: referenceNow, in: campusCalendar) {
             parts.append(days <= 0 ? "今天有考试" : "下次考试还有 \(days) 天")
@@ -550,7 +550,7 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("还没有课程")
                     .font(.title3.weight(.semibold))
-                Text("可以从学校教务系统导入课表，或手动添加课程、日程、DDL 与考试。")
+                Text("可以从学校教务系统导入课表，或手动添加课程、日程、待办与考试。")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -584,7 +584,7 @@ struct HomeView: View {
                 addingScheduleKind = .event
                 showsAddScheduleItem = true
             } label: {
-                Label("添加日程 / 作业 DDL", systemImage: "checklist")
+                Label("添加日程 / 待办", systemImage: "checklist")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
@@ -684,7 +684,7 @@ struct HomeView: View {
                     openSchedule(.deadlines)
                 } label: {
                     HStack(spacing: 8) {
-                        Text("近期 DDL")
+                        Text("近期待办")
                             .font(.headline)
                         if badgeCount > 0 {
                             Text("\(badgeCount)")
@@ -713,7 +713,7 @@ struct HomeView: View {
                         .foregroundStyle(Color.accentColor)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("添加作业或DDL")
+                .accessibilityLabel("添加作业或待办")
             }
 
             Divider()
@@ -887,7 +887,7 @@ struct HomeView: View {
     private func pinnedOverviewRow(_ item: ScheduleItem, referenceNow: Date) -> some View {
         let tint = deadlineTint(item)
         return HStack(alignment: .center, spacing: 14) {
-            Text(item.isAllDay ? "全天" : "DDL")
+            Text(item.isAllDay ? "全天" : "待办")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(tint)
                 .frame(width: 54, alignment: .leading)
@@ -899,7 +899,7 @@ struct HomeView: View {
                             .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Text(item.kind.shortLabel)
+                        Text(item.displayTypeLabel)
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(tint)
                             .lineLimit(1)
@@ -984,7 +984,7 @@ struct HomeView: View {
                     item.location.isEmpty ? nil : item.location
                 ].compactMap { $0 }.joined(separator: " · "),
                 tint: tint,
-                badge: active ? "进行中" : item.kind.shortLabel,
+                badge: active ? "进行中" : item.displayTypeLabel,
                 highlighted: active
             )
         }

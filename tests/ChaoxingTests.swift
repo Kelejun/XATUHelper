@@ -14,6 +14,7 @@ struct ChaoxingTests {
         testAutoSyncThrottleAndManualDeadlinePreservation()
         testDeadlineRestoreAndAnchorPreservation()
         testSelectiveCourseClassificationAndNormalization()
+        testGroupTaskAndTopicDiscussParsingAndMerge()
         print("Passed ChaoxingTests")
     }
 
@@ -623,5 +624,132 @@ struct ChaoxingTests {
         precondition(selectiveMerged.first(where: { $0.externalID == "exam:8001" })?.courseName == "大学英语")
         precondition(selectiveMerged.contains(where: { $0.externalID == "course:1-101" }))
         precondition(!selectiveMerged.contains(where: { $0.externalID == "course:50-150" }))
+    }
+
+    private static func testGroupTaskAndTopicDiscussParsingAndMerge() {
+        let now = Date(timeIntervalSince1970: 1_797_300_000)
+        let activeEndMs = Int64((now.timeIntervalSince1970 + 17 * 3600) * 1000)
+        let recentEndedMs = Int64((now.timeIntervalSince1970 - 2 * 86_400) * 1000)
+        let ancientEndedMs = Int64((now.timeIntervalSince1970 - 30 * 86_400) * 1000)
+
+        let activeListJSON = """
+        {
+          "result": 1,
+          "data": {
+            "activeList": [
+              {
+                "id": 5000188911406,
+                "activeType": 35,
+                "nameOne": "虚拟仿真实验",
+                "nameFour": "剩余:17小时",
+                "status": 1,
+                "userStatus": 1,
+                "startTime": 1796281303000,
+                "endTime": \(activeEndMs)
+              },
+              {
+                "id": 5000186264003,
+                "activeType": 5,
+                "nameOne": "分页基本地址变化过程讨论",
+                "nameFour": "12-14 16:39",
+                "status": 2,
+                "startTime": 1796027969000,
+                "endTime": \(recentEndedMs)
+              },
+              {
+                "id": 5000100000001,
+                "activeType": 5,
+                "nameOne": "很久以前的主题讨论",
+                "status": 2,
+                "startTime": 1790000000000,
+                "endTime": \(ancientEndedMs)
+              },
+              {
+                "id": 5000199999999,
+                "activeType": 2,
+                "nameOne": "课堂签到",
+                "status": 1
+              }
+            ]
+          }
+        }
+        """
+
+        let parsed = ChaoxingClient.parseCourseActivities(
+            jsonData: Data(activeListJSON.utf8),
+            courseID: 266002740,
+            clazzID: 151703822,
+            courseName: "操作系统",
+            fid: "18328",
+            personID: 998877
+        )
+        // 仅提取分组任务(35)和主题讨论(5)，忽略签到(2)
+        precondition(parsed.count == 3)
+        precondition(parsed[0].kind == .groupTask)
+        precondition(parsed[0].status == .notStarted)
+        precondition(parsed[0].sourceURL.contains("taskDetailStuForAnswer_new?activeId=5000188911406"))
+        precondition(parsed[1].kind == .topicDiscuss)
+        precondition(parsed[1].status == .completed)
+
+        // 分组任务真实提交状态解析
+        let unsubmittedGroupJSON = """
+        {
+          "result": 1,
+          "data": {
+            "taskGroupInfo": { "submitStatus": 0, "stusubnum": 0, "submitTime": null, "ifMark": 0 },
+            "pptUserAttend": { "status": 0, "submittime": null }
+          }
+        }
+        """
+        let unsubmittedCheck = ChaoxingClient.parseGroupTaskSubmissionStatus(jsonData: Data(unsubmittedGroupJSON.utf8))
+        precondition(unsubmittedCheck.submitted == false && unsubmittedCheck.isMarked == false)
+
+        let submittedGroupJSON = """
+        {
+          "result": 1,
+          "data": {
+            "taskGroupInfo": { "submitStatus": 1, "stusubnum": 1, "submitTime": 1797300100000, "ifMark": 1 },
+            "pptUserAttend": { "status": 0, "submittime": null }
+          }
+        }
+        """
+        let submittedCheck = ChaoxingClient.parseGroupTaskSubmissionStatus(jsonData: Data(submittedGroupJSON.utf8))
+        precondition(submittedCheck.submitted == true && submittedCheck.isMarked == true)
+
+        // 主题讨论跳转 URL 解析并回填 cpi
+        let topicInfoJSON = """
+        {
+          "result": 1,
+          "data": {
+            "topicV3Url": "https://groupweb.chaoxing.com/course/topic/v3/bbs/abc/def_topicDiscuss/replysList?courseId=266002740&classId=151703822&isLearnSilver=0&cpi=&knowledgeEnc="
+          }
+        }
+        """
+        let topicURL = ChaoxingClient.parseTopicDiscussURL(jsonData: Data(topicInfoJSON.utf8), personID: 998877)
+        precondition(topicURL?.contains("cpi=998877&") == true)
+
+        // merge 合并：保留近期活动、过滤超 7 天的远古已结束活动、支持 displayTypeLabel 与 manualDeadline
+        let merged = ChaoxingSyncEngine.merge(
+            existingItems: [],
+            homework: [],
+            exams: [],
+            courses: [],
+            measuredAt: now,
+            tasksSucceeded: true,
+            coursesSucceeded: true,
+            activities: parsed,
+            activitiesSucceeded: true
+        )
+        let groupItem = merged.first(where: { $0.externalID == "group:5000188911406" })!
+        precondition(groupItem.displayTypeLabel == "分组任务")
+        precondition(groupItem.courseName == "操作系统")
+        precondition(!groupItem.isCompleted)
+        precondition(groupItem.resolvedDeadline != nil)
+
+        let recentDiscuss = merged.first(where: { $0.externalID == "discuss:5000186264003" })!
+        precondition(recentDiscuss.displayTypeLabel == "主题讨论")
+        precondition(recentDiscuss.isCompleted)
+
+        precondition(!merged.contains(where: { $0.externalID == "discuss:5000100000001" }))
     }
 }

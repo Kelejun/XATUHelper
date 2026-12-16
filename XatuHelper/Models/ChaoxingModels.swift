@@ -12,6 +12,30 @@ enum ChaoxingURLs {
         guard courseID > 0, clazzID > 0, personID > 0 else { return nil }
         return "https://mooc1-2.chaoxing.com/visit/stucoursemiddle?courseid=\(courseID)&clazzid=\(clazzID)&vc=1&cpi=\(personID)"
     }
+
+    static func activeList(courseID: Int64, clazzID: Int64, fid: String) -> URL? {
+        guard courseID > 0, clazzID > 0 else { return nil }
+        let ts = Int(Date().timeIntervalSince1970 * 1000)
+        return URL(string: "https://mobilelearn.chaoxing.com/v2/apis/active/student/activelist?fid=\(fid)&courseId=\(courseID)&classId=\(clazzID)&showNotStartedActive=0&_=\(ts)")
+    }
+
+    static func groupTaskDetail(activeID: Int64, courseID: Int64, clazzID: Int64, fid: String) -> String {
+        "https://mobilelearn.chaoxing.com/page/renwuNew/stu/taskDetailStuForAnswer_new?activeId=\(activeID)&courseId=\(courseID)&classId=\(clazzID)&fid=\(fid)&timetable=0"
+    }
+
+    static func groupTaskMyInfo(activeID: Int64, puid: String) -> URL? {
+        guard activeID > 0, !puid.isEmpty else { return nil }
+        return URL(string: "https://mobilelearn.chaoxing.com/v2/apis/taskStu/getMyGroupInfo?activeId=\(activeID)&puid=\(puid)")
+    }
+
+    static func topicDiscussInfo(activeID: Int64) -> URL? {
+        guard activeID > 0 else { return nil }
+        return URL(string: "https://mobilelearn.chaoxing.com/v2/apis/discuss/getTopicDiscussInfo?activeId=\(activeID)")
+    }
+
+    static func activeListPage(courseID: Int64, clazzID: Int64, personID: Int64) -> String {
+        "https://mobilelearn.chaoxing.com/page/active/stuActiveList?courseid=\(courseID)&clazzid=\(clazzID)&cpi=\(personID)&ut=s"
+    }
 }
 
 /// 学习通作业/考试页面状态映射。
@@ -52,6 +76,42 @@ struct ChaoxingRawTask: Codable, Hashable {
     var remainingSeconds: TimeInterval?
     var sourceURL: String
     var isExam: Bool
+}
+
+/// 课程任务页（activelist）中的互动待办类型（仅处理分组任务与主题讨论）。
+enum ChaoxingActivityKind: String, Codable, Hashable {
+    case groupTask     // activeType == 35
+    case topicDiscuss  // activeType == 5
+
+    var label: String {
+        switch self {
+        case .groupTask: return "分组任务"
+        case .topicDiscuss: return "主题讨论"
+        }
+    }
+
+    var externalIDPrefix: String {
+        switch self {
+        case .groupTask: return "group"
+        case .topicDiscuss: return "discuss"
+        }
+    }
+}
+
+/// 课程任务页抓取到的分组任务或主题讨论条目。
+struct ChaoxingRawActivity: Codable, Hashable {
+    var activeID: Int64
+    var courseID: Int64
+    var clazzID: Int64
+    var courseName: String
+    var kind: ChaoxingActivityKind
+    var title: String
+    var rawStatus: String
+    var status: ChaoxingTaskStatus
+    var startDate: Date?
+    var endDate: Date?
+    var remainingSeconds: TimeInterval?
+    var sourceURL: String
 }
 
 /// 课程下某个叶子章节的未完成任务点明细。

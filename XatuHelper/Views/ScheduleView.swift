@@ -340,7 +340,7 @@ struct ScheduleView: View {
                 let summary = urgentDeadlineSummary
                 let total = pendingDeadlineTotal
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("待办 DDL")
+                    Text("待办")
                         .font(.title3.bold())
                         .foregroundStyle(.primary)
                     if summary.overdue > 0 {
@@ -546,7 +546,7 @@ struct ScheduleView: View {
                             .padding(.top, 8)
                     }
                     ContentUnavailableView {
-                        Label("暂无待办 DDL", systemImage: "checkmark.seal")
+                        Label("暂无待办", systemImage: "checkmark.seal")
                     } description: {
                         Text("点击右上角 + 添加作业、线上考试或线上学习截止提醒")
                     } actions: {
@@ -558,7 +558,7 @@ struct ScheduleView: View {
                             } label: {
                                 HStack(spacing: 6) {
                                     Image(systemName: "plus")
-                                    Text("添加 DDL")
+                                    Text("添加待办")
                                 }
                                 .fixedSize(horizontal: true, vertical: false)
                             }
@@ -845,7 +845,7 @@ struct ScheduleView: View {
 
     @ViewBuilder
     private func deadlineContextLine(for item: ScheduleItem, accent: Color, muted: Bool) -> some View {
-        let kindText = Text(item.kind.shortLabel)
+        let kindText = Text(item.displayTypeLabel)
             .fontWeight(.medium)
             .foregroundColor(muted ? .secondary : accent)
 
@@ -1071,7 +1071,7 @@ private struct ScheduleModeToggle: View {
     var body: some View {
         HStack(spacing: 2) {
             modeButton(.day, title: "时间线")
-            modeButton(.deadlines, title: "DDL")
+            modeButton(.deadlines, title: "待办")
         }
         .padding(3)
         .background(Color(.tertiarySystemFill), in: Capsule())
@@ -1388,11 +1388,11 @@ private struct ScheduleDayPinnedItemRow: View {
         let deadline = item.resolvedDeadline
         let startText: String = {
             if let deadline { return ScheduleView.hmText(deadline) }
-            return item.isAllDay ? "全天" : "DDL"
+            return item.isAllDay ? "全天" : "待办"
         }()
         let endText: String = {
             if deadline != nil { return "截止" }
-            return item.isAllDay ? "" : "待办"
+            return ""
         }()
         let startTint: Color = {
             if let deadline, deadline < today && !displayCompleted { return .red }
@@ -1420,7 +1420,7 @@ private struct ScheduleDayPinnedItemRow: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
 
                             ScheduleBadgePill(
-                                text: item.remoteStatusText == "待批阅" ? "待批阅" : item.kind.shortLabel,
+                                text: item.remoteStatusText == "待批阅" ? "待批阅" : item.displayTypeLabel,
                                 tint: displayCompleted ? .secondary : (item.remoteStatusText == "待批阅" ? .indigo : accent)
                             )
                         }
@@ -1537,7 +1537,7 @@ private struct ScheduleDayTimelineItemRow: View {
         let badgeText: String = {
             if active { return "进行中" }
             if item.remoteStatusText == "待批阅" { return "待批阅" }
-            return item.kind.shortLabel
+            return item.displayTypeLabel
         }()
         let badgeTint: Color = {
             if isPast { return .secondary }

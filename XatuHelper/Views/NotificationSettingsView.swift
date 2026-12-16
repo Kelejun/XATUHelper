@@ -156,7 +156,7 @@ struct DDLNotificationSection: View {
 
     var body: some View {
         Section {
-            Toggle("DDL 截止提醒", isOn: $enabled)
+            Toggle("待办截止提醒", isOn: $enabled)
             if enabled {
                 LeadPicker(title: "截止前提前", options: NotificationSettings.ddlLeadOptions, minutes: $lead)
                 NotificationSample(trigger: .ddlLead(lead))
@@ -167,7 +167,7 @@ struct DDLNotificationSection: View {
                 }
             }
         } header: {
-            Text("DDL 提醒")
+            Text("待办提醒")
         } footer: {
             Text("对未完成的作业、线上考试和线上学习按截止时间排期提醒。")
         }

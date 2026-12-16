@@ -68,6 +68,8 @@ struct CalendarScheduleInput: Equatable, Hashable {
     var remainingTaskCount: Int? = nil
     var note: String = ""
     var isCompleted: Bool = false
+    var completedAt: Date? = nil
+    var displayTypeLabel: String = ""
 
     func toExamRecord(in calendar: Calendar = ExamRecord.campusCalendar) -> ExamRecord? {
         guard kind == .customExam || kind == .onlineExam else { return nil }
@@ -201,7 +203,7 @@ enum CalendarSchedulePlanner {
             ? planCourses(occurrences: occurrences, weekOneMonday: weekOneMonday)
             : []
         let customExamRecords = scheduleInputs.compactMap { input -> ExamRecord? in
-            guard input.kind == .customExam || (includeOnlineExams && input.kind == .onlineExam && !input.isCompleted) else {
+            guard input.kind == .customExam else {
                 return nil
             }
             return input.toExamRecord()
@@ -212,7 +214,7 @@ enum CalendarSchedulePlanner {
         let scheduleEvents = includeScheduleItems
             ? planScheduleItems(
                 inputs: scheduleInputs,
-                skipOnlineExamsHandledAsExams: includeExams && includeOnlineExams
+                skipOnlineExamsHandledAsExams: false
             )
             : []
 
@@ -268,11 +270,11 @@ enum CalendarSchedulePlanner {
             let trimmedTitle = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmedTitle.isEmpty else { continue }
             let loc = item.location.trimmingCharacters(in: .whitespacesAndNewlines)
-            let course = item.courseName.trimmingCharacters(in: .whitespacesAndNewlines)
             let note = item.note.trimmingCharacters(in: .whitespacesAndNewlines)
 
             switch item.kind {
-            case .customExam:
+            case .customExam, .homework, .onlineExam, .onlineStudy:
+                // 考试由专门通道处理；作业、线上考试与线上学习等待办统一写入系统「提醒事项」，不再写入日历日程。
                 continue
 
             case .event:
@@ -300,47 +302,6 @@ enum CalendarSchedulePlanner {
                     startDate: startDate,
                     endDate: endDate,
                     isAllDay: item.isAllDay
-                ))
-
-            case .homework, .onlineExam, .onlineStudy:
-                if item.kind == .onlineExam && skipOnlineExamsHandledAsExams {
-                    continue
-                }
-                guard !item.isCompleted, let ddl = item.deadline else { continue }
-                let startDate: Date
-                let endDate: Date
-                let title: String
-                if item.kind == .onlineExam, let openStart = item.startDate, ddl > openStart {
-                    startDate = openStart
-                    endDate = ddl
-                    title = "线上考：\(trimmedTitle)"
-                } else {
-                    startDate = ddl.addingTimeInterval(-30 * 60)
-                    endDate = ddl
-                    title = "\(item.kind.shortLabel)截止：\(trimmedTitle)"
-                }
-
-                var noteLines: [String] = []
-                if !course.isEmpty { noteLines.append("课程：\(course)") }
-                if let count = item.remainingTaskCount, item.kind == .onlineStudy {
-                    noteLines.append("剩余 \(count) 个任务点")
-                }
-                if let mins = item.durationMinutes, mins > 0, item.kind == .onlineExam {
-                    noteLines.append("限时 \(mins) 分钟")
-                }
-                if !note.isEmpty { noteLines.append(note) }
-
-                let rawKey = "ddl|\(item.id)"
-                let syncKey = uniqueSyncKey(for: rawKey, usedKeys: &usedKeys)
-                events.append(PlannedCalendarEvent(
-                    syncKey: syncKey,
-                    category: .schedule,
-                    title: title,
-                    location: loc.isEmpty ? nil : loc,
-                    notes: noteLines.joined(separator: "\n"),
-                    startDate: startDate,
-                    endDate: endDate,
-                    isAllDay: false
                 ))
             }
         }
@@ -648,7 +609,7 @@ enum CalendarSchedulePlanner {
         return datesMatch(existing: existing, planned: planned)
     }
 
-    private static func datesMatch(existing: ExistingCalendarEvent, planned: PlannedCalendarEvent) -> Bool {
+    static func datesMatch(existing: ExistingCalendarEvent, planned: PlannedCalendarEvent) -> Bool {
         if planned.isAllDay {
             let calendar = ExamRecord.campusCalendar
             return calendar.isDate(existing.startDate, inSameDayAs: planned.startDate)
@@ -656,5 +617,237 @@ enum CalendarSchedulePlanner {
         }
         return abs(existing.startDate.timeIntervalSince(planned.startDate)) < 1
             && abs(existing.endDate.timeIntervalSince(planned.endDate)) < 1
+    }
+}
+
+// MARK: - 系统提醒事项（待办）规划与增量 Diff
+
+struct PlannedReminder: Equatable, Hashable {
+    var syncKey: String
+    var title: String
+    var notes: String
+    var dueDate: Date?
+    var isCompleted: Bool
+    var completionDate: Date?
+    var priority: Int
+
+    var syncURL: URL? {
+        ReminderSyncPlanner.syncURL(for: syncKey)
+    }
+}
+
+struct ExistingReminder: Equatable, Hashable {
+    var identifier: String
+    var syncKey: String?
+    var title: String
+    var notes: String
+    var dueDate: Date?
+    var isCompleted: Bool
+    var priority: Int
+}
+
+struct ReminderDiffUpdate: Equatable {
+    var identifier: String
+    var reminder: PlannedReminder
+}
+
+struct ReminderDiffResult: Equatable {
+    var creates: [PlannedReminder]
+    var updates: [ReminderDiffUpdate]
+    var deletes: [String]
+    var unchangedCount: Int
+
+    var hasChanges: Bool {
+        !creates.isEmpty || !updates.isEmpty || !deletes.isEmpty
+    }
+}
+
+enum ReminderSyncPlanner {
+    static let listTitle = "XATune 待办"
+    private static let syncURLScheme = "xatuhelper"
+    private static let syncURLHost = "reminder"
+    private static let syncURLQueryName = "k"
+
+    static func planReminders(inputs: [CalendarScheduleInput]) -> [PlannedReminder] {
+        var reminders: [PlannedReminder] = []
+        var usedKeys: [String: Int] = [:]
+
+        for item in inputs {
+            guard item.kind == .homework || item.kind == .onlineExam || item.kind == .onlineStudy else {
+                continue
+            }
+            let trimmedTitle = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedTitle.isEmpty else { continue }
+
+            let typeLabel = item.displayTypeLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+            let resolvedTypeLabel = typeLabel.isEmpty ? item.kind.shortLabel : typeLabel
+            let course = item.courseName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let loc = item.location.trimmingCharacters(in: .whitespacesAndNewlines)
+            let note = item.note.trimmingCharacters(in: .whitespacesAndNewlines)
+
+            var noteLines: [String] = ["类型：\(resolvedTypeLabel)"]
+            if !course.isEmpty { noteLines.append("课程：\(course)") }
+            if let count = item.remainingTaskCount, item.kind == .onlineStudy, count > 0 {
+                noteLines.append("剩余 \(count) 个任务点")
+            }
+            if let mins = item.durationMinutes, mins > 0, item.kind == .onlineExam {
+                noteLines.append("限时 \(mins) 分钟")
+            }
+            if !loc.isEmpty && loc != "学习通" {
+                noteLines.append("地点：\(loc)")
+            }
+            if !note.isEmpty {
+                noteLines.append(note)
+            }
+
+            let rawKey = "reminder|\(item.id)"
+            let syncKey = uniqueSyncKey(for: rawKey, usedKeys: &usedKeys)
+
+            reminders.append(PlannedReminder(
+                syncKey: syncKey,
+                title: trimmedTitle,
+                notes: noteLines.joined(separator: "\n"),
+                dueDate: item.deadline,
+                isCompleted: item.isCompleted,
+                completionDate: item.isCompleted ? item.completedAt : nil,
+                priority: item.kind == .onlineExam ? 1 : 0
+            ))
+        }
+
+        return reminders.sorted { lhs, rhs in
+            if lhs.isCompleted != rhs.isCompleted {
+                return !lhs.isCompleted
+            }
+            switch (lhs.dueDate, rhs.dueDate) {
+            case (let l?, let r?) where l != r:
+                return l < r
+            case (_?, nil):
+                return true
+            case (nil, _?):
+                return false
+            default:
+                if lhs.title != rhs.title { return lhs.title < rhs.title }
+                return lhs.syncKey < rhs.syncKey
+            }
+        }
+    }
+
+    static func diff(
+        existing: [ExistingReminder],
+        planned: [PlannedReminder]
+    ) -> ReminderDiffResult {
+        var byKey: [String: [ExistingReminder]] = [:]
+        for item in existing {
+            if let key = item.syncKey, !key.isEmpty {
+                byKey[key, default: []].append(item)
+            }
+        }
+
+        var matchedExistingIDs: Set<String> = []
+        var unmatchedPlanned: [PlannedReminder] = []
+        var updates: [ReminderDiffUpdate] = []
+        var unchangedCount = 0
+
+        for item in planned {
+            if var candidates = byKey[item.syncKey], !candidates.isEmpty {
+                let chosen = candidates.removeFirst()
+                byKey[item.syncKey] = candidates
+                matchedExistingIDs.insert(chosen.identifier)
+                if matches(existing: chosen, planned: item) {
+                    unchangedCount += 1
+                } else {
+                    updates.append(ReminderDiffUpdate(identifier: chosen.identifier, reminder: item))
+                }
+            } else {
+                unmatchedPlanned.append(item)
+            }
+        }
+
+        var fallbackPool = existing.filter { !matchedExistingIDs.contains($0.identifier) }
+        var creates: [PlannedReminder] = []
+
+        for item in unmatchedPlanned {
+            if let idx = fallbackPool.firstIndex(where: { fallbackMatches(existing: $0, planned: item) }) {
+                let chosen = fallbackPool.remove(at: idx)
+                matchedExistingIDs.insert(chosen.identifier)
+                if matches(existing: chosen, planned: item) {
+                    unchangedCount += 1
+                } else {
+                    updates.append(ReminderDiffUpdate(identifier: chosen.identifier, reminder: item))
+                }
+            } else {
+                creates.append(item)
+            }
+        }
+
+        let deletes = existing
+            .filter { !matchedExistingIDs.contains($0.identifier) }
+            .map(\.identifier)
+
+        return ReminderDiffResult(
+            creates: creates,
+            updates: updates,
+            deletes: deletes,
+            unchangedCount: unchangedCount
+        )
+    }
+
+    static func syncURL(for syncKey: String) -> URL? {
+        var components = URLComponents()
+        components.scheme = syncURLScheme
+        components.host = syncURLHost
+        components.queryItems = [URLQueryItem(name: syncURLQueryName, value: syncKey)]
+        return components.url
+    }
+
+    static func syncKey(from url: URL?) -> String? {
+        guard let url,
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              components.scheme == syncURLScheme,
+              components.host == syncURLHost,
+              let value = components.queryItems?.first(where: { $0.name == syncURLQueryName })?.value,
+              !value.isEmpty else { return nil }
+        return value
+    }
+
+    private static func uniqueSyncKey(for raw: String, usedKeys: inout [String: Int]) -> String {
+        let count = usedKeys[raw, default: 0] + 1
+        usedKeys[raw] = count
+        let source = count == 1 ? raw : "\(raw)#\(count)"
+        let digest = SHA256.hash(data: Data(source.utf8))
+        return digest.prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func normalizedText(_ text: String?) -> String {
+        (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func matches(existing: ExistingReminder, planned: PlannedReminder) -> Bool {
+        guard existing.syncKey == planned.syncKey,
+              existing.isCompleted == planned.isCompleted,
+              existing.priority == planned.priority,
+              normalizedText(existing.title) == normalizedText(planned.title),
+              normalizedText(existing.notes) == normalizedText(planned.notes) else {
+            return false
+        }
+        return dueDatesMatch(existing.dueDate, planned.dueDate)
+    }
+
+    private static func fallbackMatches(existing: ExistingReminder, planned: PlannedReminder) -> Bool {
+        guard normalizedText(existing.title) == normalizedText(planned.title) else {
+            return false
+        }
+        return dueDatesMatch(existing.dueDate, planned.dueDate)
+    }
+
+    private static func dueDatesMatch(_ lhs: Date?, _ rhs: Date?) -> Bool {
+        switch (lhs, rhs) {
+        case (nil, nil):
+            return true
+        case (let l?, let r?):
+            return abs(l.timeIntervalSince(r)) < 60
+        default:
+            return false
+        }
     }
 }
