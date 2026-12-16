@@ -281,50 +281,70 @@ private final class WeekStripPageCell: UICollectionViewCell {
 }
 
 private final class WeekDayButtonView: UIControl {
-    private let bgView = UIView()
+    private let dayBadgeContainer = UIView()
+    private let dayCircleView = UIView()
     private let weekdayLabel = UILabel()
     private let dayLabel = UILabel()
     private let dotView = UIView()
+    private var lastState: WeekStripPageCell.DayState?
+
+    private static let weekdayMetrics = UIFontMetrics(forTextStyle: .caption2)
+    private static let dayMetrics = UIFontMetrics(forTextStyle: .callout)
 
     override init(frame: CGRect) {
         super.init(frame: frame)
 
-        bgView.layer.cornerRadius = 12
-        bgView.layer.cornerCurve = .continuous
-        bgView.isUserInteractionEnabled = false
-        bgView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(bgView)
-
-        weekdayLabel.font = .preferredFont(forTextStyle: .caption2)
+        let baseWeekdayFont = UIFont.systemFont(ofSize: 11, weight: .medium)
+        weekdayLabel.font = Self.weekdayMetrics.scaledFont(for: baseWeekdayFont)
+        weekdayLabel.adjustsFontForContentSizeCategory = true
         weekdayLabel.textAlignment = .center
 
-        dayLabel.font = .monospacedDigitSystemFont(ofSize: 15, weight: .regular)
-        dayLabel.textAlignment = .center
+        dayBadgeContainer.isUserInteractionEnabled = false
+        dayBadgeContainer.translatesAutoresizingMaskIntoConstraints = false
 
-        dotView.layer.cornerRadius = 2.5
+        dayCircleView.layer.cornerRadius = 17
+        dayCircleView.layer.cornerCurve = .continuous
+        dayCircleView.isUserInteractionEnabled = false
+        dayCircleView.translatesAutoresizingMaskIntoConstraints = false
+        dayBadgeContainer.addSubview(dayCircleView)
+
+        dayLabel.font = Self.dayMetrics.scaledFont(for: .monospacedDigitSystemFont(ofSize: 15, weight: .regular))
+        dayLabel.adjustsFontForContentSizeCategory = true
+        dayLabel.textAlignment = .center
+        dayLabel.translatesAutoresizingMaskIntoConstraints = false
+        dayBadgeContainer.addSubview(dayLabel)
+
+        dotView.layer.cornerRadius = 2.25
         dotView.isUserInteractionEnabled = false
         dotView.translatesAutoresizingMaskIntoConstraints = false
+
         NSLayoutConstraint.activate([
-            dotView.widthAnchor.constraint(equalToConstant: 5),
-            dotView.heightAnchor.constraint(equalToConstant: 5)
+            dayBadgeContainer.widthAnchor.constraint(equalToConstant: 34),
+            dayBadgeContainer.heightAnchor.constraint(equalToConstant: 34),
+            dayCircleView.leadingAnchor.constraint(equalTo: dayBadgeContainer.leadingAnchor),
+            dayCircleView.trailingAnchor.constraint(equalTo: dayBadgeContainer.trailingAnchor),
+            dayCircleView.topAnchor.constraint(equalTo: dayBadgeContainer.topAnchor),
+            dayCircleView.bottomAnchor.constraint(equalTo: dayBadgeContainer.bottomAnchor),
+            dayLabel.centerXAnchor.constraint(equalTo: dayBadgeContainer.centerXAnchor),
+            dayLabel.centerYAnchor.constraint(equalTo: dayBadgeContainer.centerYAnchor),
+            dotView.widthAnchor.constraint(equalToConstant: 4.5),
+            dotView.heightAnchor.constraint(equalToConstant: 4.5)
         ])
 
-        let stack = UIStackView(arrangedSubviews: [weekdayLabel, dayLabel, dotView])
+        let stack = UIStackView(arrangedSubviews: [weekdayLabel, dayBadgeContainer, dotView])
         stack.axis = .vertical
         stack.alignment = .center
-        stack.spacing = 5
+        stack.spacing = 4
         stack.isUserInteractionEnabled = false
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
 
         NSLayoutConstraint.activate([
-            bgView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            bgView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            bgView.topAnchor.constraint(equalTo: topAnchor),
-            bgView.bottomAnchor.constraint(equalTo: bottomAnchor),
             stack.centerXAnchor.constraint(equalTo: centerXAnchor),
             stack.centerYAnchor.constraint(equalTo: centerYAnchor)
         ])
+
+        isAccessibilityElement = true
     }
 
     @available(*, unavailable)
@@ -332,29 +352,43 @@ private final class WeekDayButtonView: UIControl {
         fatalError("init(coder:) has not been implemented")
     }
 
+    override func tintColorDidChange() {
+        super.tintColorDidChange()
+        if let lastState {
+            applyAppearance(for: lastState)
+        }
+    }
+
     func configure(state: WeekStripPageCell.DayState) {
+        lastState = state
         weekdayLabel.text = state.weekdayTitle
         dayLabel.text = state.dayNumber
+        applyAppearance(for: state)
 
+        accessibilityLabel = "周\(state.weekdayTitle) \(state.dayNumber)日\(state.isToday ? "，今天" : "")\(state.hasDot ? "，有安排" : "")"
+        accessibilityTraits = state.isSelected ? [.button, .selected] : [.button]
+    }
+
+    private func applyAppearance(for state: WeekStripPageCell.DayState) {
         let tint: UIColor = tintColor
         let weight: UIFont.Weight = (state.isSelected || state.isToday) ? .semibold : .regular
-        dayLabel.font = .monospacedDigitSystemFont(ofSize: 15, weight: weight)
+        dayLabel.font = Self.dayMetrics.scaledFont(for: .monospacedDigitSystemFont(ofSize: 15, weight: weight))
 
         if state.isSelected {
-            bgView.backgroundColor = tint
-            weekdayLabel.textColor = UIColor.white.withAlphaComponent(0.9)
+            dayCircleView.backgroundColor = tint
+            weekdayLabel.textColor = state.isToday ? tint : .secondaryLabel
             dayLabel.textColor = .white
-            dotView.backgroundColor = state.hasDot ? .white : .clear
+            dotView.backgroundColor = state.hasDot ? tint : .clear
         } else if state.isToday {
-            bgView.backgroundColor = tint.withAlphaComponent(0.12)
-            weekdayLabel.textColor = .secondaryLabel
+            dayCircleView.backgroundColor = tint.withAlphaComponent(0.14)
+            weekdayLabel.textColor = tint
             dayLabel.textColor = tint
             dotView.backgroundColor = state.hasDot ? tint : .clear
         } else {
-            bgView.backgroundColor = .clear
+            dayCircleView.backgroundColor = .clear
             weekdayLabel.textColor = .secondaryLabel
-            dayLabel.textColor = .label
-            dotView.backgroundColor = state.hasDot ? tint : .clear
+            dayLabel.textColor = state.hasDot ? .label : .secondaryLabel
+            dotView.backgroundColor = state.hasDot ? tint.withAlphaComponent(0.65) : .clear
         }
     }
 }
