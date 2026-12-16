@@ -31,6 +31,7 @@ struct ScheduleItemEditorSheet: View {
     @State private var showsChaoxingLeaves = false
     @State private var showingCoursePicker = false
     @State private var resetManualDeadline = false
+    @State private var isApplyingRestore = false
 
     private let initialResolvedDeadline: Date?
     private let initialOrderedKinds: [ScheduleItemKind]
@@ -377,10 +378,22 @@ struct ScheduleItemEditorSheet: View {
 
         case .homework:
             Toggle("设置截止时间", isOn: $hasDeadline)
+                .onChange(of: hasDeadline) { _, _ in
+                    if !isApplyingRestore {
+                        resetManualDeadline = false
+                    }
+                }
             if hasDeadline {
                 DatePicker("截止时间", selection: $deadline, displayedComponents: [.date, .hourAndMinute])
-                    .onChange(of: deadline) { _, _ in
-                        resetManualDeadline = false
+                    .onChange(of: deadline) { _, next in
+                        if !isApplyingRestore {
+                            if let synced = editingItem?.syncedChaoxingDeadline,
+                               resetManualDeadline,
+                               abs(next.timeIntervalSince(synced)) < 1 {
+                                return
+                            }
+                            resetManualDeadline = false
+                        }
                     }
                 quickDeadlineBar(minimumDate: nil)
             }
@@ -397,6 +410,11 @@ struct ScheduleItemEditorSheet: View {
                     }
             }
             Toggle("设置截止时间", isOn: $hasDeadline)
+                .onChange(of: hasDeadline) { _, _ in
+                    if !isApplyingRestore {
+                        resetManualDeadline = false
+                    }
+                }
             if hasDeadline {
                 DatePicker(
                     "截止时间",
@@ -404,8 +422,15 @@ struct ScheduleItemEditorSheet: View {
                     in: hasOpenWindow ? startDate... : Date.distantPast...,
                     displayedComponents: [.date, .hourAndMinute]
                 )
-                .onChange(of: deadline) { _, _ in
-                    resetManualDeadline = false
+                .onChange(of: deadline) { _, next in
+                    if !isApplyingRestore {
+                        if let synced = editingItem?.syncedChaoxingDeadline,
+                           resetManualDeadline,
+                           abs(next.timeIntervalSince(synced)) < 1 {
+                            return
+                        }
+                        resetManualDeadline = false
+                    }
                 }
                 quickDeadlineBar(minimumDate: hasOpenWindow ? startDate : nil)
             }
@@ -417,10 +442,22 @@ struct ScheduleItemEditorSheet: View {
 
         case .onlineStudy:
             Toggle("设置截止时间", isOn: $hasDeadline)
+                .onChange(of: hasDeadline) { _, _ in
+                    if !isApplyingRestore {
+                        resetManualDeadline = false
+                    }
+                }
             if hasDeadline {
                 DatePicker("截止时间", selection: $deadline, displayedComponents: [.date, .hourAndMinute])
-                    .onChange(of: deadline) { _, _ in
-                        resetManualDeadline = false
+                    .onChange(of: deadline) { _, next in
+                        if !isApplyingRestore {
+                            if let synced = editingItem?.syncedChaoxingDeadline,
+                               resetManualDeadline,
+                               abs(next.timeIntervalSince(synced)) < 1 {
+                                return
+                            }
+                            resetManualDeadline = false
+                        }
                     }
                 quickDeadlineBar(minimumDate: nil)
             }
@@ -467,14 +504,38 @@ struct ScheduleItemEditorSheet: View {
     private var restoreChaoxingDeadlineRow: some View {
         if let item = editingItem,
            item.source == .chaoxing,
-           item.manualDeadline,
-           !resetManualDeadline {
-            Button {
-                resetManualDeadline = true
-                UISelectionFeedbackGenerator().selectionChanged()
-            } label: {
-                Label("恢复学习通同步时间", systemImage: "arrow.uturn.backward")
-                    .font(.subheadline)
+           item.manualDeadline {
+            if !resetManualDeadline {
+                Button {
+                    isApplyingRestore = true
+                    resetManualDeadline = true
+                    if let synced = item.syncedChaoxingDeadline {
+                        hasDeadline = true
+                        deadline = synced
+                    } else {
+                        hasDeadline = false
+                    }
+                    UISelectionFeedbackGenerator().selectionChanged()
+                    Task { @MainActor in
+                        await Task.yield()
+                        isApplyingRestore = false
+                    }
+                } label: {
+                    Label("恢复学习通同步时间", systemImage: "arrow.uturn.backward")
+                        .font(.subheadline)
+                }
+            } else if item.syncedChaoxingDeadline != nil {
+                Label("已恢复为学习通同步时间，点击保存生效", systemImage: "checkmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.teal)
+            } else if item.kind == .onlineStudy {
+                Label("已恢复为学习通默认（未设截止时间），点击保存生效", systemImage: "checkmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.teal)
+            } else {
+                Label("保存后将立即从学习通拉取同步时间", systemImage: "arrow.triangle.2.circlepath")
+                    .font(.caption)
+                    .foregroundStyle(.teal)
             }
         }
     }
@@ -578,7 +639,15 @@ struct ScheduleItemEditorSheet: View {
             item.remainingTaskCount = hasRemainingTasks ? remainingTaskCount : nil
         }
 
+        let needsRemoteDeadlineRefresh = resetManualDeadline
+            && item.source == .chaoxing
+            && item.kind != .onlineStudy
+            && item.syncedChaoxingDeadline == nil
+
         app.upsertScheduleItem(item)
+        if needsRemoteDeadlineRefresh && app.isChaoxingConnected {
+            Task { await app.syncChaoxingTasksOnly() }
+        }
         onSaved?()
         dismiss()
     }
@@ -586,13 +655,12 @@ struct ScheduleItemEditorSheet: View {
     private func applyDeadlineEdits(to item: inout ScheduleItem) {
         if resetManualDeadline {
             item.manualDeadline = false
+            item.deadline = item.syncedChaoxingDeadline
             return
         }
         guard hasDeadline else {
             item.deadline = nil
-            item.deadlineAnchor = nil
-            item.remainingSecondsAtSync = nil
-            if initialResolvedDeadline != nil {
+            if initialResolvedDeadline != nil || item.syncedChaoxingDeadline != nil {
                 item.manualDeadline = true
             }
             return
@@ -601,8 +669,6 @@ struct ScheduleItemEditorSheet: View {
             return
         }
         item.deadline = deadline
-        item.deadlineAnchor = nil
-        item.remainingSecondsAtSync = nil
         item.manualDeadline = true
     }
 

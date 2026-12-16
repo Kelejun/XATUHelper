@@ -15,6 +15,15 @@ struct ChaoxingSyncView: View {
         let urlString: String
     }
 
+    private var courseSyncReasons: [String: ChaoxingCourseSyncReason] {
+        app.chaoxingCourseSyncReasons()
+    }
+
+    private var activeSyncedCourseCount: Int {
+        let reasons = courseSyncReasons
+        return app.chaoxingCourses.filter { reasons[$0.id]?.shouldFetch == true }.count
+    }
+
     private var pendingCourses: [ChaoxingCourseProgress] {
         app.chaoxingCourses
             .filter { $0.pendingTaskPoints > 0 }
@@ -27,8 +36,9 @@ struct ChaoxingSyncView: View {
     }
 
     private var completedCourses: [ChaoxingCourseProgress] {
-        app.chaoxingCourses
-            .filter { $0.pendingTaskPoints <= 0 }
+        let reasons = courseSyncReasons
+        return app.chaoxingCourses
+            .filter { $0.pendingTaskPoints <= 0 && (reasons[$0.id]?.shouldFetch == true) }
             .sorted { $0.courseName < $1.courseName }
     }
 
@@ -168,6 +178,21 @@ struct ChaoxingSyncView: View {
             .padding(.vertical, 4)
 
             if app.isChaoxingConnected {
+                NavigationLink {
+                    ChaoxingCourseSelectionView()
+                } label: {
+                    HStack(spacing: 8) {
+                        Label("管理同步课程", systemImage: "line.3.horizontal.decrease.circle")
+                        Spacer()
+                        if !app.chaoxingCourses.isEmpty {
+                            Text("已开启 \(activeSyncedCourseCount)/\(app.chaoxingCourses.count) 门")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                    }
+                }
+
                 Button {
                     Task { await app.syncChaoxing(force: true) }
                 } label: {
@@ -315,5 +340,158 @@ struct ChaoxingSyncSheet: View {
                     }
                 }
         }
+    }
+}
+
+/// 学习通同步课程范围管理页：支持手动开关任意课程与按需扫描全量未结课课程。
+private struct ChaoxingCourseSelectionView: View {
+    @EnvironmentObject private var app: AppState
+
+    @State private var searchText = ""
+    @State private var loadingCourseIDs: Set<String> = []
+
+    private var filteredCourses: [ChaoxingCourseProgress] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return app.chaoxingCourses }
+        return app.chaoxingCourses.filter {
+            $0.courseName.localizedCaseInsensitiveContains(query)
+                || $0.clazzName.localizedCaseInsensitiveContains(query)
+        }
+    }
+
+    var body: some View {
+        let reasons = app.chaoxingCourseSyncReasons()
+        let active = filteredCourses.filter { reasons[$0.id]?.shouldFetch == true }
+        let skipped = filteredCourses.filter { reasons[$0.id]?.shouldFetch != true }
+
+        List {
+            Section {
+                Button {
+                    Task { await app.syncChaoxing(force: true, includeAllActive: true) }
+                } label: {
+                    HStack(spacing: 8) {
+                        Label("扫描全部未结课课程", systemImage: "sparkle.magnifyingglass")
+                        Spacer()
+                        if app.chaoxingSyncing {
+                            ProgressView()
+                                .controlSize(.small)
+                        }
+                    }
+                }
+                .disabled(app.chaoxingSyncing)
+
+                if !app.chaoxingTrackedCourseIDs.isEmpty || !app.chaoxingExcludedCourseIDs.isEmpty {
+                    Button {
+                        Task { await app.resetChaoxingCourseSelection() }
+                    } label: {
+                        Label("恢复智能默认筛选", systemImage: "arrow.counterclockwise")
+                    }
+                    .disabled(app.chaoxingSyncing)
+                }
+            } footer: {
+                Text("默认仅同步本学期课表、有进行中作业/考试及手动开启的课程；若漏掉纯网课可点击一次全量扫描。")
+            }
+
+            if !active.isEmpty {
+                Section {
+                    ForEach(active) { course in
+                        courseToggleRow(
+                            course: course,
+                            reason: reasons[course.id] ?? .currentTimetable,
+                            isOn: true
+                        )
+                    }
+                } header: {
+                    Text("正在同步（\(active.count) 门）")
+                        .textCase(nil)
+                }
+            }
+
+            if !skipped.isEmpty {
+                Section {
+                    ForEach(skipped) { course in
+                        courseToggleRow(
+                            course: course,
+                            reason: reasons[course.id] ?? .inactiveHistory,
+                            isOn: false
+                        )
+                    }
+                } header: {
+                    Text("未同步 / 历史课程（\(skipped.count) 门）")
+                        .textCase(nil)
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("同步课程范围")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $searchText, prompt: "搜索课程或班级")
+        .overlay {
+            if app.chaoxingCourses.isEmpty {
+                ContentUnavailableView {
+                    Label("暂无课程列表", systemImage: "books.vertical")
+                } description: {
+                    Text("完成一次学习通同步后，可在这里按课程控制同步范围")
+                }
+            }
+        }
+    }
+
+    private func courseToggleRow(
+        course: ChaoxingCourseProgress,
+        reason: ChaoxingCourseSyncReason,
+        isOn: Bool
+    ) -> some View {
+        let isBusy = loadingCourseIDs.contains(course.id)
+        return HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(course.courseName)
+                        .font(.body)
+                        .lineLimit(2)
+                    if isOn && course.pendingTaskPoints > 0 {
+                        Text("\(course.pendingTaskPoints)")
+                            .font(.caption2.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(.teal)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(Color.teal.opacity(0.12), in: Capsule())
+                    }
+                }
+
+                HStack(spacing: 6) {
+                    Text(reason.label)
+                        .foregroundStyle(isOn ? Color.accentColor : Color.secondary)
+                    if !course.clazzName.isEmpty && course.clazzName != course.courseName {
+                        Text("· \(course.clazzName)")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .font(.caption)
+                .lineLimit(1)
+            }
+
+            Spacer(minLength: 8)
+
+            if isBusy {
+                ProgressView()
+                    .controlSize(.small)
+            } else {
+                Toggle(course.courseName, isOn: Binding(
+                    get: { isOn },
+                    set: { nextValue in
+                        guard nextValue != isOn else { return }
+                        loadingCourseIDs.insert(course.id)
+                        Task {
+                            await app.setChaoxingCourseSyncEnabled(course.id, enabled: nextValue)
+                            loadingCourseIDs.remove(course.id)
+                        }
+                    }
+                ))
+                .labelsHidden()
+            }
+        }
+        .padding(.vertical, 2)
     }
 }

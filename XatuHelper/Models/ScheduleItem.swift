@@ -220,13 +220,26 @@ struct ScheduleItem: Identifiable, Codable, Hashable {
         updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
     }
 
-    /// 实际生效的截止时间：优先显式截止时间，其次由“基准时刻 + 同步时相对剩余时间”推算。
+    /// 实际生效的截止时间：手动覆盖时严格采用显式截止时间（含清空为 nil）；否则优先显式截止时间，其次由“基准时刻 + 同步时相对剩余时间”推算。
     var resolvedDeadline: Date? {
+        if manualDeadline {
+            return deadline
+        }
         if let deadline { return deadline }
         if let anchor = deadlineAnchor, let remaining = remainingSecondsAtSync {
             return anchor.addingTimeInterval(remaining)
         }
         return nil
+    }
+
+    /// 学习通最近一次同步记录的远端截止时间（即使用户手动覆盖了截止时间也会保留）。
+    var syncedChaoxingDeadline: Date? {
+        guard source == .chaoxing,
+              let anchor = deadlineAnchor,
+              let remaining = remainingSecondsAtSync else {
+            return nil
+        }
+        return anchor.addingTimeInterval(remaining)
     }
 
     /// 统一提取用于倒计时或归档的截止时间。

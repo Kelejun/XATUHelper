@@ -134,7 +134,7 @@ enum ChaoxingCookieHelper {
 }
 
 /// 超星学习通接口客户端及离线 HTML/JSON 解析器。
-final class ChaoxingClient {
+final class ChaoxingClient: @unchecked Sendable {
     private static let desktopUserAgent =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
@@ -379,17 +379,22 @@ final class ChaoxingClient {
 
             var courseID: Int64 = 0
             var courseName = ""
+            var rawEndDate: Any? = content["enddate"]
             if let course = content["course"] as? [String: Any],
                let data = course["data"] as? [[String: Any]],
                let first = data.first {
                 courseID = readInt64(first["id"])
                 courseName = (first["name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if rawEndDate == nil {
+                    rawEndDate = first["enddate"]
+                }
             }
 
             guard clazzID > 0, courseID > 0, personID > 0 else { continue }
             let key = "\(courseID)-\(clazzID)"
             guard seen.insert(key).inserted else { continue }
 
+            let endDate = parseOptionalEpochDate(rawEndDate)
             let resolvedName = courseName.isEmpty ? clazzName : courseName
             list.append(ChaoxingCourseInfo(
                 courseID: courseID,
@@ -397,7 +402,8 @@ final class ChaoxingClient {
                 personID: personID,
                 clazzName: clazzName,
                 courseName: resolvedName,
-                isRetired: isRetired
+                isRetired: isRetired,
+                endDate: endDate
             ))
         }
         return list
@@ -511,6 +517,17 @@ final class ChaoxingClient {
             return parsed
         }
         return 0
+    }
+
+    private static func parseOptionalEpochDate(_ raw: Any?) -> Date? {
+        let value = readInt64(raw)
+        if value > 1_000_000_000_000 {
+            return Date(timeIntervalSince1970: Double(value) / 1000.0)
+        }
+        if value > 1_000_000_000 {
+            return Date(timeIntervalSince1970: Double(value))
+        }
+        return nil
     }
 
     static func decodeHTMLEntities(_ text: String) -> String {

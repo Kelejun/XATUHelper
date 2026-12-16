@@ -161,6 +161,9 @@ final class AppState: ObservableObject {
     @Published var chaoxingError: String? = nil
     @Published var chaoxingWarnings: [String] = []
     @Published var chaoxingAuthExpired = false
+    @Published var chaoxingTrackedCourseIDs: Set<String> = []
+    @Published var chaoxingExcludedCourseIDs: Set<String> = []
+    @Published var chaoxingActiveTaskCourseIDs: Set<Int64> = []
 
     func hasExamContext(_ semester: String) -> Bool { examContext == semester }
     func hasGradeContext(_ semester: String) -> Bool {
@@ -2770,13 +2773,21 @@ final class AppState: ObservableObject {
         guard let nextDeadline = ExamRecord.campusCalendar.date(byAdding: .day, value: days, to: base) else { return }
         var updated = existing
         updated.deadline = nextDeadline
-        updated.deadlineAnchor = nil
-        updated.remainingSecondsAtSync = nil
         updated.manualDeadline = true
         upsertScheduleItem(updated)
     }
 
     // MARK: - 学习通（超星）同步
+
+    /// 仅取当前学期课表里的课程名（不混入学习通历史课程），供智能筛选活跃课程。
+    var currentSemesterTimetableCourseNames: [String] {
+        let source = reminderOccurrences.isEmpty ? occurrences : reminderOccurrences
+        var seen = Set<String>()
+        return source
+            .filter { !$0.isPlaceholder }
+            .map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
 
     func clearInMemoryChaoxingState() {
         isChaoxingConnected = false
@@ -2788,6 +2799,9 @@ final class AppState: ObservableObject {
         chaoxingError = nil
         chaoxingWarnings = []
         chaoxingAuthExpired = false
+        chaoxingTrackedCourseIDs = []
+        chaoxingExcludedCourseIDs = []
+        chaoxingActiveTaskCourseIDs = []
     }
 
     func reloadChaoxingState() {
@@ -2804,6 +2818,9 @@ final class AppState: ObservableObject {
         chaoxingCourses = snapshot.courses
         chaoxingSyncedAt = snapshot.syncedAt
         chaoxingWarnings = snapshot.warnings
+        chaoxingTrackedCourseIDs = Set(snapshot.trackedCourseIDs)
+        chaoxingExcludedCourseIDs = Set(snapshot.excludedCourseIDs)
+        chaoxingActiveTaskCourseIDs = Set(snapshot.activeTaskCourseIDs)
         chaoxingError = nil
         chaoxingAuthExpired = false
     }
@@ -2838,7 +2855,7 @@ final class AppState: ObservableObject {
         await syncChaoxing(force: true)
     }
 
-    func syncChaoxing(force: Bool = false) async {
+    func syncChaoxing(force: Bool = false, includeAllActive: Bool = false) async {
         guard !isDemoMode, !chaoxingSyncing else { return }
         let account = scheduleAccountKey
         guard !account.isEmpty else { return }
@@ -2847,7 +2864,7 @@ final class AppState: ObservableObject {
             return
         }
 
-        if !force, !ChaoxingSyncEngine.shouldAutoSync(lastSyncedAt: chaoxingSyncedAt) {
+        if !force, !includeAllActive, !ChaoxingSyncEngine.shouldAutoSync(lastSyncedAt: chaoxingSyncedAt) {
             return
         }
 
@@ -2860,12 +2877,42 @@ final class AppState: ObservableObject {
         }
 
         do {
+            let timetableNames = currentSemesterTimetableCourseNames
             let result = try await ChaoxingSyncEngine.syncAll(
                 cookieHeader: cookieHeader,
-                previousCourses: chaoxingCourses
+                previousCourses: chaoxingCourses,
+                timetableCourseNames: timetableNames,
+                trackedCourseIDs: chaoxingTrackedCourseIDs,
+                excludedCourseIDs: chaoxingExcludedCourseIDs,
+                includeAllActive: includeAllActive
             ) { [weak self] message in
                 Task { @MainActor [weak self] in
                     self?.chaoxingSyncProgress = message
+                }
+            }
+
+            if includeAllActive {
+                let baseReasons = ChaoxingSyncEngine.classifyCourses(
+                    result.courses.map {
+                        ChaoxingCourseInfo(
+                            courseID: $0.courseID,
+                            clazzID: $0.clazzID,
+                            personID: $0.personID,
+                            clazzName: $0.clazzName,
+                            courseName: $0.courseName,
+                            isRetired: $0.isRetired
+                        )
+                    },
+                    activeTaskCourseIDs: result.activeTaskCourseIDs,
+                    timetableCourseNames: timetableNames,
+                    trackedCourseIDs: chaoxingTrackedCourseIDs,
+                    excludedCourseIDs: chaoxingExcludedCourseIDs,
+                    includeAllActive: false
+                )
+                for course in result.courses where course.pendingTaskPoints > 0 {
+                    if baseReasons[course.id]?.shouldFetch == false && !chaoxingExcludedCourseIDs.contains(course.id) {
+                        chaoxingTrackedCourseIDs.insert(course.id)
+                    }
                 }
             }
 
@@ -2876,22 +2923,18 @@ final class AppState: ObservableObject {
                 courses: result.courses,
                 measuredAt: result.measuredAt,
                 tasksSucceeded: true,
-                coursesSucceeded: true
+                coursesSucceeded: true,
+                syncedCourseIDs: result.fetchedCourseIDs
             )
             scheduleItems = scheduleStore.replaceItems(merged, account: account)
             chaoxingCourses = result.courses
             chaoxingSyncedAt = result.measuredAt
             chaoxingWarnings = result.warnings
+            chaoxingActiveTaskCourseIDs = result.activeTaskCourseIDs
             chaoxingAuthExpired = false
             chaoxingError = nil
 
-            let snapshot = ChaoxingAccountSnapshot(
-                syncedAt: result.measuredAt,
-                courses: result.courses,
-                warnings: result.warnings,
-                accountHint: chaoxingAccountHint
-            )
-            chaoxingStore.save(snapshot, account: account)
+            saveChaoxingSnapshot(account: account)
             scheduleItemsDidChange()
         } catch ChaoxingError.authExpired {
             Keychain.deleteChaoxingCookie(account: account)
@@ -2901,6 +2944,182 @@ final class AppState: ObservableObject {
         } catch {
             chaoxingError = error.localizedDescription
         }
+    }
+
+    /// 轻量级仅刷新作业与考试（2 个接口，不读取课程首页任务点），供"恢复学习通同步时间"等需要刷新远端剩余时间时调用。
+    func syncChaoxingTasksOnly() async {
+        guard !isDemoMode, !chaoxingSyncing else { return }
+        let account = scheduleAccountKey
+        guard !account.isEmpty else { return }
+        guard let cookieHeader = Keychain.loadChaoxingCookie(account: account), !cookieHeader.isEmpty else {
+            isChaoxingConnected = false
+            return
+        }
+
+        chaoxingSyncing = true
+        chaoxingSyncProgress = "正在刷新作业与考试时间…"
+        chaoxingError = nil
+        defer {
+            chaoxingSyncing = false
+            chaoxingSyncProgress = nil
+        }
+
+        do {
+            let client = ChaoxingClient(cookieHeader: cookieHeader)
+            let homework = try await client.fetchHomework()
+            let exams = try await client.fetchExams()
+            let measuredAt = Date()
+            let activeIDs = ChaoxingSyncEngine.activeTaskCourseIDs(from: homework + exams)
+
+            let merged = ChaoxingSyncEngine.merge(
+                existingItems: scheduleItems,
+                homework: homework,
+                exams: exams,
+                courses: chaoxingCourses,
+                measuredAt: measuredAt,
+                tasksSucceeded: true,
+                coursesSucceeded: false
+            )
+            scheduleItems = scheduleStore.replaceItems(merged, account: account)
+            chaoxingActiveTaskCourseIDs = activeIDs
+            chaoxingAuthExpired = false
+            chaoxingError = nil
+
+            saveChaoxingSnapshot(account: account)
+            scheduleItemsDidChange()
+        } catch ChaoxingError.authExpired {
+            Keychain.deleteChaoxingCookie(account: account)
+            isChaoxingConnected = false
+            chaoxingAuthExpired = true
+            chaoxingError = ChaoxingError.authExpired.localizedDescription
+        } catch {
+            chaoxingError = error.localizedDescription
+        }
+    }
+
+    func chaoxingCourseSyncReasons() -> [String: ChaoxingCourseSyncReason] {
+        let infos = chaoxingCourses.map {
+            ChaoxingCourseInfo(
+                courseID: $0.courseID,
+                clazzID: $0.clazzID,
+                personID: $0.personID,
+                clazzName: $0.clazzName,
+                courseName: $0.courseName,
+                isRetired: $0.isRetired
+            )
+        }
+        return ChaoxingSyncEngine.classifyCourses(
+            infos,
+            activeTaskCourseIDs: chaoxingActiveTaskCourseIDs,
+            timetableCourseNames: currentSemesterTimetableCourseNames,
+            trackedCourseIDs: chaoxingTrackedCourseIDs,
+            excludedCourseIDs: chaoxingExcludedCourseIDs
+        )
+    }
+
+    func setChaoxingCourseSyncEnabled(_ courseKey: String, enabled: Bool) async {
+        guard !isDemoMode else { return }
+        let account = scheduleAccountKey
+        guard !account.isEmpty else { return }
+
+        if enabled {
+            chaoxingExcludedCourseIDs.remove(courseKey)
+            chaoxingTrackedCourseIDs.insert(courseKey)
+        } else {
+            chaoxingTrackedCourseIDs.remove(courseKey)
+            chaoxingExcludedCourseIDs.insert(courseKey)
+
+            let targetExtID = "course:\(courseKey)"
+            let filtered = scheduleItems.filter { $0.externalID != targetExtID }
+            if filtered.count != scheduleItems.count {
+                scheduleItems = scheduleStore.replaceItems(filtered, account: account)
+            }
+            if let index = chaoxingCourses.firstIndex(where: { $0.id == courseKey }) {
+                chaoxingCourses[index].pendingTaskPoints = 0
+                chaoxingCourses[index].leaves = []
+            }
+            saveChaoxingSnapshot(account: account)
+            scheduleItemsDidChange()
+            return
+        }
+
+        saveChaoxingSnapshot(account: account)
+
+        guard let courseIndex = chaoxingCourses.firstIndex(where: { $0.id == courseKey }),
+              let cookieHeader = Keychain.loadChaoxingCookie(account: account), !cookieHeader.isEmpty else {
+            return
+        }
+        let target = chaoxingCourses[courseIndex]
+        do {
+            let client = ChaoxingClient(cookieHeader: cookieHeader)
+            let points = try await client.fetchPendingTaskPoints(
+                courseID: target.courseID,
+                clazzID: target.clazzID,
+                personID: target.personID
+            )
+            let now = Date()
+            var updated = target
+            updated.pendingTaskPoints = points.pendingTotal
+            updated.leaves = points.leaves
+            updated.lastCheckedAt = now
+            if let currentIdx = chaoxingCourses.firstIndex(where: { $0.id == courseKey }) {
+                chaoxingCourses[currentIdx] = updated
+            }
+
+            let merged = ChaoxingSyncEngine.merge(
+                existingItems: scheduleItems,
+                homework: [],
+                exams: [],
+                courses: [updated],
+                measuredAt: now,
+                tasksSucceeded: false,
+                coursesSucceeded: true,
+                syncedCourseIDs: [updated.id]
+            )
+            // 保留其他未被本次单课刷新覆盖的课程任务点条目
+            let targetExtID = "course:\(updated.id)"
+            let otherCourseItems = scheduleItems.filter {
+                $0.source == .chaoxing && ($0.externalID?.hasPrefix("course:") == true) && $0.externalID != targetExtID
+            }
+            let updatedTargetItems = merged.filter { $0.externalID == targetExtID }
+            var combined = scheduleItems.filter { $0.externalID != targetExtID }
+            if !otherCourseItems.isEmpty || !updatedTargetItems.isEmpty {
+                combined.append(contentsOf: updatedTargetItems)
+            }
+            scheduleItems = scheduleStore.replaceItems(ScheduleStore.sorted(combined), account: account)
+            saveChaoxingSnapshot(account: account)
+            scheduleItemsDidChange()
+        } catch ChaoxingError.authExpired {
+            Keychain.deleteChaoxingCookie(account: account)
+            isChaoxingConnected = false
+            chaoxingAuthExpired = true
+            chaoxingError = ChaoxingError.authExpired.localizedDescription
+        } catch {
+            chaoxingError = error.localizedDescription
+        }
+    }
+
+    func resetChaoxingCourseSelection() async {
+        guard !isDemoMode else { return }
+        let account = scheduleAccountKey
+        guard !account.isEmpty else { return }
+        chaoxingTrackedCourseIDs = []
+        chaoxingExcludedCourseIDs = []
+        saveChaoxingSnapshot(account: account)
+        await syncChaoxing(force: true)
+    }
+
+    private func saveChaoxingSnapshot(account: String) {
+        let snapshot = ChaoxingAccountSnapshot(
+            syncedAt: chaoxingSyncedAt,
+            courses: chaoxingCourses,
+            warnings: chaoxingWarnings,
+            accountHint: chaoxingAccountHint,
+            trackedCourseIDs: chaoxingTrackedCourseIDs.sorted(),
+            excludedCourseIDs: chaoxingExcludedCourseIDs.sorted(),
+            activeTaskCourseIDs: chaoxingActiveTaskCourseIDs.sorted()
+        )
+        chaoxingStore.save(snapshot, account: account)
     }
 
     func disconnectChaoxing(removeSyncedItems: Bool) {

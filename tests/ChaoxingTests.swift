@@ -12,6 +12,8 @@ struct ChaoxingTests {
         testSyncEngineMerge()
         testDeadlineNoDeadlineBucket()
         testAutoSyncThrottleAndManualDeadlinePreservation()
+        testDeadlineRestoreAndAnchorPreservation()
+        testSelectiveCourseClassificationAndNormalization()
         print("Passed ChaoxingTests")
     }
 
@@ -440,5 +442,186 @@ struct ChaoxingTests {
         let item2003 = merged.first(where: { $0.externalID == "work:2003" })!
         precondition(item2003.manualDeadline == false)
         precondition(item2003.resolvedDeadline == now.addingTimeInterval(10800))
+    }
+
+    private static func testDeadlineRestoreAndAnchorPreservation() {
+        let now = Date(timeIntervalSince1970: 1_797_300_000)
+        let remoteDeadline = now.addingTimeInterval(3600 * 6)
+        let customDeadline = now.addingTimeInterval(3600 * 48)
+
+        // 1. 手动覆盖后仍保留远端锚点，syncedChaoxingDeadline 保持准确，resolvedDeadline 使用手动时间（含清空为 nil）
+        let editedItem = ScheduleItem(
+            id: "cx-work-3001",
+            kind: .homework,
+            title: "可恢复作业",
+            courseName: "高等数学",
+            deadline: customDeadline,
+            deadlineAnchor: now,
+            remainingSecondsAtSync: 3600 * 6,
+            manualDeadline: true,
+            source: .chaoxing,
+            externalID: "work:3001"
+        )
+        precondition(editedItem.resolvedDeadline == customDeadline)
+        precondition(editedItem.syncedChaoxingDeadline == remoteDeadline)
+
+        var clearedItem = editedItem
+        clearedItem.deadline = nil
+        precondition(clearedItem.resolvedDeadline == nil)
+        precondition(clearedItem.syncedChaoxingDeadline == remoteDeadline)
+
+        // 2. 后续同步期间即使 manualDeadline == true，仍静默更新远端锚点时间
+        let refreshedNow = now.addingTimeInterval(3600)
+        let refreshedTasks = [
+            ChaoxingRawTask(
+                taskRefID: 3001, courseID: 1, title: "可恢复作业", courseName: "高等数学",
+                rawStatus: "未提交", status: .notStarted, remainingSeconds: 3600 * 8,
+                sourceURL: "https://mooc1-api.chaoxing.com/work/3001", isExam: false
+            )
+        ]
+        let mergedManual = ChaoxingSyncEngine.merge(
+            existingItems: [editedItem],
+            homework: refreshedTasks,
+            exams: [],
+            courses: [],
+            measuredAt: refreshedNow,
+            tasksSucceeded: true,
+            coursesSucceeded: true
+        )
+        let updatedManual = mergedManual.first(where: { $0.externalID == "work:3001" })!
+        precondition(updatedManual.manualDeadline == true)
+        precondition(updatedManual.resolvedDeadline == customDeadline)
+        precondition(updatedManual.syncedChaoxingDeadline == refreshedNow.addingTimeInterval(3600 * 8))
+
+        // 3. 点击恢复后立即回到学习通同步时间
+        var restored = updatedManual
+        restored.manualDeadline = false
+        restored.deadline = restored.syncedChaoxingDeadline
+        precondition(restored.resolvedDeadline == refreshedNow.addingTimeInterval(3600 * 8))
+
+        // 4. 课程任务点（onlineStudy）恢复默认会清空手动设置的 deadline 并保持为 nil
+        var courseStudy = ScheduleItem(
+            id: "cx-course-10-20",
+            kind: .onlineStudy,
+            title: "概率论 任务点",
+            courseName: "概率论",
+            deadline: customDeadline,
+            remainingTaskCount: 4,
+            manualDeadline: true,
+            source: .chaoxing,
+            externalID: "course:10-20"
+        )
+        courseStudy.manualDeadline = false
+        courseStudy.deadline = courseStudy.syncedChaoxingDeadline
+        precondition(courseStudy.resolvedDeadline == nil)
+
+        let mergedStudy = ChaoxingSyncEngine.merge(
+            existingItems: [courseStudy],
+            homework: [],
+            exams: [],
+            courses: [ChaoxingCourseProgress(
+                courseID: 10, clazzID: 20, personID: 30, courseName: "概率论",
+                clazzName: "2026秋", isRetired: false, pendingTaskPoints: 4, leaves: []
+            )],
+            measuredAt: refreshedNow,
+            tasksSucceeded: true,
+            coursesSucceeded: true,
+            syncedCourseIDs: ["10-20"]
+        )
+        let syncedStudy = mergedStudy.first(where: { $0.externalID == "course:10-20" })!
+        precondition(syncedStudy.manualDeadline == false && syncedStudy.resolvedDeadline == nil)
+    }
+
+    private static func testSelectiveCourseClassificationAndNormalization() {
+        // 1. 课名归一化与模糊匹配
+        let normA = ChaoxingSyncEngine.normalizeCourseName("信号与系统A")
+        let normPlain = ChaoxingSyncEngine.normalizeCourseName("信号与系统")
+        precondition(normA == normPlain)
+        precondition(ChaoxingSyncEngine.normalizeCourseName("2026秋-高等数学(上)") == ChaoxingSyncEngine.normalizeCourseName("高等数学"))
+        precondition(ChaoxingSyncEngine.normalizeCourseName("大学英语（三）") == ChaoxingSyncEngine.normalizeCourseName("大学英语"))
+        precondition(!ChaoxingSyncEngine.matchesTimetable(courseName: "大学物理", normalizedTimetableNames: [ChaoxingSyncEngine.normalizeCourseName("物理化学")]))
+
+        // 2. 74 门历史/活跃课程智能分类
+        let now = Date(timeIntervalSince1970: 1_797_300_000)
+        var courses: [ChaoxingCourseInfo] = [
+            ChaoxingCourseInfo(courseID: 1, clazzID: 101, personID: 1, clazzName: "26秋", courseName: "信号与系统A", isRetired: false),
+            ChaoxingCourseInfo(courseID: 2, clazzID: 102, personID: 1, clazzName: "26秋", courseName: "形式与政策", isRetired: false),
+            ChaoxingCourseInfo(courseID: 3, clazzID: 103, personID: 1, clazzName: "24秋", courseName: "军事理论", isRetired: true),
+            ChaoxingCourseInfo(courseID: 4, clazzID: 104, personID: 1, clazzName: "25春", courseName: "已过期网课", isRetired: false, endDate: now.addingTimeInterval(-60 * 86_400)),
+            ChaoxingCourseInfo(courseID: 5, clazzID: 105, personID: 1, clazzName: "26秋", courseName: "被用户关闭的课表课", isRetired: false),
+            ChaoxingCourseInfo(courseID: 6, clazzID: 106, personID: 1, clazzName: "24春", courseName: "用户钉选的老课", isRetired: true)
+        ]
+        for idx in 7...74 {
+            courses.append(ChaoxingCourseInfo(
+                courseID: Int64(idx), clazzID: Int64(100 + idx), personID: 1,
+                clazzName: "历史学期", courseName: "历史课程\(idx)", isRetired: idx % 2 == 0
+            ))
+        }
+
+        let reasons = ChaoxingSyncEngine.classifyCourses(
+            courses,
+            activeTaskCourseIDs: [2],
+            timetableCourseNames: ["信号与系统", "被用户关闭的课表课"],
+            trackedCourseIDs: ["6-106"],
+            excludedCourseIDs: ["5-105"],
+            now: now
+        )
+
+        precondition(reasons["1-101"] == .currentTimetable)
+        precondition(reasons["2-102"] == .activeTask)
+        precondition(reasons["3-103"] == .retired)
+        precondition(reasons["4-104"] == .retired)
+        precondition(reasons["5-105"] == .excluded)
+        precondition(reasons["6-106"] == .pinned)
+        precondition(reasons["7-107"] == .inactiveHistory)
+        precondition(reasons["8-108"] == .retired)
+
+        let fetchCount = courses.filter { reasons[$0.id]?.shouldFetch == true }.count
+        precondition(fetchCount == 3)
+
+        // 3. 无课表、无任务、无钉选时，仅兜底最多 fallbackCourseLimit 门非结课课
+        let activeOnlyCourses = (1...30).map { idx in
+            ChaoxingCourseInfo(courseID: Int64(idx), clazzID: Int64(idx), personID: 1, clazzName: "", courseName: "课程\(idx)", isRetired: false)
+        }
+        let fallbackReasons = ChaoxingSyncEngine.classifyCourses(
+            activeOnlyCourses,
+            activeTaskCourseIDs: [],
+            timetableCourseNames: [],
+            trackedCourseIDs: [],
+            excludedCourseIDs: [],
+            now: now
+        )
+        let fallbackCount = activeOnlyCourses.filter { fallbackReasons[$0.id]?.shouldFetch == true }.count
+        precondition(fallbackCount == ChaoxingSyncEngine.fallbackCourseLimit)
+
+        // 4. merge 传入 syncedCourseIDs：考试仍能从全量 74 门课程中回填课程名，但未同步课程不会生成陈旧任务点 DDL
+        let skippedCourseProgress = ChaoxingCourseProgress(
+            courseID: 50, clazzID: 150, personID: 1, courseName: "大学英语", clazzName: "", isRetired: false, pendingTaskPoints: 0, leaves: []
+        )
+        let syncedCourseProgress = ChaoxingCourseProgress(
+            courseID: 1, clazzID: 101, personID: 1, courseName: "信号与系统A", clazzName: "", isRetired: false, pendingTaskPoints: 3, leaves: []
+        )
+        let staleItem = ScheduleItem(
+            id: "cx-course-50-150", kind: .onlineStudy, title: "大学英语 任务点", courseName: "大学英语",
+            remainingTaskCount: 5, source: .chaoxing, externalID: "course:50-150"
+        )
+        let examFromSkippedCourse = ChaoxingRawTask(
+            taskRefID: 8001, courseID: 50, title: "期末机考", courseName: "期末机考",
+            rawStatus: "未交", status: .notStarted, remainingSeconds: 3600,
+            sourceURL: "https://mooc1-api.chaoxing.com/exam/8001", isExam: true
+        )
+        let selectiveMerged = ChaoxingSyncEngine.merge(
+            existingItems: [staleItem],
+            homework: [],
+            exams: [examFromSkippedCourse],
+            courses: [skippedCourseProgress, syncedCourseProgress],
+            measuredAt: now,
+            tasksSucceeded: true,
+            coursesSucceeded: true,
+            syncedCourseIDs: ["1-101"]
+        )
+        precondition(selectiveMerged.first(where: { $0.externalID == "exam:8001" })?.courseName == "大学英语")
+        precondition(selectiveMerged.contains(where: { $0.externalID == "course:1-101" }))
+        precondition(!selectiveMerged.contains(where: { $0.externalID == "course:50-150" }))
     }
 }

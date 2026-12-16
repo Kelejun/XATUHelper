@@ -71,11 +71,44 @@ struct ChaoxingCourseInfo: Codable, Hashable, Identifiable {
     var clazzName: String
     var courseName: String
     var isRetired: Bool
+    var endDate: Date? = nil
 
     var id: String { "\(courseID)-\(clazzID)" }
 
     var coursePageURL: String? {
         ChaoxingURLs.coursePage(courseID: courseID, clazzID: clazzID, personID: personID)
+    }
+}
+
+/// 课程被纳入或跳过自动任务点同步的判定原因。
+enum ChaoxingCourseSyncReason: String, Codable, Hashable {
+    case pinned
+    case excluded
+    case activeTask
+    case currentTimetable
+    case fallbackRecent
+    case retired
+    case inactiveHistory
+
+    var shouldFetch: Bool {
+        switch self {
+        case .pinned, .activeTask, .currentTimetable, .fallbackRecent:
+            return true
+        case .excluded, .retired, .inactiveHistory:
+            return false
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .pinned: return "已手动开启"
+        case .excluded: return "已手动关闭"
+        case .activeTask: return "有进行中作业/考试"
+        case .currentTimetable: return "本学期课表"
+        case .fallbackRecent: return "近期未结课课程"
+        case .retired: return "已结课"
+        case .inactiveHistory: return "非本学期课程"
+        }
     }
 }
 
@@ -89,11 +122,51 @@ struct ChaoxingCourseProgress: Codable, Hashable, Identifiable {
     var isRetired: Bool
     var pendingTaskPoints: Int
     var leaves: [ChaoxingTaskPointLeaf]
+    var lastCheckedAt: Date? = nil
 
     var id: String { "\(courseID)-\(clazzID)" }
 
     var coursePageURL: String? {
         ChaoxingURLs.coursePage(courseID: courseID, clazzID: clazzID, personID: personID)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case courseID, clazzID, personID, courseName, clazzName, isRetired, pendingTaskPoints, leaves, lastCheckedAt
+    }
+
+    init(
+        courseID: Int64,
+        clazzID: Int64,
+        personID: Int64,
+        courseName: String,
+        clazzName: String,
+        isRetired: Bool,
+        pendingTaskPoints: Int,
+        leaves: [ChaoxingTaskPointLeaf],
+        lastCheckedAt: Date? = nil
+    ) {
+        self.courseID = courseID
+        self.clazzID = clazzID
+        self.personID = personID
+        self.courseName = courseName
+        self.clazzName = clazzName
+        self.isRetired = isRetired
+        self.pendingTaskPoints = pendingTaskPoints
+        self.leaves = leaves
+        self.lastCheckedAt = lastCheckedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        courseID = try container.decode(Int64.self, forKey: .courseID)
+        clazzID = try container.decode(Int64.self, forKey: .clazzID)
+        personID = try container.decode(Int64.self, forKey: .personID)
+        courseName = try container.decode(String.self, forKey: .courseName)
+        clazzName = try container.decode(String.self, forKey: .clazzName)
+        isRetired = try container.decodeIfPresent(Bool.self, forKey: .isRetired) ?? false
+        pendingTaskPoints = try container.decodeIfPresent(Int.self, forKey: .pendingTaskPoints) ?? 0
+        leaves = try container.decodeIfPresent([ChaoxingTaskPointLeaf].self, forKey: .leaves) ?? []
+        lastCheckedAt = try container.decodeIfPresent(Date.self, forKey: .lastCheckedAt)
     }
 }
 
@@ -103,4 +176,40 @@ struct ChaoxingAccountSnapshot: Codable, Hashable {
     var courses: [ChaoxingCourseProgress] = []
     var warnings: [String] = []
     var accountHint: String? = nil
+    var trackedCourseIDs: [String] = []
+    var excludedCourseIDs: [String] = []
+    var activeTaskCourseIDs: [Int64] = []
+
+    enum CodingKeys: String, CodingKey {
+        case syncedAt, courses, warnings, accountHint, trackedCourseIDs, excludedCourseIDs, activeTaskCourseIDs
+    }
+
+    init(
+        syncedAt: Date? = nil,
+        courses: [ChaoxingCourseProgress] = [],
+        warnings: [String] = [],
+        accountHint: String? = nil,
+        trackedCourseIDs: [String] = [],
+        excludedCourseIDs: [String] = [],
+        activeTaskCourseIDs: [Int64] = []
+    ) {
+        self.syncedAt = syncedAt
+        self.courses = courses
+        self.warnings = warnings
+        self.accountHint = accountHint
+        self.trackedCourseIDs = trackedCourseIDs
+        self.excludedCourseIDs = excludedCourseIDs
+        self.activeTaskCourseIDs = activeTaskCourseIDs
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        syncedAt = try container.decodeIfPresent(Date.self, forKey: .syncedAt)
+        courses = try container.decodeIfPresent([ChaoxingCourseProgress].self, forKey: .courses) ?? []
+        warnings = try container.decodeIfPresent([String].self, forKey: .warnings) ?? []
+        accountHint = try container.decodeIfPresent(String.self, forKey: .accountHint)
+        trackedCourseIDs = try container.decodeIfPresent([String].self, forKey: .trackedCourseIDs) ?? []
+        excludedCourseIDs = try container.decodeIfPresent([String].self, forKey: .excludedCourseIDs) ?? []
+        activeTaskCourseIDs = try container.decodeIfPresent([Int64].self, forKey: .activeTaskCourseIDs) ?? []
+    }
 }
