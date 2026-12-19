@@ -1,6 +1,6 @@
 import Foundation
 
 enum BuildInfo {
-    static let commit = "ac47569"
-    static let builtAt = "20261126"
+    static let commit = "5e31cb0"
+    static let builtAt = "20261219"
 }

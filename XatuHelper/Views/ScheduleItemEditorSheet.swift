@@ -156,12 +156,23 @@ struct ScheduleItemEditorSheet: View {
                                 .padding(.vertical, 2)
                             }
                         }
-                        .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
+                        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                        .listRowBackground(Color.clear)
                     }
                 }
 
-                Section("基本信息") {
-                    TextField(titlePlaceholder, text: $title)
+                Section {
+                    HStack(spacing: 12) {
+                        Image(systemName: kind.systemImage)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .frame(width: 36, height: 36)
+                            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        TextField(titlePlaceholder, text: $title, axis: .vertical)
+                            .font(.title3.weight(.semibold))
+                            .lineLimit(1...3)
+                    }
+                    .padding(.vertical, 4)
 
                     if kind == .homework || kind == .onlineExam || kind == .onlineStudy {
                         HStack(spacing: 8) {
@@ -241,7 +252,7 @@ struct ScheduleItemEditorSheet: View {
                     }
                 }
 
-                Section("时间") {
+                Section {
                     timeSectionContent
                 }
 
@@ -276,7 +287,7 @@ struct ScheduleItemEditorSheet: View {
                     }
                 }
 
-                Section("补充信息") {
+                Section {
                     TextField(locationPlaceholder, text: $location)
                     if kind == .customExam {
                         TextField("座位号（可选）", text: $seat)
@@ -308,6 +319,9 @@ struct ScheduleItemEditorSheet: View {
             }
             .navigationTitle(editingItem == nil ? "添加\(kind.label)" : "编辑\(kind.label)")
             .navigationBarTitleDisplayMode(.inline)
+            .scrollDismissesKeyboard(.interactively)
+            .listSectionSpacing(.custom(14))
+            .tint(.accentColor)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }
