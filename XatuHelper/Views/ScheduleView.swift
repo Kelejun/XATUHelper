@@ -702,48 +702,48 @@ struct ScheduleView: View {
         let displayCompleted = isDisplayCompleted(item)
         let accent = Self.color(for: item.kind)
 
-        return HStack(alignment: .center, spacing: 12) {
+        return HStack(alignment: .top, spacing: 12) {
+            DeadlineCheckButton(
+                isCompleted: displayCompleted,
+                tint: .accentColor,
+                uncheckedTint: accent.opacity(0.8),
+                size: 22,
+                hitTarget: 44
+            ) {
+                handleToggleCompleted(item)
+            }
+            .padding(-11)
+            .padding(.top, 1)
+
             Button {
                 editingItem = item
             } label: {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(item.title)
-                        .font(.body.weight(.medium))
-                        .strikethrough(displayCompleted)
-                        .foregroundStyle(displayCompleted ? .secondary : .primary)
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(item.title)
+                            .font(.body.weight(.medium))
+                            .strikethrough(displayCompleted)
+                            .foregroundStyle(displayCompleted ? .secondary : .primary)
+                            .lineLimit(2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                        if !displayCompleted, let deadline = item.resolvedDeadline {
+                            countdownBadge(for: deadline)
+                        }
+                    }
 
                     deadlineContextLine(for: item, accent: accent, muted: displayCompleted)
 
-                    if let deadline = item.resolvedDeadline {
-                        HStack(spacing: 8) {
-                            HStack(spacing: 4) {
-                                Image(systemName: "clock")
-                                    .font(.caption2)
-                                Text(Self.dateTimeText(deadline))
-                                    .font(.caption)
-                                    .monospacedDigit()
-                            }
-                            .foregroundStyle(.secondary)
-
-                            Spacer(minLength: 8)
-
-                            if !displayCompleted {
-                                countdownBadge(for: deadline)
-                            }
+                    Group {
+                        if let deadline = item.resolvedDeadline {
+                            Text("\(Self.dateTimeText(deadline)) 截止")
+                                .monospacedDigit()
+                        } else {
+                            Text("未设截止时间")
                         }
-                    } else {
-                        Text("未设截止时间")
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
                     }
-                }
-                .padding(.leading, 12)
-                .overlay(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(displayCompleted ? accent.opacity(0.3) : accent)
-                        .frame(width: 3)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
                 .opacity(displayCompleted ? 0.65 : 1.0)
                 .animation(.easeInOut(duration: 0.2), value: displayCompleted)
@@ -751,18 +751,8 @@ struct ScheduleView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-
-            DeadlineCheckButton(
-                isCompleted: displayCompleted,
-                tint: .accentColor,
-                uncheckedTint: accent,
-                size: 22,
-                hitTarget: 42
-            ) {
-                handleToggleCompleted(item)
-            }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 4)
         .swipeActions(edge: .trailing) {
             Button("删除", role: .destructive) {
                 withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
@@ -1055,12 +1045,12 @@ struct ScheduleView: View {
 // MARK: - 布局常量与顶栏切换器
 
 private enum ScheduleLayout {
-    static let timeColumnWidth: CGFloat = 50
-    static let columnSpacing: CGFloat = 12
-    static let barWidth: CGFloat = 3
-    static let barToContentSpacing: CGFloat = 12
+    static let timeColumnWidth: CGFloat = 46
+    static let markerSize: CGFloat = 8
+    static let markerSpacing: CGFloat = 10
     static let cardHorizontalPadding: CGFloat = 16
-    static let dividerLeadingInset: CGFloat = cardHorizontalPadding + timeColumnWidth + columnSpacing
+    static let cardCornerRadius: CGFloat = 16
+    static let dividerLeadingInset: CGFloat = cardHorizontalPadding + timeColumnWidth + markerSpacing * 2 + markerSize
 }
 
 private struct ScheduleModeToggle: View {
@@ -1184,7 +1174,10 @@ private struct ScheduleDaySectionView: View {
                 }
             }
             .padding(.vertical, 4)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .background(
+                Color(.secondarySystemGroupedBackground),
+                in: RoundedRectangle(cornerRadius: ScheduleLayout.cardCornerRadius, style: .continuous)
+            )
         }
     }
 
@@ -1195,37 +1188,56 @@ private struct ScheduleDaySectionView: View {
     }
 
     private var headerBar: some View {
-        HStack(spacing: 8) {
-            Text(Self.headerFormatter.string(from: dayDate))
-                .font(.headline.weight(.semibold))
-                .foregroundStyle(isToday ? Color.accentColor : .primary)
-
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             if let relativeTag {
-                if isToday {
-                    Text(relativeTag)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(Color.accentColor, in: Capsule())
-                } else {
-                    Text(relativeTag)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                }
+                Text(relativeTag)
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(isToday ? Color.accentColor : .primary)
+                Text(Self.headerFormatter.string(from: dayDate))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            } else {
+                Text(Self.dayFormatter.string(from: dayDate))
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(.primary)
+                    .monospacedDigit()
+                Text(Self.weekdayFormatter.string(from: dayDate))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             }
 
             Spacer(minLength: 4)
 
             if let weekNumber {
                 Text("第 \(weekNumber) 周")
-                    .font(.caption)
+                    .font(.footnote)
                     .foregroundStyle(.tertiary)
                     .monospacedDigit()
             }
         }
-        .padding(.horizontal, 6)
+        .lineLimit(1)
+        .padding(.horizontal, 4)
+        .accessibilityElement(children: .combine)
     }
+
+    private static let dayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = ExamRecord.campusCalendar
+        formatter.timeZone = ExamRecord.campusCalendar.timeZone
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "M月d日"
+        return formatter
+    }()
+
+    private static let weekdayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = ExamRecord.campusCalendar
+        formatter.timeZone = ExamRecord.campusCalendar.timeZone
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "EEEE"
+        return formatter
+    }()
 
     @ViewBuilder
     private var timelineSection: some View {
@@ -1258,27 +1270,27 @@ private struct ScheduleDaySectionView: View {
                     startTint: isPast ? .secondary : .primary,
                     muted: isPast
                 ) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        VStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(block.name)
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(isPast ? .secondary : .primary)
                                 .lineLimit(2)
-                            let detailParts = [
-                                block.room.isEmpty ? nil : block.shortRoom,
-                                block.teacher.isEmpty ? nil : block.teacher,
-                                block.periodText
-                            ].compactMap { $0 }
-                            Text(detailParts.joined(separator: " · "))
-                                .font(.footnote)
-                                .foregroundStyle(isPast ? .tertiary : .secondary)
-                                .lineLimit(1)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                                .frame(maxWidth: .infinity, alignment: .leading)
 
-                        if active {
-                            ScheduleBadgePill(text: "进行中", tint: tint)
+                            if active {
+                                ScheduleBadgePill(text: "进行中", tint: tint)
+                            }
                         }
+                        let detailParts = [
+                            block.room.isEmpty ? nil : block.shortRoom,
+                            block.teacher.isEmpty ? nil : block.teacher,
+                            block.periodText
+                        ].compactMap { $0 }
+                        Text(detailParts.joined(separator: " · "))
+                            .font(.footnote)
+                            .foregroundStyle(isPast ? .tertiary : .secondary)
+                            .lineLimit(1)
                     }
                 }
             }
@@ -1295,7 +1307,7 @@ private struct ScheduleDaySectionView: View {
                 startTint: isPast ? .secondary : .primary,
                 muted: isPast
             ) {
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(exam.course.isEmpty ? exam.name : exam.course)
                             .font(.subheadline.weight(.semibold))
@@ -1303,21 +1315,23 @@ private struct ScheduleDaySectionView: View {
                             .lineLimit(2)
                             .frame(maxWidth: .infinity, alignment: .leading)
 
-                        ScheduleBadgePill(
-                            text: active ? "进行中" : "考试",
-                            tint: isPast ? .secondary : CampusFeatureColors.exam
-                        )
+                        if active {
+                            ScheduleBadgePill(text: "进行中", tint: CampusFeatureColors.exam)
+                        }
                     }
                     let loc = [
                         exam.room.isEmpty ? nil : exam.room,
                         exam.seat.isEmpty ? nil : "座位 \(exam.seat)"
                     ].compactMap { $0 }.joined(separator: " · ")
-                    if !loc.isEmpty {
-                        Text(loc)
-                            .font(.footnote)
-                            .foregroundStyle(isPast ? .tertiary : .secondary)
-                            .lineLimit(1)
-                    }
+                    (
+                        Text("考试")
+                            .fontWeight(.medium)
+                            .foregroundColor(isPast ? Color(.tertiaryLabel) : CampusFeatureColors.exam)
+                        + Text(loc.isEmpty ? "" : " · \(loc)")
+                            .foregroundColor(isPast ? Color(.tertiaryLabel) : .secondary)
+                    )
+                    .font(.footnote)
+                    .lineLimit(1)
                 }
             }
 
@@ -1343,28 +1357,35 @@ private struct ScheduleItemInlineMeta: View {
     let muted: Bool
 
     var body: some View {
+        let accent = ScheduleView.color(for: item.kind)
+        let mutedColor = Color(.tertiaryLabel)
         let baseMeta = ScheduleView.itemMetadata(item)
-        let chaoxingSuffix: String? = (item.source == .chaoxing && item.remoteStatusText != "待批阅") ? "学习通" : nil
-        let taskLabel = item.remainingTaskLabel
-        let prefixParts = [
-            baseMeta.isEmpty ? nil : baseMeta,
-            chaoxingSuffix
-        ].compactMap { $0 }
+        let isAwaitingReview = item.remoteStatusText == "待批阅"
 
-        if !prefixParts.isEmpty || taskLabel != nil {
-            let prefixText = Text(prefixParts.joined(separator: " · "))
-                .foregroundColor(muted ? Color(.tertiaryLabel) : .secondary)
+        var line = Text(item.displayTypeLabel)
+            .fontWeight(.medium)
+            .foregroundColor(muted ? mutedColor : accent)
 
-            let separatorText = Text(prefixParts.isEmpty || taskLabel == nil ? "" : " · ")
-                .foregroundColor(muted ? Color(.tertiaryLabel) : .secondary)
-
-            let taskText = Text(taskLabel ?? "")
-                .foregroundColor(muted ? Color(.tertiaryLabel) : .teal)
-
-            (prefixText + separatorText + taskText)
-                .font(.footnote)
-                .lineLimit(1)
+        if isAwaitingReview {
+            line = line
+                + Text(" · ").foregroundColor(muted ? mutedColor : .secondary)
+                + Text("待批阅").foregroundColor(muted ? mutedColor : .indigo)
         }
+        if !baseMeta.isEmpty {
+            line = line + Text(" · \(baseMeta)").foregroundColor(muted ? mutedColor : .secondary)
+        }
+        if item.source == .chaoxing && !isAwaitingReview {
+            line = line + Text(" · 学习通").foregroundColor(muted ? mutedColor : .secondary)
+        }
+        if let taskLabel = item.remainingTaskLabel {
+            line = line
+                + Text(" · ").foregroundColor(muted ? mutedColor : .secondary)
+                + Text(taskLabel).foregroundColor(muted ? mutedColor : .teal)
+        }
+
+        return line
+            .font(.footnote)
+            .lineLimit(1)
     }
 }
 
@@ -1410,20 +1431,13 @@ private struct ScheduleDayPinnedItemRow: View {
         ) {
             HStack(alignment: .center, spacing: 10) {
                 Button(action: onEdit) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(item.title)
-                                .font(.subheadline.weight(.semibold))
-                                .strikethrough(displayCompleted)
-                                .foregroundStyle(displayCompleted ? .secondary : .primary)
-                                .lineLimit(2)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-
-                            ScheduleBadgePill(
-                                text: item.remoteStatusText == "待批阅" ? "待批阅" : item.displayTypeLabel,
-                                tint: displayCompleted ? .secondary : (item.remoteStatusText == "待批阅" ? .indigo : accent)
-                            )
-                        }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(item.title)
+                            .font(.subheadline.weight(.semibold))
+                            .strikethrough(displayCompleted)
+                            .foregroundStyle(displayCompleted ? .secondary : .primary)
+                            .lineLimit(2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
 
                         ScheduleItemInlineMeta(item: item, muted: displayCompleted)
                     }
@@ -1534,18 +1548,6 @@ private struct ScheduleDayTimelineItemRow: View {
         }()
         let accent = ScheduleView.color(for: item.kind)
 
-        let badgeText: String = {
-            if active { return "进行中" }
-            if item.remoteStatusText == "待批阅" { return "待批阅" }
-            return item.displayTypeLabel
-        }()
-        let badgeTint: Color = {
-            if isPast { return .secondary }
-            if active { return accent }
-            if item.remoteStatusText == "待批阅" { return .indigo }
-            return accent
-        }()
-
         ScheduleTimelineCard(
             startText: startText,
             endText: endText,
@@ -1556,7 +1558,7 @@ private struct ScheduleDayTimelineItemRow: View {
         ) {
             HStack(alignment: .center, spacing: 10) {
                 Button(action: onEdit) {
-                    VStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(item.title)
                                 .font(.subheadline.weight(.semibold))
@@ -1565,7 +1567,9 @@ private struct ScheduleDayTimelineItemRow: View {
                                 .lineLimit(2)
                                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                            ScheduleBadgePill(text: badgeText, tint: badgeTint)
+                            if active {
+                                ScheduleBadgePill(text: "进行中", tint: accent)
+                            }
                         }
 
                         ScheduleItemInlineMeta(item: item, muted: isPast)
@@ -1671,9 +1675,11 @@ private struct ScheduleTimelineCard<Content: View>: View {
     var muted: Bool = false
     @ViewBuilder let content: () -> Content
 
+    @ScaledMetric(relativeTo: .subheadline) private var markerTopInset: CGFloat = 6
+
     var body: some View {
-        HStack(alignment: .top, spacing: ScheduleLayout.columnSpacing) {
-            VStack(alignment: .leading, spacing: 3) {
+        HStack(alignment: .top, spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(startText)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(startTint)
@@ -1684,24 +1690,35 @@ private struct ScheduleTimelineCard<Content: View>: View {
                 }
             }
             .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
             .frame(width: ScheduleLayout.timeColumnWidth, alignment: .leading)
 
-            content()
-                .padding(.leading, ScheduleLayout.barToContentSpacing)
-                .overlay(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(accent)
-                        .frame(width: ScheduleLayout.barWidth)
+            Circle()
+                .fill(accent)
+                .frame(width: ScheduleLayout.markerSize, height: ScheduleLayout.markerSize)
+                .background {
+                    if highlighted {
+                        Circle()
+                            .fill(accent.opacity(0.22))
+                            .frame(width: ScheduleLayout.markerSize + 8, height: ScheduleLayout.markerSize + 8)
+                    }
                 }
+                .padding(.top, markerTopInset)
+                .padding(.horizontal, ScheduleLayout.markerSpacing)
+                .accessibilityHidden(true)
+
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, ScheduleLayout.cardHorizontalPadding)
         .padding(.vertical, 12)
         .background {
             if highlighted {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(accent.opacity(0.08))
                     .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
+                    .padding(.vertical, 2)
             }
         }
     }
@@ -1718,7 +1735,7 @@ private struct ScheduleBadgePill: View {
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 7)
-            .padding(.vertical, 2)
+            .padding(.vertical, 2.5)
             .background(tint.opacity(0.14), in: Capsule())
     }
 }
