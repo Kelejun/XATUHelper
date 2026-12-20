@@ -286,10 +286,14 @@ struct ScheduleItemEditorSheet: View {
                                         app.toggleScheduleItemCompleted(id: item.id)
                                     }
                                 } label: {
-                                    Label("已完成", systemImage: "checkmark.circle.fill")
-                                        .font(.subheadline.weight(.semibold))
-                                        .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 4)
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "checkmark.circle.fill")
+                                        Text("已完成")
+                                    }
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(accent)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 4)
                                 }
                                 .buttonStyle(.bordered)
                                 .tint(accent)
@@ -300,10 +304,13 @@ struct ScheduleItemEditorSheet: View {
                                         app.toggleScheduleItemCompleted(id: item.id)
                                     }
                                 } label: {
-                                    Label("标记已完成", systemImage: "checkmark.circle")
-                                        .font(.subheadline.weight(.semibold))
-                                        .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 4)
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "checkmark.circle")
+                                        Text("标记已完成")
+                                    }
+                                    .font(.subheadline.weight(.semibold))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 4)
                                 }
                                 .buttonStyle(.borderedProminent)
                                 .tint(accent)
@@ -355,9 +362,13 @@ struct ScheduleItemEditorSheet: View {
 
                 if !item.note.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
-                        Label("备注", systemImage: "note.text")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            Image(systemName: "note.text")
+                                .frame(width: 18, alignment: .center)
+                            Text("备注")
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                         Text(item.note)
                             .font(.body)
                             .foregroundStyle(.primary)
@@ -477,7 +488,7 @@ struct ScheduleItemEditorSheet: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    .padding(.leading, 28)
+                    .padding(.leading, 24)
                     Spacer(minLength: 8)
                     Button("恢复同步") {
                         restoreChaoxingDeadlineImmediately(for: item)
@@ -496,12 +507,18 @@ struct ScheduleItemEditorSheet: View {
         icon: String,
         valueColor: Color = .primary
     ) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Label(title, systemImage: icon)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: true, vertical: false)
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                    .frame(width: 18, alignment: .center)
+                Text(title)
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: true, vertical: false)
+
             Spacer(minLength: 8)
+
             Text(value)
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(valueColor)
