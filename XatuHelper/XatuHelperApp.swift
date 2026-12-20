@@ -163,6 +163,12 @@ struct ContentView: View {
     @EnvironmentObject private var announcements: AnnouncementCenter
     @EnvironmentObject private var permissionReview: NotificationPermissionReview
     @ObservedObject private var tipJar = TipJarService.shared
+    @State private var showsWhatsNew = false
+    @State private var whatsNewResolved = !WhatsNewStore.shouldPresent()
+
+    private var whatsNewBlocking: Bool {
+        app.isLoggedIn && !app.isDemoMode && !whatsNewResolved
+    }
 
     var body: some View {
         Group {
@@ -170,7 +176,7 @@ struct ContentView: View {
                 MainTabView()
                     .background {
                         NotificationPermissionReviewPresenter(review: permissionReview,
-                            canPresent: scenePhase == .active && !app.isDemoMode && app.inAppNotice == nil &&
+                            canPresent: scenePhase == .active && !app.isDemoMode && !whatsNewBlocking && app.inAppNotice == nil &&
                                 !app.showsWebLogin && !app.showsDemoAccount && app.deepLink == nil)
                     }
             } else {
@@ -183,7 +189,7 @@ struct ContentView: View {
         .animation(.easeInOut(duration: 0.2), value: app.isLoggedIn)
         .background {
             AnnouncementNotice(center: announcements,
-                canPresent: (!app.isLoggedIn || !permissionReview.pending) && scenePhase == .active && app.inAppNotice == nil &&
+                canPresent: (!app.isLoggedIn || (!permissionReview.pending && !whatsNewBlocking)) && scenePhase == .active && app.inAppNotice == nil &&
                     !app.showsWebLogin && !app.showsDemoAccount && app.deepLink == nil)
         }
         .task { await announcements.refresh() }
@@ -218,6 +224,16 @@ struct ContentView: View {
         .sheet(isPresented: $app.showsGraduateCASBind, onDismiss: app.cancelGraduateCASBind) {
             GraduateCASBindSheet()
         }
+        .sheet(isPresented: $showsWhatsNew, onDismiss: {
+            WhatsNewStore.markSeen()
+            whatsNewResolved = true
+        }) {
+            WhatsNewSheet {
+                WhatsNewStore.markSeen()
+                whatsNewResolved = true
+                showsWhatsNew = false
+            }
+        }
         .sheet(item: $app.deepLink) { link in
             NavigationStack {
                 Group {
@@ -243,10 +259,26 @@ struct ContentView: View {
         }
         .onChange(of: app.inAppNotice == nil) { _, _ in
             presentPendingTipIfNeeded()
+            presentWhatsNewIfNeeded()
+        }
+        .onChange(of: "\(app.isLoggedIn)|\(app.isDemoMode)|\(scenePhase == .active)|\(app.showsWebLogin)|\(app.showsDemoAccount)|\(app.showsGraduateRelogin)|\(app.showsGraduateCASBind)|\(app.deepLink == nil)", initial: true) { _, _ in
+            presentWhatsNewIfNeeded()
         }
         .environmentObject(announcements)
         .environment(\.notificationReviewPending, permissionReview.pending)
         .environment(\.courseReminderSuppressed, permissionReview.dismissedInSession)
+    }
+
+    private func presentWhatsNewIfNeeded() {
+        guard whatsNewBlocking, !showsWhatsNew else { return }
+        guard scenePhase == .active else { return }
+        guard app.inAppNotice == nil,
+              !app.showsWebLogin,
+              !app.showsDemoAccount,
+              !app.showsGraduateRelogin,
+              !app.showsGraduateCASBind,
+              app.deepLink == nil else { return }
+        showsWhatsNew = true
     }
 
     private func presentPendingTipIfNeeded() {
