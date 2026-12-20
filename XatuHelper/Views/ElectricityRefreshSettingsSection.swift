@@ -17,9 +17,9 @@ struct ElectricityRefreshSettingsSection: View {
         Section {
             Toggle("每日自动刷新电费余额", isOn: $automaticEnabled)
             if automaticEnabled {
-                Toggle("后台自动刷新（测试）", isOn: $backgroundEnabled)
+                Toggle("后台自动刷新", isOn: $backgroundEnabled)
                 if backgroundEnabled {
-                    Toggle("退出时提醒（测试）", isOn: $exitReminderEnabled)
+                    Toggle("退出时提醒", isOn: $exitReminderEnabled)
                     if showDiagnostics && exitReminderEnabled {
                         LabeledContent("最近退出回调", value: terminationCallbackText)
                             .font(.footnote)
