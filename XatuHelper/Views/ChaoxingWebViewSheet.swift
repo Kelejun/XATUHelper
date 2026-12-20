@@ -16,6 +16,10 @@ struct ChaoxingWebViewSheet: View {
     @State private var canGoBack = false
     @State private var goBackToken = 0
 
+    private var resolvedURLString: String {
+        ChaoxingURLs.resolveWebURL(for: urlString, courses: app.chaoxingCourses)
+    }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -25,7 +29,7 @@ struct ChaoxingWebViewSheet: View {
                     } description: {
                         Text(errorText)
                     }
-                } else if let url = URL(string: urlString) {
+                } else if let url = URL(string: resolvedURLString) {
                     ChaoxingAuthenticatedWebView(
                         url: url,
                         cookieHeader: app.chaoxingCookieHeaderForWebView(),
@@ -63,7 +67,7 @@ struct ChaoxingWebViewSheet: View {
                     if isLoading {
                         ProgressView()
                     }
-                    if let targetURL = currentURL ?? URL(string: urlString) {
+                    if let targetURL = currentURL ?? URL(string: resolvedURLString) {
                         Button {
                             openURL(targetURL)
                         } label: {

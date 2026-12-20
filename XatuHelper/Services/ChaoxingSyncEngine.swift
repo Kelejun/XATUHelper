@@ -397,8 +397,14 @@ enum ChaoxingSyncEngine {
         }
 
         var courseNameByID: [Int64: String] = [:]
-        for course in courses where !course.courseName.isEmpty {
-            courseNameByID[course.courseID] = course.courseName
+        var courseByID: [Int64: ChaoxingCourseProgress] = [:]
+        for course in courses {
+            if !course.courseName.isEmpty {
+                courseNameByID[course.courseID] = course.courseName
+            }
+            if courseByID[course.courseID] == nil {
+                courseByID[course.courseID] = course
+            }
         }
 
         if tasksSucceeded {
@@ -453,6 +459,19 @@ enum ChaoxingSyncEngine {
                 let isCompleted = manualDone ? true : remoteDone
                 let completedAt: Date? = isCompleted ? (existing?.completedAt ?? measuredAt) : nil
 
+                let resolvedSourceURL: String
+                if !task.isExam,
+                   let course = courseByID[task.courseID],
+                   let webWorkListURL = ChaoxingURLs.homeworkListPage(
+                       courseID: course.courseID,
+                       clazzID: course.clazzID,
+                       personID: course.personID
+                   ) {
+                    resolvedSourceURL = webWorkListURL
+                } else {
+                    resolvedSourceURL = task.sourceURL
+                }
+
                 result.append(ScheduleItem(
                     id: itemID,
                     kind: task.isExam ? .onlineExam : .homework,
@@ -476,7 +495,7 @@ enum ChaoxingSyncEngine {
                     manualDeadline: preserveManualDeadline,
                     source: .chaoxing,
                     externalID: extID,
-                    sourceURL: task.sourceURL,
+                    sourceURL: resolvedSourceURL,
                     createdAt: existing?.createdAt ?? measuredAt,
                     updatedAt: measuredAt
                 ))

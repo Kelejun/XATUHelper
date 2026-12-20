@@ -13,6 +13,34 @@ enum ChaoxingURLs {
         return "https://mooc1-2.chaoxing.com/visit/stucoursemiddle?courseid=\(courseID)&clazzid=\(clazzID)&vc=1&cpi=\(personID)"
     }
 
+    /// 课程作业列表网页地址：无需超星 App JSBridge，可直接在浏览器/WKWebView 中查看与作答。
+    static func homeworkListPage(courseID: Int64, clazzID: Int64, personID: Int64) -> String? {
+        guard courseID > 0, clazzID > 0, personID > 0 else { return nil }
+        return "https://mooc1.chaoxing.com/mooc2/work/list?courseId=\(courseID)&classId=\(clazzID)&cpi=\(personID)"
+    }
+
+    /// 将依赖超星 App JSBridge 的 `android/mtaskmsgspecial` 链接转换为对应课程的网页端作业列表地址。
+    static func resolveWebURL(for rawURLString: String, courses: [ChaoxingCourseProgress]) -> String {
+        guard rawURLString.contains("/mooc-ans/android/mtaskmsgspecial"),
+              let components = URLComponents(string: rawURLString),
+              let items = components.queryItems else {
+            return rawURLString
+        }
+        let courseID = items.first { $0.name.caseInsensitiveCompare("courseId") == .orderedSame }?.value.flatMap(Int64.init) ?? 0
+        let clazzID = items.first {
+            $0.name.caseInsensitiveCompare("clazzId") == .orderedSame || $0.name.caseInsensitiveCompare("classId") == .orderedSame
+        }?.value.flatMap(Int64.init) ?? 0
+        guard courseID > 0 else { return rawURLString }
+
+        let matched = courses.first { $0.courseID == courseID && clazzID > 0 && $0.clazzID == clazzID }
+            ?? courses.first { $0.courseID == courseID }
+        guard let course = matched,
+              let webURL = homeworkListPage(courseID: course.courseID, clazzID: course.clazzID, personID: course.personID) else {
+            return rawURLString
+        }
+        return webURL
+    }
+
     static func activeList(courseID: Int64, clazzID: Int64, fid: String) -> URL? {
         guard courseID > 0, clazzID > 0 else { return nil }
         let ts = Int(Date().timeIntervalSince1970 * 1000)
