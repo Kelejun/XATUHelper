@@ -291,6 +291,7 @@ struct ScheduleSettingsContent: View {
             }
 
             if !app.isDemoMode {
+                ScheduleCalendarSyncSettingsSection()
                 ReminderSyncSettingsSection()
                 Section {
                     NavigationLink {

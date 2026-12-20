@@ -22,15 +22,19 @@ struct CalendarSyncSettingsSection: View {
         CalendarSyncLayout(rawValue: layoutRaw) ?? .combined
     }
 
+    private var isTimetableEnabled: Bool {
+        enabled && (includeCourses || includeExams)
+    }
+
     private var enabledBinding: Binding<Bool> {
         Binding(
-            get: { enabled },
+            get: { isTimetableEnabled },
             set: { target in
-                guard target != enabled, !busy else { return }
+                guard target != isTimetableEnabled, !busy else { return }
                 if target {
                     enableSync()
                 } else {
-                    requestDisable()
+                    requestDisableTimetable()
                 }
             }
         )
@@ -52,8 +56,8 @@ struct CalendarSyncSettingsSection: View {
             get: { includeCourses },
             set: { newValue in
                 guard newValue != includeCourses, !busy else { return }
-                if !newValue && !includeExams && !includeScheduleItems {
-                    requestDisable()
+                if !newValue && !includeExams {
+                    requestDisableTimetable()
                     return
                 }
                 includeCourses = newValue
@@ -67,26 +71,11 @@ struct CalendarSyncSettingsSection: View {
             get: { includeExams },
             set: { newValue in
                 guard newValue != includeExams, !busy else { return }
-                if !newValue && !includeCourses && !includeScheduleItems {
-                    requestDisable()
+                if !newValue && !includeCourses {
+                    requestDisableTimetable()
                     return
                 }
                 includeExams = newValue
-                Task { await app.syncCalendarIfNeeded() }
-            }
-        )
-    }
-
-    private var scheduleItemsBinding: Binding<Bool> {
-        Binding(
-            get: { includeScheduleItems },
-            set: { newValue in
-                guard newValue != includeScheduleItems, !busy else { return }
-                if !newValue && !includeCourses && !includeExams {
-                    requestDisable()
-                    return
-                }
-                includeScheduleItems = newValue
                 Task { await app.syncCalendarIfNeeded() }
             }
         )
@@ -96,7 +85,7 @@ struct CalendarSyncSettingsSection: View {
         Section {
             Toggle("写入日历日程", isOn: enabledBinding)
                 .disabled(busy)
-            if enabled {
+            if isTimetableEnabled {
                 LabeledContent("日历方式") {
                     Picker("日历方式", selection: layoutBinding) {
                         ForEach(CalendarSyncLayout.allCases, id: \.self) { option in
@@ -111,8 +100,6 @@ struct CalendarSyncSettingsSection: View {
                 Toggle("写入课程", isOn: coursesBinding)
                     .disabled(busy || app.calendarSyncing)
                 Toggle("写入考试", isOn: examsBinding)
-                    .disabled(busy || app.calendarSyncing)
-                Toggle("写入日程", isOn: scheduleItemsBinding)
                     .disabled(busy || app.calendarSyncing)
 
                 if authStatus != .fullAccess {
@@ -177,7 +164,7 @@ struct CalendarSyncSettingsSection: View {
     }
 
     private var footerText: String? {
-        guard enabled else { return nil }
+        guard isTimetableEnabled else { return nil }
         if authStatus != .fullAccess {
             return "未获得系统日历的完全访问权限，开启后才会同步。"
         }
@@ -205,10 +192,12 @@ struct CalendarSyncSettingsSection: View {
             }
             authStatus = CalendarSyncService.authorizationStatus()
             if allowed {
-                if !includeCourses && !includeExams && !includeScheduleItems {
+                if !enabled {
+                    includeScheduleItems = false
+                }
+                if !includeCourses && !includeExams {
                     includeCourses = true
                     includeExams = true
-                    includeScheduleItems = true
                 }
                 enabled = true
                 busy = false
@@ -220,7 +209,203 @@ struct CalendarSyncSettingsSection: View {
         }
     }
 
+    private func requestDisableTimetable() {
+        if includeScheduleItems && enabled {
+            includeCourses = false
+            includeExams = false
+            Task { await app.syncCalendarIfNeeded() }
+            return
+        }
+        busy = true
+        Task {
+            let hasCalendars = await CalendarSyncService.hasManagedCalendars()
+            busy = false
+            if hasCalendars {
+                showsDisableConfirm = true
+            } else {
+                enabled = false
+            }
+        }
+    }
+
+    private func disableSync(removeCalendars: Bool) {
+        enabled = false
+        guard removeCalendars else { return }
+        busy = true
+        Task {
+            let error = await app.removeManagedCalendars()
+            busy = false
+            if let error {
+                removalError = error
+            }
+        }
+    }
+
+    private func refreshAuthorization(syncIfRecovered: Bool) {
+        let previous = authStatus
+        let current = CalendarSyncService.authorizationStatus()
+        authStatus = current
+        if syncIfRecovered, enabled, previous != .fullAccess, current == .fullAccess {
+            Task { await app.syncCalendarIfNeeded() }
+        }
+    }
+
+    private func openSystemSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        openURL(url)
+    }
+}
+
+struct ScheduleCalendarSyncSettingsSection: View {
+    @EnvironmentObject private var app: AppState
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+
+    @AppStorage(CalendarSyncSettings.enabledKey) private var enabled = false
+    @AppStorage(CalendarSyncSettings.includeCoursesKey) private var includeCourses = true
+    @AppStorage(CalendarSyncSettings.includeExamsKey) private var includeExams = true
+    @AppStorage(CalendarSyncSettings.includeScheduleItemsKey) private var includeScheduleItems = true
+
+    @State private var authStatus = CalendarSyncService.authorizationStatus()
+    @State private var busy = false
+    @State private var showsPermissionAlert = false
+    @State private var showsDisableConfirm = false
+    @State private var removalError: String?
+
+    private var isScheduleSyncEnabled: Bool {
+        enabled && includeScheduleItems
+    }
+
+    private var enabledBinding: Binding<Bool> {
+        Binding(
+            get: { isScheduleSyncEnabled },
+            set: { target in
+                guard target != isScheduleSyncEnabled, !busy else { return }
+                if target {
+                    enableSync()
+                } else {
+                    requestDisable()
+                }
+            }
+        )
+    }
+
+    var body: some View {
+        Section {
+            Toggle("写入日程", isOn: enabledBinding)
+                .disabled(busy)
+            if isScheduleSyncEnabled {
+                if authStatus != .fullAccess {
+                    Button("前往系统设置开启日历权限") {
+                        openSystemSettings()
+                    }
+                } else {
+                    Button {
+                        Task { await app.syncCalendarIfNeeded() }
+                    } label: {
+                        HStack {
+                            Text("立即更新日历")
+                            Spacer()
+                            if app.calendarSyncing {
+                                ProgressView()
+                            }
+                        }
+                    }
+                    .disabled(busy || app.calendarSyncing)
+                }
+            }
+        } header: {
+            Text("写入日历日程")
+        } footer: {
+            if let footerText {
+                Text(footerText)
+            }
+        }
+        .onAppear {
+            refreshAuthorization(syncIfRecovered: false)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                refreshAuthorization(syncIfRecovered: true)
+            }
+        }
+        .alert("需要系统日历权限", isPresented: $showsPermissionAlert) {
+            Button("前往设置") { openSystemSettings() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("请在系统设置中允许 XATune 完全访问日历，以便写入和自动更新日程安排。")
+        }
+        .alert("关闭写入日历日程", isPresented: $showsDisableConfirm) {
+            Button("移除日历并关闭", role: .destructive) {
+                disableSync(removeCalendars: true)
+            }
+            Button("保留日历并关闭") {
+                disableSync(removeCalendars: false)
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("是否同时移除 XATune 创建的日历和日程？")
+        }
+        .alert("移除日历失败", isPresented: Binding(
+            get: { removalError != nil },
+            set: { if !$0 { removalError = nil } }
+        )) {
+            Button("好", role: .cancel) { removalError = nil }
+        } message: {
+            Text(removalError ?? "")
+        }
+    }
+
+    private var footerText: String? {
+        guard isScheduleSyncEnabled else { return nil }
+        if authStatus != .fullAccess {
+            return "未获得系统日历的完全访问权限，开启后才会同步。"
+        }
+        if let error = app.calendarSyncError, !error.isEmpty {
+            return error
+        }
+        if let syncedAt = app.calendarLastSyncedAt {
+            return "上次更新：\(syncedAt.formatted(date: .abbreviated, time: .shortened))"
+        }
+        return nil
+    }
+
+    private func enableSync() {
+        busy = true
+        Task {
+            let status = CalendarSyncService.authorizationStatus()
+            let allowed: Bool
+            switch status {
+            case .fullAccess:
+                allowed = true
+            case .notDetermined:
+                allowed = await CalendarSyncService.requestFullAccess()
+            case .denied:
+                allowed = false
+            }
+            authStatus = CalendarSyncService.authorizationStatus()
+            if allowed {
+                if !enabled {
+                    includeCourses = false
+                    includeExams = false
+                }
+                includeScheduleItems = true
+                enabled = true
+                busy = false
+                await app.syncCalendarIfNeeded()
+            } else {
+                busy = false
+                showsPermissionAlert = true
+            }
+        }
+    }
+
     private func requestDisable() {
+        if enabled && (includeCourses || includeExams) {
+            includeScheduleItems = false
+            Task { await app.syncCalendarIfNeeded() }
+            return
+        }
         busy = true
         Task {
             let hasCalendars = await CalendarSyncService.hasManagedCalendars()
