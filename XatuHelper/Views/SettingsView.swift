@@ -28,6 +28,7 @@ struct SettingsContent: View {
     @AppStorage(CheckinLocationSettings.revealedKey) private var showCheckinLocation = false
     @AppStorage(AcademicRefreshSettings.reducedKey) private var reducedAcademicRefresh = false
     @State private var versionTapCount = 0
+    @State private var showsWhatsNew = false
     @EnvironmentObject private var announcements: AnnouncementCenter
     @State private var selectedAnnouncement: ReceivedAnnouncement?
 
@@ -195,6 +196,19 @@ struct SettingsContent: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                Button {
+                    showsWhatsNew = true
+                } label: {
+                    LabeledContent {
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    } label: {
+                        settingsLabel("更新日志", systemImage: "sparkles", tint: .blue)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
                 PrivacyPolicyLink(showsIcon: true)
                 OpenSourceLicensesLink(showsIcon: true)
                 NavigationLink {
@@ -239,6 +253,9 @@ struct SettingsContent: View {
                 announcements.acknowledge(record)
                 selectedAnnouncement = nil
             }
+        }
+        .sheet(isPresented: $showsWhatsNew) {
+            WhatsNewSheet(onContinue: {})
         }
         .task {
             if !app.isStandaloneMode,

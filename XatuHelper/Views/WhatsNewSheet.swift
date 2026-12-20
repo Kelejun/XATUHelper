@@ -86,23 +86,32 @@ struct WhatsNewRelease: Equatable {
 }
 
 enum WhatsNewStore {
-    static let lastSeenVersionKey = "whatsNew.lastSeenVersion"
+    static let lastSeenCommitKey = "whatsNew.lastSeenCommit"
 
     static var currentAppVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     }
 
+    static var currentBuildIdentifier: String {
+        let commit = BuildInfo.commit.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !commit.isEmpty && commit != "dev" {
+            return commit
+        }
+        return currentAppVersion
+    }
+
     static func shouldPresent(
         currentVersion: String = currentAppVersion,
-        lastSeenVersion: String? = UserDefaults.standard.string(forKey: lastSeenVersionKey),
+        currentIdentifier: String = currentBuildIdentifier,
+        lastSeenIdentifier: String? = UserDefaults.standard.string(forKey: lastSeenCommitKey),
         release: WhatsNewRelease = .current
     ) -> Bool {
         guard currentVersion == release.version else { return false }
-        return lastSeenVersion != release.version
+        return lastSeenIdentifier != currentIdentifier
     }
 
-    static func markSeen(version: String = WhatsNewRelease.current.version) {
-        UserDefaults.standard.set(version, forKey: lastSeenVersionKey)
+    static func markSeen(identifier: String = currentBuildIdentifier) {
+        UserDefaults.standard.set(identifier, forKey: lastSeenCommitKey)
     }
 }
 
