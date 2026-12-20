@@ -21,6 +21,8 @@ struct WhatsNewRelease: Equatable {
     let title: String
     let highlights: [WhatsNewHighlight]
     let changelogSections: [WhatsNewChangelogSection]
+    let recentUpdatesTitle: String
+    let recentUpdateSections: [WhatsNewChangelogSection]
 
     static let current = WhatsNewRelease(
         version: "1.2.1",
@@ -46,6 +48,20 @@ struct WhatsNewRelease: Equatable {
                 color: .teal,
                 title: "超星学习通同步",
                 detail: "支持同步学习通作业、考试、任务点、分组任务及讨论，并自动整合至日程/待办。"
+            ),
+            WhatsNewHighlight(
+                id: "external-schools",
+                systemImage: "building.columns.fill",
+                color: .indigo,
+                title: "外校课表导入",
+                detail: "无需 XATU 账号即可使用课表，支持 280+ 高校教务导入及 AI 识别导入。"
+            ),
+            WhatsNewHighlight(
+                id: "graduate-support",
+                systemImage: "graduationcap.fill",
+                color: .purple,
+                title: "研究生支持",
+                detail: "现已支持研究生登录并适配相关功能，同时上线通知公告、图书馆、西工印迹与空教室。"
             )
         ],
         changelogSections: [
@@ -79,6 +95,33 @@ struct WhatsNewRelease: Equatable {
                 systemImage: "wrench.and.screwdriver.fill",
                 items: [
                     "学期隔离与课表显示：首页课表隔离到当前登录学生学期并优化匹配逻辑；“回到现在”自动切回当前学期学生课表。"
+                ]
+            )
+        ],
+        recentUpdatesTitle: "近期更新（1.2.0）",
+        recentUpdateSections: [
+            WhatsNewChangelogSection(
+                id: "1.2.0-added",
+                title: "新增",
+                badgeColor: .blue,
+                systemImage: "sparkles",
+                items: [
+                    "现已支持研究生登录，并已适配相关功能，部分功能受限于本科生系统已隐藏。",
+                    "外校学生无需 XATU 账号也能使用课表功能，支持通过各校教务系统登录页导入课表，已适配280+高校，未适配的高校亦支持 AI 识别导入。（教务适配基于 shiguang_warehouse 项目改进）",
+                    "「通知公告」，聚合校内各学院与部门官网通知。",
+                    "「图书馆」，可管理图书借阅情况，查图书信息等功能。",
+                    "「西工印迹」，可快速查看二课项目、成绩。",
+                    "「空教室」，可快速查询空闲教室。"
+                ]
+            ),
+            WhatsNewChangelogSection(
+                id: "1.2.0-improved",
+                title: "优化",
+                badgeColor: .green,
+                systemImage: "slider.horizontal.3",
+                items: [
+                    "课表现在能显示月份。",
+                    "课表二维码的分享逻辑。"
                 ]
             )
         ]
@@ -132,15 +175,15 @@ struct WhatsNewSheet: View {
         NavigationStack {
             VStack(spacing: 0) {
                 ScrollView {
-                    VStack(spacing: 36) {
+                    VStack(spacing: 28) {
                         Text(release.title)
                             .font(.largeTitle.bold())
                             .multilineTextAlignment(.center)
-                            .padding(.top, 52)
+                            .padding(.top, 36)
                             .padding(.horizontal, 28)
                             .accessibilityAddTraits(.isHeader)
 
-                        VStack(alignment: .leading, spacing: 26) {
+                        VStack(alignment: .leading, spacing: 22) {
                             ForEach(release.highlights) { item in
                                 HStack(alignment: .top, spacing: 18) {
                                     Image(systemName: item.systemImage)
@@ -233,8 +276,8 @@ struct WhatsNewSheet: View {
 struct WhatsNewFullChangelogView: View {
     let release: WhatsNewRelease
 
-    private var flatItems: [(id: String, category: String, color: Color, text: String)] {
-        release.changelogSections.flatMap { section in
+    private func flatten(_ sections: [WhatsNewChangelogSection]) -> [(id: String, category: String, color: Color, text: String)] {
+        sections.flatMap { section in
             section.items.enumerated().map { index, item in
                 (id: "\(section.id)-\(index)", category: section.title, color: section.badgeColor, text: item)
             }
@@ -243,8 +286,8 @@ struct WhatsNewFullChangelogView: View {
 
     var body: some View {
         List {
-            Section {
-                ForEach(flatItems, id: \.id) { entry in
+            Section(release.version) {
+                ForEach(flatten(release.changelogSections), id: \.id) { entry in
                     Text("\(Text("\(entry.category)：").fontWeight(.semibold).foregroundStyle(entry.color))\(entry.text)")
                         .font(.subheadline)
                         .foregroundStyle(.primary)
@@ -253,9 +296,22 @@ struct WhatsNewFullChangelogView: View {
                         .padding(.vertical, 4)
                 }
             }
+
+            if !release.recentUpdateSections.isEmpty {
+                Section(release.recentUpdatesTitle) {
+                    ForEach(flatten(release.recentUpdateSections), id: \.id) { entry in
+                        Text("\(Text("\(entry.category)：").fontWeight(.semibold).foregroundStyle(entry.color))\(entry.text)")
+                            .font(.subheadline)
+                            .foregroundStyle(.primary)
+                            .lineSpacing(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.vertical, 4)
+                    }
+                }
+            }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle("\(release.version) 完整日志")
+        .navigationTitle("完整日志")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
