@@ -230,32 +230,24 @@ struct WhatsNewSheet: View {
 struct WhatsNewFullChangelogView: View {
     let release: WhatsNewRelease
 
+    private var flatItems: [(id: String, category: String, color: Color, text: String)] {
+        release.changelogSections.flatMap { section in
+            section.items.enumerated().map { index, item in
+                (id: "\(section.id)-\(index)", category: section.title, color: section.badgeColor, text: item)
+            }
+        }
+    }
+
     var body: some View {
         List {
-            ForEach(release.changelogSections) { section in
-                Section {
-                    ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
-                        HStack(alignment: .top, spacing: 10) {
-                            Circle()
-                                .fill(section.badgeColor)
-                                .frame(width: 6, height: 6)
-                                .padding(.top, 7)
-                                .accessibilityHidden(true)
-
-                            Text(item)
-                                .font(.subheadline)
-                                .foregroundStyle(.primary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .padding(.vertical, 2)
-                    }
-                } header: {
-                    Label {
-                        Text(section.title)
-                    } icon: {
-                        Image(systemName: section.systemImage)
-                            .foregroundStyle(section.badgeColor)
-                    }
+            Section {
+                ForEach(flatItems, id: \.id) { entry in
+                    Text("\(Text("\(entry.category)：").fontWeight(.semibold).foregroundStyle(entry.color))\(entry.text)")
+                        .font(.subheadline)
+                        .foregroundStyle(.primary)
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.vertical, 4)
                 }
             }
         }
