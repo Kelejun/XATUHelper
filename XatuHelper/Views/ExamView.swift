@@ -323,7 +323,6 @@ struct ExamView: View {
                 editingItem: item,
                 allowedKinds: [.customExam, .onlineExam]
             )
-            .presentationDetents([.large])
         }
     }
 

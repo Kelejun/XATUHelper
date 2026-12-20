@@ -196,7 +196,6 @@ struct ScheduleView: View {
         }
         .sheet(item: $editingItem) { item in
             ScheduleItemEditorSheet(editingItem: item)
-                .presentationDetents([.large])
         }
         .sheet(isPresented: Binding(
             get: { selectedCourseBlock != nil },
