@@ -136,9 +136,7 @@ struct ScheduleItemEditorSheet: View {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("取消") {
                             if editingItem != nil {
-                                withAnimation(.snappy(duration: 0.24)) {
-                                    isEditing = false
-                                }
+                                isEditing = false
                             } else {
                                 dismiss()
                             }
@@ -189,7 +187,7 @@ struct ScheduleItemEditorSheet: View {
                 Button("取消", role: .cancel) {}
             }
         }
-        .presentationDetents(isEditing ? [.large] : [.medium, .large], selection: $selectedDetent)
+        .presentationDetents([.medium, .large], selection: $selectedDetent)
         .presentationDragIndicator(.visible)
     }
 
@@ -559,8 +557,8 @@ struct ScheduleItemEditorSheet: View {
         if let item = currentItem {
             loadFormState(from: item)
         }
-        withAnimation(.snappy(duration: 0.24)) {
-            isEditing = true
+        isEditing = true
+        withAnimation(.easeOut(duration: 0.22)) {
             selectedDetent = .large
         }
     }
@@ -608,7 +606,9 @@ struct ScheduleItemEditorSheet: View {
     // MARK: - 编辑表单
 
     private var editorForm: some View {
-        Form {
+        let accent = ScheduleView.color(for: kind)
+
+        return Form {
             if let item = editingItem, item.source == .chaoxing {
                 Section("学习通来源") {
                     LabeledContent("数据来源", value: "学习通自动同步")
@@ -619,7 +619,10 @@ struct ScheduleItemEditorSheet: View {
                         Button {
                             showingChaoxingWeb = true
                         } label: {
-                            Label("在学习通中查看", systemImage: "safari")
+                            HStack(spacing: 6) {
+                                Image(systemName: "safari")
+                                Text("在学习通中查看")
+                            }
                         }
                     }
                 }
@@ -632,21 +635,25 @@ struct ScheduleItemEditorSheet: View {
                             HStack(spacing: 8) {
                                 ForEach(initialOrderedKinds) { option in
                                     let selected = option == kind
+                                    let optionColor = ScheduleView.color(for: option)
                                     Button {
-                                        withAnimation(.snappy(duration: 0.22)) {
+                                        withAnimation(.snappy(duration: 0.2)) {
                                             switchKind(to: option)
                                             proxy.scrollTo(option, anchor: .leading)
                                         }
                                     } label: {
-                                        Label(option.label, systemImage: option.systemImage)
-                                            .font(.subheadline.weight(selected ? .semibold : .regular))
-                                            .padding(.horizontal, 12)
-                                            .padding(.vertical, 7)
-                                            .foregroundStyle(selected ? .white : .primary)
-                                            .background(
-                                                selected ? Color.accentColor : Color(.tertiarySystemFill),
-                                                in: Capsule()
-                                            )
+                                        HStack(spacing: 5) {
+                                            Image(systemName: option.systemImage)
+                                            Text(option.label)
+                                        }
+                                        .font(.subheadline.weight(selected ? .semibold : .regular))
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 7)
+                                        .foregroundStyle(selected ? .white : .primary)
+                                        .background(
+                                            selected ? optionColor : Color(.tertiarySystemFill),
+                                            in: Capsule()
+                                        )
                                     }
                                     .buttonStyle(.plain)
                                     .id(option)
@@ -664,9 +671,9 @@ struct ScheduleItemEditorSheet: View {
                 HStack(spacing: 12) {
                     Image(systemName: kind.systemImage)
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(accent)
                         .frame(width: 36, height: 36)
-                        .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     TextField(titlePlaceholder, text: $title, axis: .vertical)
                         .font(.title3.weight(.semibold))
                         .lineLimit(1...3)
@@ -694,7 +701,7 @@ struct ScheduleItemEditorSheet: View {
                             } label: {
                                 Image(systemName: "list.bullet")
                                     .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(Color.accentColor)
+                                    .foregroundStyle(accent)
                                     .frame(width: 28, height: 28)
                                     .contentShape(Rectangle())
                             }
@@ -713,7 +720,7 @@ struct ScheduleItemEditorSheet: View {
                                     let active = courseName.trimmingCharacters(in: .whitespacesAndNewlines) == name
                                     Button {
                                         UISelectionFeedbackGenerator().selectionChanged()
-                                        withAnimation(.snappy(duration: 0.2)) {
+                                        withAnimation(.snappy(duration: 0.18)) {
                                             courseName = active ? "" : name
                                         }
                                     } label: {
@@ -724,7 +731,7 @@ struct ScheduleItemEditorSheet: View {
                                             .padding(.vertical, 6)
                                             .foregroundStyle(active ? .white : .secondary)
                                             .background(
-                                                active ? Color.accentColor : Color(.tertiarySystemFill),
+                                                active ? accent : Color(.tertiarySystemFill),
                                                 in: Capsule()
                                             )
                                     }
@@ -739,8 +746,8 @@ struct ScheduleItemEditorSheet: View {
                                             .font(.caption.weight(.medium))
                                             .padding(.horizontal, 10)
                                             .padding(.vertical, 6)
-                                            .foregroundStyle(Color.accentColor)
-                                            .background(Color.accentColor.opacity(0.12), in: Capsule())
+                                            .foregroundStyle(accent)
+                                            .background(accent.opacity(0.12), in: Capsule())
                                     }
                                     .buttonStyle(.plain)
                                 }
@@ -800,18 +807,21 @@ struct ScheduleItemEditorSheet: View {
                     Button(role: .destructive) {
                         showsDeleteConfirm = true
                     } label: {
-                        Text("删除\(kind.shortLabel)")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
+                        HStack(spacing: 8) {
+                            Image(systemName: "trash")
+                            Text("删除\(kind.shortLabel)")
+                        }
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
+                    .tint(.red)
                 }
             }
         }
         .scrollDismissesKeyboard(.interactively)
         .listSectionSpacing(.custom(14))
-        .animation(.snappy(duration: 0.22), value: kind)
-        .animation(.snappy(duration: 0.22), value: hasDeadline)
-        .animation(.snappy(duration: 0.22), value: hasOpenWindow)
+        .contentMargins(.top, 12, for: .scrollContent)
     }
 
     private var rankedSuggestedCourses: [String] {
@@ -951,6 +961,7 @@ struct ScheduleItemEditorSheet: View {
     @ViewBuilder
     private func quickDeadlineBar(minimumDate: Date?) -> some View {
         let presets = Self.deadlinePresets()
+        let accent = ScheduleView.color(for: kind)
         ScheduleFlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
             ForEach(presets, id: \.title) { preset in
                 let isSelected = abs(deadline.timeIntervalSince(preset.date)) < 60
@@ -969,7 +980,7 @@ struct ScheduleItemEditorSheet: View {
                         .padding(.vertical, 5)
                         .foregroundStyle(isSelected ? .white : .secondary)
                         .background(
-                            isSelected ? Color.accentColor : Color(.tertiarySystemFill),
+                            isSelected ? accent : Color(.tertiarySystemFill),
                             in: Capsule()
                         )
                 }
