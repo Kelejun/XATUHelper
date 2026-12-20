@@ -110,7 +110,6 @@ struct WhatsNewSheet: View {
     let release: WhatsNewRelease
     var onContinue: () -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
     @State private var showsFullChangelog = false
     @State private var showsSupport = false
@@ -207,11 +206,6 @@ struct WhatsNewSheet: View {
                 .padding(.bottom, 22)
                 .frame(maxWidth: 520)
                 .frame(maxWidth: .infinity)
-                .background(
-                    Color(colorScheme == .dark ? .secondarySystemBackground : .systemBackground)
-                        .opacity(0.96)
-                        .ignoresSafeArea(edges: .bottom)
-                )
             }
             .background(Color(.systemBackground))
             .navigationBarTitleDisplayMode(.inline)
