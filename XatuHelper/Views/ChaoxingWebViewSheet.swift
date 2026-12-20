@@ -98,12 +98,12 @@ private struct ChaoxingAuthenticatedWebView: UIViewRepresentable {
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = true
-        webView.customUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         context.coordinator.webView = webView
 
+        let initialURL = Self.upgradedChaoxingURL(from: url) ?? url
         let cookies = cookieHeader.map(ChaoxingCookieHelper.makeHTTPCookies(from:)) ?? []
         guard !cookies.isEmpty else {
-            webView.load(URLRequest(url: url))
+            webView.load(URLRequest(url: initialURL))
             return webView
         }
 
@@ -114,9 +114,20 @@ private struct ChaoxingAuthenticatedWebView: UIViewRepresentable {
             store.setCookie(cookie) { group.leave() }
         }
         group.notify(queue: .main) {
-            webView.load(URLRequest(url: url))
+            webView.load(URLRequest(url: initialURL))
         }
         return webView
+    }
+
+    private static func upgradedChaoxingURL(from url: URL) -> URL? {
+        guard url.scheme?.lowercased() == "http",
+              let host = url.host?.lowercased(),
+              host == "chaoxing.com" || host.hasSuffix(".chaoxing.com"),
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return nil
+        }
+        components.scheme = "https"
+        return components.url
     }
 
     func updateUIView(_ webView: WKWebView, context: Context) {
@@ -206,11 +217,20 @@ private struct ChaoxingAuthenticatedWebView: UIViewRepresentable {
             decidePolicyFor navigationAction: WKNavigationAction,
             decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
         ) {
-            if navigationAction.targetFrame == nil {
-                webView.load(navigationAction.request)
-                decisionHandler(.cancel)
-                return
+            if let url = navigationAction.request.url {
+                if let upgraded = ChaoxingAuthenticatedWebView.upgradedChaoxingURL(from: url),
+                   navigationAction.targetFrame?.isMainFrame != false {
+                    webView.load(Self.replacingURL(in: navigationAction.request, with: upgraded))
+                    decisionHandler(.cancel)
+                    return
+                }
+                if !Self.isAllowedWebScheme(url.scheme) {
+                    UIApplication.shared.open(url, options: [:], completionHandler: nil)
+                    decisionHandler(.cancel)
+                    return
+                }
             }
+            // targetFrame == nil 交由 createWebViewWith 处理，避免提前拦截导致 window.open('') 异步跳转失效。
             decisionHandler(.allow)
         }
 
@@ -220,19 +240,38 @@ private struct ChaoxingAuthenticatedWebView: UIViewRepresentable {
             for navigationAction: WKNavigationAction,
             windowFeatures: WKWindowFeatures
         ) -> WKWebView? {
-            let urlString = navigationAction.request.url?.absoluteString ?? ""
-            let isPOST = navigationAction.request.httpMethod?.uppercased() == "POST"
+            let request = navigationAction.request
+            let url = request.url
+            let urlString = url?.absoluteString ?? ""
+            let isPOST = request.httpMethod?.uppercased() == "POST"
+
+            if let url, !Self.isAllowedWebScheme(url.scheme) {
+                UIApplication.shared.open(url, options: [:], completionHandler: nil)
+                return nil
+            }
+
             if isPOST || (!urlString.isEmpty && urlString != "about:blank") {
-                webView.load(navigationAction.request)
+                if let url, let upgraded = ChaoxingAuthenticatedWebView.upgradedChaoxingURL(from: url) {
+                    webView.load(Self.replacingURL(in: request, with: upgraded))
+                } else {
+                    webView.load(request)
+                }
                 return nil
             }
 
             // 兼容学习通页面 `var w = window.open(''); w.location = ...` 异步赋值新窗口地址的写法。
             clearPopupRelay()
             let relay = WKWebView(frame: .zero, configuration: configuration)
-            let delegate = PopupRelayDelegate { [weak self, weak webView] request in
+            let delegate = PopupRelayDelegate { [weak self, weak webView] nextRequest in
                 guard let self, let webView else { return }
-                webView.load(request)
+                if let nextURL = nextRequest.url, !Self.isAllowedWebScheme(nextURL.scheme) {
+                    UIApplication.shared.open(nextURL, options: [:], completionHandler: nil)
+                } else if let nextURL = nextRequest.url,
+                          let upgraded = ChaoxingAuthenticatedWebView.upgradedChaoxingURL(from: nextURL) {
+                    webView.load(Self.replacingURL(in: nextRequest, with: upgraded))
+                } else {
+                    webView.load(nextRequest)
+                }
                 self.clearPopupRelay()
             }
             relay.navigationDelegate = delegate
@@ -240,6 +279,17 @@ private struct ChaoxingAuthenticatedWebView: UIViewRepresentable {
             relayWebView = relay
             relayDelegate = delegate
             return relay
+        }
+
+        private static func isAllowedWebScheme(_ scheme: String?) -> Bool {
+            guard let scheme = scheme?.lowercased(), !scheme.isEmpty else { return true }
+            return ["http", "https", "about", "blob", "data", "javascript"].contains(scheme)
+        }
+
+        private static func replacingURL(in request: URLRequest, with url: URL) -> URLRequest {
+            var copy = request
+            copy.url = url
+            return copy
         }
 
         func webView(
