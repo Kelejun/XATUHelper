@@ -171,8 +171,8 @@ struct WhatsNewSheet: View {
                                 .padding(.vertical, 10)
                         }
                         .buttonStyle(.bordered)
+                        .buttonBorderShape(.roundedRectangle(radius: 12))
                         .tint(.blue)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                         Button {
                             showsSupport = true
@@ -183,8 +183,8 @@ struct WhatsNewSheet: View {
                                 .padding(.vertical, 10)
                         }
                         .buttonStyle(.bordered)
+                        .buttonBorderShape(.roundedRectangle(radius: 12))
                         .tint(.pink)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
 
                     Button {
@@ -197,9 +197,9 @@ struct WhatsNewSheet: View {
                             .padding(.vertical, 6)
                     }
                     .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.roundedRectangle(radius: 14))
                     .tint(.blue)
                     .controlSize(.large)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 14)
