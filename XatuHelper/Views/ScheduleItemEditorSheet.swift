@@ -272,7 +272,7 @@ struct ScheduleItemEditorSheet: View {
                             .textSelection(.enabled)
                     }
                 }
-                .listRowInsets(EdgeInsets(top: 2, leading: 4, bottom: 6, trailing: 4))
+                .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 6, trailing: 4))
                 .listRowBackground(Color.clear)
             }
 
@@ -439,7 +439,7 @@ struct ScheduleItemEditorSheet: View {
         }
         .listStyle(.insetGrouped)
         .listSectionSpacing(.custom(14))
-        .contentMargins(.top, 4, for: .scrollContent)
+        .contentMargins(.top, 16, for: .scrollContent)
     }
 
     @ViewBuilder
