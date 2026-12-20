@@ -30,7 +30,6 @@ struct ScheduleItemEditorSheet: View {
     @State private var seat: String
     @State private var note: String
     @State private var showsDeleteConfirm = false
-    @State private var showingChaoxingWeb = false
     @State private var showsChaoxingLeaves = false
     @State private var showingCoursePicker = false
     @State private var resetManualDeadline = false
@@ -194,12 +193,6 @@ struct ScheduleItemEditorSheet: View {
                         }
                 }
             }
-            .sheet(isPresented: $showingChaoxingWeb) {
-                let webTitle = currentItem?.title ?? title
-                if let urlString = currentItem?.sourceURL ?? editingItem?.sourceURL {
-                    ChaoxingWebViewSheet(title: webTitle.isEmpty ? "学习通" : webTitle, urlString: urlString)
-                }
-            }
             .sheet(isPresented: $showingCoursePicker) {
                 ScheduleCoursePickerSheet(
                     courses: rankedSuggestedCourses,
@@ -302,62 +295,45 @@ struct ScheduleItemEditorSheet: View {
                 .listRowBackground(Color.clear)
             }
 
-            // 主操作区（学习通作业链接依赖 App 原生 JSBridge，不提供内嵌打开入口）
-            let isChaoxingHomework = item.externalID?.hasPrefix("work:") == true
-            let hasWebAction = item.source == .chaoxing && !isChaoxingHomework && !(item.sourceURL ?? "").isEmpty
-            if item.kind.supportsCompletion || hasWebAction {
+            // 主操作区
+            if item.kind.supportsCompletion {
                 Section {
-                    HStack(spacing: 10) {
-                        if item.kind.supportsCompletion {
-                            if item.isCompleted {
-                                Button {
-                                    UINotificationFeedbackGenerator().notificationOccurred(.success)
-                                    withAnimation(.snappy(duration: 0.25)) {
-                                        app.toggleScheduleItemCompleted(id: item.id)
-                                    }
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: "checkmark.circle.fill")
-                                        Text("已完成")
-                                    }
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(accent)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 4)
-                                }
-                                .buttonStyle(.bordered)
-                                .tint(accent)
-                            } else {
-                                Button {
-                                    UINotificationFeedbackGenerator().notificationOccurred(.success)
-                                    withAnimation(.snappy(duration: 0.25)) {
-                                        app.toggleScheduleItemCompleted(id: item.id)
-                                    }
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: "checkmark.circle")
-                                        Text("标记已完成")
-                                    }
-                                    .font(.subheadline.weight(.semibold))
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 4)
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .tint(accent)
-                            }
-                        }
-
-                        if hasWebAction {
+                    Group {
+                        if item.isCompleted {
                             Button {
-                                showingChaoxingWeb = true
+                                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                                withAnimation(.snappy(duration: 0.25)) {
+                                    app.toggleScheduleItemCompleted(id: item.id)
+                                }
                             } label: {
-                                Label("在学习通中打开", systemImage: "safari")
-                                    .font(.subheadline.weight(.semibold))
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 4)
+                                HStack(spacing: 6) {
+                                    Image(systemName: "checkmark.circle.fill")
+                                    Text("已完成")
+                                }
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(accent)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 4)
                             }
                             .buttonStyle(.bordered)
-                            .tint(.accentColor)
+                            .tint(accent)
+                        } else {
+                            Button {
+                                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                                withAnimation(.snappy(duration: 0.25)) {
+                                    app.toggleScheduleItemCompleted(id: item.id)
+                                }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "checkmark.circle")
+                                    Text("标记已完成")
+                                }
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 4)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(accent)
                         }
                     }
                     .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
@@ -650,19 +626,6 @@ struct ScheduleItemEditorSheet: View {
                             if let statusText = item.remoteStatusText, !statusText.isEmpty {
                                 Divider()
                                 LabeledContent("远端状态", value: statusText)
-                            }
-                            if item.externalID?.hasPrefix("work:") != true,
-                               let urlString = item.sourceURL, !urlString.isEmpty {
-                                Divider()
-                                Button {
-                                    showingChaoxingWeb = true
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: "safari")
-                                        Text("在学习通中查看")
-                                    }
-                                    .foregroundStyle(Color.accentColor)
-                                }
                             }
                         }
                     }
