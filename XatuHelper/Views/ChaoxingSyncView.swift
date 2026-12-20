@@ -346,7 +346,12 @@ struct ChaoxingSyncSheet: View {
             ChaoxingSyncView()
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("完成") { dismiss() }
+                        Button {
+                            dismiss()
+                        } label: {
+                            Image(systemName: "xmark")
+                        }
+                        .accessibilityLabel("关闭")
                     }
                 }
         }

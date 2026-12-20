@@ -8,7 +8,12 @@ struct StandaloneSemesterManagerSheet: View {
             StandaloneSemesterManagerView()
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("完成") { dismiss() }
+                        Button {
+                            dismiss()
+                        } label: {
+                            Image(systemName: "xmark")
+                        }
+                        .accessibilityLabel("关闭")
                     }
                 }
         }

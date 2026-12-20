@@ -128,7 +128,12 @@ struct ScheduleItemEditorSheet: View {
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) {
-                                Button("关闭") { dismiss() }
+                                Button {
+                                    dismiss()
+                                } label: {
+                                    Image(systemName: "xmark")
+                                }
+                                .accessibilityLabel("关闭")
                             }
                             ToolbarItem(placement: .primaryAction) {
                                 Button {
@@ -146,13 +151,21 @@ struct ScheduleItemEditorSheet: View {
                                 .navigationBarBackButtonHidden(true)
                                 .toolbar {
                                     ToolbarItem(placement: .cancellationAction) {
-                                        Button("取消") {
+                                        Button {
                                             isEditing = false
+                                        } label: {
+                                            Image(systemName: "xmark")
                                         }
+                                        .accessibilityLabel("取消")
                                     }
                                     ToolbarItem(placement: .confirmationAction) {
-                                        Button("保存") { save() }
-                                            .disabled(!canSave)
+                                        Button {
+                                            save()
+                                        } label: {
+                                            Image(systemName: "checkmark")
+                                        }
+                                        .disabled(!canSave)
+                                        .accessibilityLabel("保存")
                                     }
                                 }
                         }
@@ -162,16 +175,25 @@ struct ScheduleItemEditorSheet: View {
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) {
-                                Button("取消") { dismiss() }
+                                Button {
+                                    dismiss()
+                                } label: {
+                                    Image(systemName: "xmark")
+                                }
+                                .accessibilityLabel("取消")
                             }
                             ToolbarItem(placement: .confirmationAction) {
-                                Button("保存") { save() }
-                                    .disabled(!canSave)
+                                Button {
+                                    save()
+                                } label: {
+                                    Image(systemName: "checkmark")
+                                }
+                                .disabled(!canSave)
+                                .accessibilityLabel("保存")
                             }
                         }
                 }
             }
-            .tint(.accentColor)
             .sheet(isPresented: $showingChaoxingWeb) {
                 let webTitle = currentItem?.title ?? title
                 if let urlString = currentItem?.sourceURL ?? editingItem?.sourceURL {
@@ -1270,7 +1292,12 @@ private struct ScheduleCoursePickerSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .accessibilityLabel("关闭")
                 }
             }
         }

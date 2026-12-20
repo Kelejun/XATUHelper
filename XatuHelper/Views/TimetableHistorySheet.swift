@@ -40,7 +40,14 @@ struct TimetableHistorySheet: View {
             .navigationTitle("我的课表修改")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .accessibilityLabel("关闭")
+                }
             }
             .sheet(item: $selectedEdit) { edit in
                 TimetableHistoryDetail(editID: edit.id)
@@ -93,7 +100,14 @@ private struct TimetableHistoryDetail: View {
             .navigationTitle("修改详情")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .accessibilityLabel("关闭")
+                }
             }
             .confirmationDialog("撤销这项修改？", isPresented: $confirmUndo, titleVisibility: .visible) {
                 Button("撤销修改", role: .destructive) {
