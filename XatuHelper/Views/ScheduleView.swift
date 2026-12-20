@@ -1047,7 +1047,7 @@ struct ScheduleView: View {
 // MARK: - 布局常量与顶栏切换器
 
 private enum ScheduleLayout {
-    static let timeColumnWidth: CGFloat = 46
+    static let timeColumnWidth: CGFloat = 52
     static let markerSize: CGFloat = 8
     static let markerSpacing: CGFloat = 10
     static let cardHorizontalPadding: CGFloat = 16
@@ -1684,16 +1684,18 @@ private struct ScheduleTimelineCard<Content: View>: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(startText)
                     .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
                     .foregroundStyle(startTint)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 if !endText.isEmpty && endText != startText {
                     Text(endText)
                         .font(.caption)
+                        .monospacedDigit()
                         .foregroundStyle(muted ? .tertiary : .secondary)
+                        .lineLimit(1)
                 }
             }
-            .monospacedDigit()
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
             .frame(width: ScheduleLayout.timeColumnWidth, alignment: .leading)
 
             Circle()
