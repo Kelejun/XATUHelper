@@ -302,8 +302,9 @@ struct ScheduleItemEditorSheet: View {
                 .listRowBackground(Color.clear)
             }
 
-            // 主操作区
-            let hasWebAction = item.source == .chaoxing && !(item.sourceURL ?? "").isEmpty
+            // 主操作区（学习通作业链接依赖 App 原生 JSBridge，不提供内嵌打开入口）
+            let isChaoxingHomework = item.externalID?.hasPrefix("work:") == true
+            let hasWebAction = item.source == .chaoxing && !isChaoxingHomework && !(item.sourceURL ?? "").isEmpty
             if item.kind.supportsCompletion || hasWebAction {
                 Section {
                     HStack(spacing: 10) {
@@ -650,7 +651,8 @@ struct ScheduleItemEditorSheet: View {
                                 Divider()
                                 LabeledContent("远端状态", value: statusText)
                             }
-                            if let urlString = item.sourceURL, !urlString.isEmpty {
+                            if item.externalID?.hasPrefix("work:") != true,
+                               let urlString = item.sourceURL, !urlString.isEmpty {
                                 Divider()
                                 Button {
                                     showingChaoxingWeb = true
