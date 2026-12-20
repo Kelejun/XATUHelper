@@ -29,6 +29,7 @@ struct HomeView: View {
     @State private var pendingToggleTasks: [String: Task<Void, Never>] = [:]
     @AppStorage(TimetableDisplaySettings.hideRemoteCoursesKey) private var hideRemoteCourses = true
     @AppStorage(ScheduleDisplaySettings.includeOnlineExamInNextExamKey) private var includeOnlineExamInNextExam = false
+    @AppStorage(TimetableScheduleHubView.segmentStorageKey) private var timetableHubSegmentRaw: String = TimetableScheduleHubView.Segment.timetable.rawValue
 
     private let campusCalendar = ExamRecord.campusCalendar
 
@@ -68,6 +69,15 @@ struct HomeView: View {
             navigate?(.schedule)
         } else {
             destination = .schedule(mode)
+        }
+    }
+
+    private func openTimetableTab() {
+        if usesWorkspace {
+            let target: CampusPage = timetableHubSegmentRaw == TimetableScheduleHubView.Segment.schedule.rawValue ? .schedule : .timetable
+            navigate?(target)
+        } else {
+            navigate?(.timetable)
         }
     }
 
@@ -494,7 +504,7 @@ struct HomeView: View {
                     } else if wide {
                         AlignedHomeColumns {
                             VStack(alignment: .leading, spacing: 20) {
-                                overviewButton(.schedule, fillHeight: snapshot.upcomingDeadlines.isEmpty) {
+                                overviewButton(action: openTimetableTab, fillHeight: snapshot.upcomingDeadlines.isEmpty) {
                                     scheduleOverview(snapshot)
                                 }
                                 if !snapshot.upcomingDeadlines.isEmpty {
@@ -512,7 +522,7 @@ struct HomeView: View {
                     } else {
                         VStack(alignment: .leading, spacing: 20) {
                             VStack(alignment: .leading, spacing: 20) {
-                                overviewButton(.schedule, fillHeight: false) {
+                                overviewButton(action: openTimetableTab, fillHeight: false) {
                                     scheduleOverview(snapshot)
                                 }
                                 if !snapshot.upcomingDeadlines.isEmpty {
@@ -657,8 +667,16 @@ struct HomeView: View {
         fillHeight: Bool,
         @ViewBuilder content: () -> Content
     ) -> some View {
+        overviewButton(action: { openHomePage(page) }, fillHeight: fillHeight, content: content)
+    }
+
+    private func overviewButton<Content: View>(
+        action: @escaping () -> Void,
+        fillHeight: Bool,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
         let shape = RoundedRectangle(cornerRadius: 20)
-        return Button { openHomePage(page) } label: {
+        return Button(action: action) {
             content()
                 .padding(20)
                 .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
