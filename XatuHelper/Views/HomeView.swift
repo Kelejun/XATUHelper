@@ -762,7 +762,7 @@ struct HomeView: View {
 
                     DeadlineCheckButton(
                         isCompleted: displayCompleted,
-                        tint: .accentColor,
+                        tint: tint,
                         uncheckedTint: tint,
                         size: 20,
                         hitTarget: 28

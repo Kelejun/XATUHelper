@@ -182,7 +182,7 @@ struct ChaoxingSyncView: View {
                     ChaoxingCourseSelectionView()
                 } label: {
                     HStack(spacing: 8) {
-                        Label("管理同步课程", systemImage: "line.3.horizontal.decrease.circle")
+                        actionLabel("管理同步课程", systemImage: "line.3.horizontal.decrease.circle")
                         Spacer()
                         if !app.chaoxingCourses.isEmpty {
                             Text("已开启 \(activeSyncedCourseCount)/\(app.chaoxingCourses.count) 门")
@@ -196,30 +196,40 @@ struct ChaoxingSyncView: View {
                 Button {
                     Task { await app.syncChaoxing(force: true) }
                 } label: {
-                    Label("立即同步", systemImage: "arrow.triangle.2.circlepath")
+                    actionLabel("立即同步", systemImage: "arrow.triangle.2.circlepath")
                 }
                 .disabled(app.chaoxingSyncing)
 
                 Button {
                     showingLogin = true
                 } label: {
-                    Label("重新登录学习通", systemImage: "person.badge.key")
+                    actionLabel("重新登录学习通", systemImage: "person.badge.key")
                 }
                 .disabled(app.chaoxingSyncing)
 
                 Button(role: .destructive) {
                     showingDisconnectDialog = true
                 } label: {
-                    Label("退出学习通", systemImage: "rectangle.portrait.and.arrow.right")
+                    actionLabel("退出学习通", systemImage: "rectangle.portrait.and.arrow.right")
+                        .foregroundStyle(app.chaoxingSyncing ? .red.opacity(0.4) : .red)
                 }
+                .tint(.red)
                 .disabled(app.chaoxingSyncing)
             } else {
                 Button {
                     showingLogin = true
                 } label: {
-                    Label(app.chaoxingAuthExpired ? "重新登录学习通" : "登录学习通", systemImage: "person.crop.circle.badge.plus")
+                    actionLabel(app.chaoxingAuthExpired ? "重新登录学习通" : "登录学习通", systemImage: "person.crop.circle.badge.plus")
                 }
             }
+        }
+    }
+
+    private func actionLabel(_ title: String, systemImage: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: systemImage)
+                .frame(width: 24, alignment: .center)
+            Text(title)
         }
     }
 

@@ -290,7 +290,7 @@ struct ScheduleItemEditorSheet: View {
                                         .padding(.vertical, 4)
                                 }
                                 .buttonStyle(.bordered)
-                                .tint(.green)
+                                .tint(accent)
                             } else {
                                 Button {
                                     UINotificationFeedbackGenerator().notificationOccurred(.success)

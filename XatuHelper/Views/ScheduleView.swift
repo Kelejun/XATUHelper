@@ -704,7 +704,7 @@ struct ScheduleView: View {
         return HStack(alignment: .top, spacing: 12) {
             DeadlineCheckButton(
                 isCompleted: displayCompleted,
-                tint: .accentColor,
+                tint: accent,
                 uncheckedTint: accent.opacity(0.8),
                 size: 22,
                 hitTarget: 44
@@ -1452,7 +1452,7 @@ private struct ScheduleDayPinnedItemRow: View {
                 if item.kind.supportsCompletion {
                     DeadlineCheckButton(
                         isCompleted: displayCompleted,
-                        tint: .accentColor,
+                        tint: accent,
                         uncheckedTint: accent,
                         size: 21,
                         hitTarget: 40
@@ -1585,7 +1585,7 @@ private struct ScheduleDayTimelineItemRow: View {
                 if item.kind.supportsCompletion {
                     DeadlineCheckButton(
                         isCompleted: displayCompleted,
-                        tint: .accentColor,
+                        tint: accent,
                         uncheckedTint: accent,
                         size: 21,
                         hitTarget: 40
