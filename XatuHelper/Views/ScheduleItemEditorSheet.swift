@@ -215,12 +215,15 @@ struct ScheduleItemEditorSheet: View {
             Section {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 6) {
-                        Label(item.displayTypeLabel, systemImage: item.kind.systemImage)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(accent)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background(accent.opacity(0.12), in: Capsule())
+                        HStack(spacing: 4) {
+                            Image(systemName: item.kind.systemImage)
+                            Text(item.displayTypeLabel)
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(accent)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(accent.opacity(0.12), in: Capsule())
 
                         if item.source == .chaoxing {
                             if let remoteStatus = item.remoteStatusText, !remoteStatus.isEmpty {
