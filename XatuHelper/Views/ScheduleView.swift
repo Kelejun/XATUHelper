@@ -927,7 +927,10 @@ struct ScheduleView: View {
     static func itemMetadata(_ item: ScheduleItem) -> String {
         var parts: [String] = []
         if !item.courseName.isEmpty { parts.append(item.courseName) }
-        if !item.location.isEmpty { parts.append(item.location) }
+        let trimmedLocation = item.location.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedLocation.isEmpty && !(item.source == .chaoxing && trimmedLocation == "学习通") {
+            parts.append(trimmedLocation)
+        }
         if item.kind == .customExam && !item.seat.isEmpty { parts.append("座位 \(item.seat)") }
         if let mins = item.durationMinutes, mins > 0 { parts.append("限时 \(mins) 分钟") }
         if item.kind == .onlineExam, let deadline = item.resolvedDeadline, item.startDate != nil {
