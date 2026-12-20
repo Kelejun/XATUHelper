@@ -21,6 +21,8 @@ struct WebSheet: View {
     @State private var usesFreshSession = false
     @State private var hasRedirectLoop = false
     @State private var diagnosticText = ""
+    @State private var canGoBack = false
+    @State private var goBackToken = 0
 
     var body: some View {
         NavigationStack {
@@ -37,12 +39,14 @@ struct WebSheet: View {
                                 hasRedirectLoop = false
                                 errorText = nil
                                 isLoading = true
+                                canGoBack = false
                                 reloadToken += 1
                             }
                         }
                         Button("重试") {
                             errorText = nil
                             isLoading = true
+                            canGoBack = false
                             reloadToken += 1
                         }
                         if !diagnosticText.isEmpty {
@@ -54,7 +58,8 @@ struct WebSheet: View {
                             paymentError: $paymentError, followUpURL: followUpURL,
                             localStorageSeed: localStorageSeed,
                             usesFreshSession: usesFreshSession, hasRedirectLoop: $hasRedirectLoop,
-                            diagnosticText: $diagnosticText)
+                            diagnosticText: $diagnosticText,
+                            goBackToken: goBackToken, canGoBack: $canGoBack)
                         .id(reloadToken)
                 } else {
                     ContentUnavailableView("地址不对", systemImage: "link.badge.plus")
@@ -72,14 +77,24 @@ struct WebSheet: View {
                 Text(paymentError ?? "")
             }
             .toolbar {
-                if showsCloseButton {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button {
-                            if let onClose { onClose() } else { dismiss() }
-                        } label: {
-                            Image(systemName: "xmark")
+                if showsCloseButton || (errorText == nil && canGoBack) {
+                    ToolbarItemGroup(placement: .cancellationAction) {
+                        if showsCloseButton {
+                            Button {
+                                if let onClose { onClose() } else { dismiss() }
+                            } label: {
+                                Image(systemName: "xmark")
+                            }
+                            .accessibilityLabel("关闭")
                         }
-                        .accessibilityLabel("关闭")
+                        if errorText == nil && canGoBack {
+                            Button {
+                                goBackToken += 1
+                            } label: {
+                                Image(systemName: "chevron.backward")
+                            }
+                            .accessibilityLabel("返回上一页")
+                        }
                     }
                 }
                 if isLoading {
@@ -112,6 +127,8 @@ private struct WebPage: UIViewRepresentable {
     let usesFreshSession: Bool
     @Binding var hasRedirectLoop: Bool
     @Binding var diagnosticText: String
+    let goBackToken: Int
+    @Binding var canGoBack: Bool
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -144,6 +161,7 @@ private struct WebPage: UIViewRepresentable {
         web.uiDelegate = context.coordinator
         web.allowsBackForwardNavigationGestures = true
         context.coordinator.webView = web
+        context.coordinator.observeNavigationState(for: web)
 
         // 把 app 已经拿到的 xatu cookie 带进 WebKit 的存储，少登一次。
         // setCookie 是异步的，等全部落盘再发第一个请求，否则第一次会被踢去登录页。
@@ -177,9 +195,17 @@ private struct WebPage: UIViewRepresentable {
         return web
     }
 
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        if context.coordinator.lastGoBackToken != goBackToken {
+            context.coordinator.lastGoBackToken = goBackToken
+            if uiView.canGoBack {
+                uiView.goBack()
+            }
+        }
+    }
 
     static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        coordinator.stopObservingNavigationState()
         coordinator.recoveryTask?.cancel()
         coordinator.stopLocation()
         uiView.navigationDelegate = nil
@@ -193,7 +219,8 @@ private struct WebPage: UIViewRepresentable {
                     followUpURL: followUpURL, usesFreshSession: usesFreshSession,
                     hasRedirectLoop: $hasRedirectLoop, diagnosticText: $diagnosticText,
                     allowsCustomLocation: url.host == "ehall.xatu.edu.cn"
-                        && url.path.hasPrefix("/xsfw/sys/swmqdzsapp/"))
+                        && url.path.hasPrefix("/xsfw/sys/swmqdzsapp/"),
+                    goBackToken: goBackToken, canGoBack: $canGoBack)
     }
 
     private static func makeLocalStorageSeedScript(seed: [String: String], targetURL: URL) -> String? {
@@ -235,6 +262,9 @@ private struct WebPage: UIViewRepresentable {
         private let usesFreshSession: Bool
         @Binding private var hasRedirectLoop: Bool
         @Binding private var diagnosticText: String
+        @Binding private var canGoBack: Bool
+        var lastGoBackToken: Int
+        private var canGoBackObservation: NSKeyValueObservation?
         private var diagnosticEvents: [String] = []
         private var appliedFollowUp = false
         weak var webView: WKWebView?
@@ -245,7 +275,8 @@ private struct WebPage: UIViewRepresentable {
         init(app: AppState, initialURL: URL,
              isLoading: Binding<Bool>, errorText: Binding<String?>, paymentError: Binding<String?>,
              followUpURL: String?, usesFreshSession: Bool,
-             hasRedirectLoop: Binding<Bool>, diagnosticText: Binding<String>, allowsCustomLocation: Bool) {
+             hasRedirectLoop: Binding<Bool>, diagnosticText: Binding<String>, allowsCustomLocation: Bool,
+             goBackToken: Int, canGoBack: Binding<Bool>) {
             self.app = app
             self.sessionGeneration = app.webSessionGeneration
             self.initialURL = initialURL
@@ -256,7 +287,28 @@ private struct WebPage: UIViewRepresentable {
             self.usesFreshSession = usesFreshSession
             _hasRedirectLoop = hasRedirectLoop
             _diagnosticText = diagnosticText
+            _canGoBack = canGoBack
+            self.lastGoBackToken = goBackToken
             self.location = LocationBridge(allowsCustomLocation: allowsCustomLocation)
+        }
+
+        func observeNavigationState(for webView: WKWebView) {
+            canGoBackObservation?.invalidate()
+            let initial = webView.canGoBack
+            DispatchQueue.main.async { [weak self] in
+                self?.canGoBack = initial
+            }
+            canGoBackObservation = webView.observe(\.canGoBack, options: [.new]) { [weak self] webView, _ in
+                let value = webView.canGoBack
+                DispatchQueue.main.async {
+                    self?.canGoBack = value
+                }
+            }
+        }
+
+        func stopObservingNavigationState() {
+            canGoBackObservation?.invalidate()
+            canGoBackObservation = nil
         }
 
         func stopLocation() {
