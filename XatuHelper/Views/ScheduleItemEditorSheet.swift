@@ -122,44 +122,56 @@ struct ScheduleItemEditorSheet: View {
     var body: some View {
         NavigationStack {
             Group {
-                if isEditing {
-                    editorForm
-                } else if let item = currentItem {
+                if let item = currentItem {
                     detailView(for: item)
-                }
-            }
-            .navigationTitle(navigationTitleText)
-            .navigationBarTitleDisplayMode(.inline)
-            .tint(.accentColor)
-            .toolbar {
-                if isEditing {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("取消") {
-                            if editingItem != nil {
-                                isEditing = false
-                            } else {
-                                dismiss()
+                        .navigationTitle(detailTitleText(for: item))
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("关闭") { dismiss() }
+                            }
+                            ToolbarItem(placement: .primaryAction) {
+                                Button {
+                                    enterEditMode()
+                                } label: {
+                                    Image(systemName: "square.and.pencil")
+                                }
+                                .accessibilityLabel("编辑")
                             }
                         }
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("保存") { save() }
-                            .disabled(!canSave)
-                    }
-                } else {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("关闭") { dismiss() }
-                    }
-                    ToolbarItem(placement: .primaryAction) {
-                        Button {
-                            enterEditMode()
-                        } label: {
-                            Image(systemName: "square.and.pencil")
+                        .navigationDestination(isPresented: $isEditing) {
+                            editorForm
+                                .navigationTitle("编辑\(kind.label)")
+                                .navigationBarTitleDisplayMode(.inline)
+                                .navigationBarBackButtonHidden(true)
+                                .toolbar {
+                                    ToolbarItem(placement: .cancellationAction) {
+                                        Button("取消") {
+                                            isEditing = false
+                                        }
+                                    }
+                                    ToolbarItem(placement: .confirmationAction) {
+                                        Button("保存") { save() }
+                                            .disabled(!canSave)
+                                    }
+                                }
                         }
-                        .accessibilityLabel("编辑")
-                    }
+                } else {
+                    editorForm
+                        .navigationTitle("添加\(kind.label)")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("取消") { dismiss() }
+                            }
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("保存") { save() }
+                                    .disabled(!canSave)
+                            }
+                        }
                 }
             }
+            .tint(.accentColor)
             .sheet(isPresented: $showingChaoxingWeb) {
                 let webTitle = currentItem?.title ?? title
                 if let urlString = currentItem?.sourceURL ?? editingItem?.sourceURL {
@@ -191,14 +203,8 @@ struct ScheduleItemEditorSheet: View {
         .presentationDragIndicator(.visible)
     }
 
-    private var navigationTitleText: String {
-        if isEditing {
-            return editingItem == nil ? "添加\(kind.label)" : "编辑\(kind.label)"
-        }
-        if let item = currentItem {
-            return "\(item.displayTypeLabel)详情"
-        }
-        return "\(kind.label)详情"
+    private func detailTitleText(for item: ScheduleItem) -> String {
+        "\(item.displayTypeLabel)详情"
     }
 
     // MARK: - 详情视图（查看优先）
@@ -1140,9 +1146,7 @@ struct ScheduleItemEditorSheet: View {
         }
         onSaved?()
         if editingItem != nil {
-            withAnimation(.snappy(duration: 0.24)) {
-                isEditing = false
-            }
+            isEditing = false
         } else {
             dismiss()
         }
