@@ -636,28 +636,37 @@ struct ScheduleItemEditorSheet: View {
     private var editorForm: some View {
         let accent = ScheduleView.color(for: kind)
 
-        return Form {
-            if let item = editingItem, item.source == .chaoxing {
-                Section("学习通来源") {
-                    LabeledContent("数据来源", value: "学习通自动同步")
-                    if let statusText = item.remoteStatusText, !statusText.isEmpty {
-                        LabeledContent("远端状态", value: statusText)
-                    }
-                    if let urlString = item.sourceURL, !urlString.isEmpty {
-                        Button {
-                            showingChaoxingWeb = true
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "safari")
-                                Text("在学习通中查看")
+        return ScrollView(.vertical, showsIndicators: true) {
+            VStack(alignment: .leading, spacing: 14) {
+                if let item = editingItem, item.source == .chaoxing {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("学习通来源")
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 32)
+                        editorCard {
+                            LabeledContent("数据来源", value: "学习通自动同步")
+                            if let statusText = item.remoteStatusText, !statusText.isEmpty {
+                                Divider()
+                                LabeledContent("远端状态", value: statusText)
+                            }
+                            if let urlString = item.sourceURL, !urlString.isEmpty {
+                                Divider()
+                                Button {
+                                    showingChaoxingWeb = true
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "safari")
+                                        Text("在学习通中查看")
+                                    }
+                                    .foregroundStyle(Color.accentColor)
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            if allowedKinds.count > 1 {
-                Section {
+                if allowedKinds.count > 1 {
                     ScrollViewReader { proxy in
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
@@ -687,169 +696,186 @@ struct ScheduleItemEditorSheet: View {
                                     .id(option)
                                 }
                             }
+                            .padding(.horizontal, 16)
                             .padding(.vertical, 2)
                         }
                     }
-                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-                    .listRowBackground(Color.clear)
                 }
-            }
 
-            Section {
-                HStack(spacing: 12) {
-                    Image(systemName: kind.systemImage)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(accent)
-                        .frame(width: 36, height: 36)
-                        .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    TextField(titlePlaceholder, text: $title, axis: .vertical)
-                        .font(.title3.weight(.semibold))
-                        .lineLimit(1...3)
-                }
-                .padding(.vertical, 4)
-
-                if kind == .homework || kind == .onlineExam || kind == .onlineStudy {
-                    HStack(spacing: 8) {
-                        TextField("关联课程（可选）", text: $courseName)
-
-                        if !courseName.isEmpty {
-                            Button {
-                                courseName = ""
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("清除关联课程")
-                        }
-
-                        if !app.suggestedCourseNames.isEmpty {
-                            Button {
-                                showingCoursePicker = true
-                            } label: {
-                                Image(systemName: "list.bullet")
-                                    .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(accent)
-                                    .frame(width: 28, height: 28)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("选择课程")
-                        }
+                editorCard {
+                    HStack(spacing: 12) {
+                        Image(systemName: kind.systemImage)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(accent)
+                            .frame(width: 36, height: 36)
+                            .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        TextField(titlePlaceholder, text: $title, axis: .vertical)
+                            .font(.title3.weight(.semibold))
+                            .lineLimit(1...3)
                     }
 
-                    let rankedCourses = rankedSuggestedCourses
-                    if !rankedCourses.isEmpty {
-                        let displayedCourses = Array(rankedCourses.prefix(6))
-
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(displayedCourses, id: \.self) { name in
-                                    let active = courseName.trimmingCharacters(in: .whitespacesAndNewlines) == name
-                                    Button {
-                                        UISelectionFeedbackGenerator().selectionChanged()
-                                        withAnimation(.snappy(duration: 0.18)) {
-                                            courseName = active ? "" : name
-                                        }
-                                    } label: {
-                                        Text(name)
-                                            .font(.caption.weight(active ? .semibold : .regular))
-                                            .lineLimit(1)
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 6)
-                                            .foregroundStyle(active ? .white : .secondary)
-                                            .background(
-                                                active ? accent : Color(.tertiarySystemFill),
-                                                in: Capsule()
-                                            )
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-
-                                if rankedCourses.count > displayedCourses.count {
-                                    Button {
-                                        showingCoursePicker = true
-                                    } label: {
-                                        Text("全部 (\(rankedCourses.count))")
-                                            .font(.caption.weight(.medium))
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 6)
-                                            .foregroundStyle(accent)
-                                            .background(accent.opacity(0.12), in: Capsule())
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                            .padding(.vertical, 4)
-                        }
-                    }
-                }
-            }
-
-            Section {
-                timeSectionContent
-            }
-
-            if let item = editingItem,
-               item.source == .chaoxing,
-               let leaves = chaoxingCourseLeaves(for: item),
-               !leaves.isEmpty {
-                Section {
-                    DisclosureGroup(isExpanded: $showsChaoxingLeaves) {
-                        ForEach(leaves) { leaf in
-                            HStack {
-                                Text(leaf.chapterNumber.isEmpty ? leaf.name : "\(leaf.chapterNumber) \(leaf.name)")
-                                    .font(.caption)
-                                Spacer()
-                                Text("\(leaf.pendingCount) 个")
-                                    .font(.caption.weight(.semibold))
-                                    .monospacedDigit()
-                                    .foregroundStyle(.teal)
-                            }
-                        }
-                    } label: {
-                        HStack {
-                            Text("待完成章节明细")
-                            Spacer()
-                            Text("\(leaves.count) 节")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                        }
-                    }
-                    .tint(.secondary)
-                }
-            }
-
-            Section {
-                TextField(locationPlaceholder, text: $location)
-                if kind == .customExam {
-                    TextField("座位号（可选）", text: $seat)
-                }
-                TextField("备注（可选）", text: $note, axis: .vertical)
-                    .lineLimit(2...5)
-            }
-
-            if editingItem != nil {
-                Section {
-                    Button(role: .destructive) {
-                        showsDeleteConfirm = true
-                    } label: {
+                    if kind == .homework || kind == .onlineExam || kind == .onlineStudy {
+                        Divider()
                         HStack(spacing: 8) {
-                            Image(systemName: "trash")
-                            Text("删除\(kind.shortLabel)")
+                            TextField("关联课程（可选）", text: $courseName)
+
+                            if !courseName.isEmpty {
+                                Button {
+                                    courseName = ""
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundStyle(.tertiary)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("清除关联课程")
+                            }
+
+                            if !app.suggestedCourseNames.isEmpty {
+                                Button {
+                                    showingCoursePicker = true
+                                } label: {
+                                    Image(systemName: "list.bullet")
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(accent)
+                                        .frame(width: 28, height: 28)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("选择课程")
+                            }
                         }
-                        .foregroundStyle(.red)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
+
+                        let rankedCourses = rankedSuggestedCourses
+                        if !rankedCourses.isEmpty {
+                            let displayedCourses = Array(rankedCourses.prefix(6))
+
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(displayedCourses, id: \.self) { name in
+                                        let active = courseName.trimmingCharacters(in: .whitespacesAndNewlines) == name
+                                        Button {
+                                            UISelectionFeedbackGenerator().selectionChanged()
+                                            withAnimation(.snappy(duration: 0.18)) {
+                                                courseName = active ? "" : name
+                                            }
+                                        } label: {
+                                            Text(name)
+                                                .font(.caption.weight(active ? .semibold : .regular))
+                                                .lineLimit(1)
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 6)
+                                                .foregroundStyle(active ? .white : .secondary)
+                                                .background(
+                                                    active ? accent : Color(.tertiarySystemFill),
+                                                    in: Capsule()
+                                                )
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+
+                                    if rankedCourses.count > displayedCourses.count {
+                                        Button {
+                                            showingCoursePicker = true
+                                        } label: {
+                                            Text("全部 (\(rankedCourses.count))")
+                                                .font(.caption.weight(.medium))
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 6)
+                                                .foregroundStyle(accent)
+                                                .background(accent.opacity(0.12), in: Capsule())
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                                .padding(.vertical, 2)
+                            }
+                        }
                     }
-                    .tint(.red)
+                }
+
+                editorCard {
+                    timeSectionContent
+                }
+
+                if let item = editingItem,
+                   item.source == .chaoxing,
+                   let leaves = chaoxingCourseLeaves(for: item),
+                   !leaves.isEmpty {
+                    editorCard {
+                        DisclosureGroup(isExpanded: $showsChaoxingLeaves) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                ForEach(leaves) { leaf in
+                                    HStack {
+                                        Text(leaf.chapterNumber.isEmpty ? leaf.name : "\(leaf.chapterNumber) \(leaf.name)")
+                                            .font(.caption)
+                                        Spacer()
+                                        Text("\(leaf.pendingCount) 个")
+                                            .font(.caption.weight(.semibold))
+                                            .monospacedDigit()
+                                            .foregroundStyle(.teal)
+                                    }
+                                }
+                            }
+                            .padding(.top, 8)
+                        } label: {
+                            HStack {
+                                Text("待完成章节明细")
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                Text("\(leaves.count) 节")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
+                        }
+                        .tint(.secondary)
+                    }
+                }
+
+                editorCard {
+                    TextField(locationPlaceholder, text: $location)
+                    if kind == .customExam {
+                        Divider()
+                        TextField("座位号（可选）", text: $seat)
+                    }
+                    Divider()
+                    TextField("备注（可选）", text: $note, axis: .vertical)
+                        .lineLimit(2...5)
+                }
+
+                if editingItem != nil {
+                    editorCard {
+                        Button(role: .destructive) {
+                            showsDeleteConfirm = true
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "trash")
+                                Text("删除\(kind.shortLabel)")
+                            }
+                            .foregroundStyle(.red)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .tint(.red)
+                    }
                 }
             }
+            .padding(.top, 12)
+            .padding(.bottom, 28)
         }
+        .background(Color(.systemGroupedBackground))
         .scrollDismissesKeyboard(.interactively)
-        .listSectionSpacing(.custom(14))
-        .contentMargins(.top, 12, for: .scrollContent)
+    }
+
+    private func editorCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .padding(.horizontal, 16)
     }
 
     private var rankedSuggestedCourses: [String] {
