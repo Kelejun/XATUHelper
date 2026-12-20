@@ -153,9 +153,12 @@ struct ScheduleItemEditorSheet: View {
                         Button("关闭") { dismiss() }
                     }
                     ToolbarItem(placement: .primaryAction) {
-                        Button("编辑") {
+                        Button {
                             enterEditMode()
+                        } label: {
+                            Image(systemName: "square.and.pencil")
                         }
+                        .accessibilityLabel("编辑")
                     }
                 }
             }
@@ -266,8 +269,7 @@ struct ScheduleItemEditorSheet: View {
                             .textSelection(.enabled)
                     }
                 }
-                .padding(.vertical, 4)
-                .listRowInsets(EdgeInsets(top: 8, leading: 4, bottom: 8, trailing: 4))
+                .listRowInsets(EdgeInsets(top: 2, leading: 4, bottom: 6, trailing: 4))
                 .listRowBackground(Color.clear)
             }
 
@@ -414,13 +416,16 @@ struct ScheduleItemEditorSheet: View {
                     showsDeleteConfirm = true
                 } label: {
                     Label("删除\(item.kind.shortLabel)", systemImage: "trash")
+                        .foregroundStyle(.red)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                 }
+                .tint(.red)
             }
         }
         .listStyle(.insetGrouped)
         .listSectionSpacing(.custom(14))
+        .contentMargins(.top, 4, for: .scrollContent)
     }
 
     @ViewBuilder
@@ -469,9 +474,11 @@ struct ScheduleItemEditorSheet: View {
                             Text("学习通同步：\(Self.dateTimeString(synced))")
                                 .font(.caption2)
                                 .foregroundStyle(.tertiary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    Spacer()
+                    .padding(.leading, 28)
+                    Spacer(minLength: 8)
                     Button("恢复同步") {
                         restoreChaoxingDeadlineImmediately(for: item)
                     }
@@ -489,16 +496,19 @@ struct ScheduleItemEditorSheet: View {
         icon: String,
         valueColor: Color = .primary
     ) -> some View {
-        HStack(spacing: 12) {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
             Label(title, systemImage: icon)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            Spacer(minLength: 12)
+                .fixedSize(horizontal: true, vertical: false)
+            Spacer(minLength: 8)
             Text(value)
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(valueColor)
                 .multilineTextAlignment(.trailing)
                 .monospacedDigit()
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
                 .textSelection(.enabled)
         }
     }
