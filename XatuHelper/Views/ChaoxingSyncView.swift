@@ -7,13 +7,6 @@ struct ChaoxingSyncView: View {
     @State private var showingLogin = false
     @State private var showingDisconnectDialog = false
     @State private var showsCompletedCourses = false
-    @State private var activeWebLink: ChaoxingWebLink?
-
-    private struct ChaoxingWebLink: Identifiable {
-        let id = UUID()
-        let title: String
-        let urlString: String
-    }
 
     private var courseSyncReasons: [String: ChaoxingCourseSyncReason] {
         app.chaoxingCourseSyncReasons()
@@ -99,13 +92,6 @@ struct ChaoxingSyncView: View {
                                     }
                                 }
                                 Spacer()
-                                if let pageURL = course.coursePageURL {
-                                    Button("打开") {
-                                        activeWebLink = ChaoxingWebLink(title: course.courseName, urlString: pageURL)
-                                    }
-                                    .font(.caption)
-                                    .buttonStyle(.borderless)
-                                }
                             }
                         }
                     } label: {
@@ -131,9 +117,6 @@ struct ChaoxingSyncView: View {
         }
         .sheet(isPresented: $showingLogin) {
             ChaoxingLoginSheet()
-        }
-        .sheet(item: $activeWebLink) { link in
-            ChaoxingWebViewSheet(title: link.title, urlString: link.urlString)
         }
         .confirmationDialog("退出学习通同步", isPresented: $showingDisconnectDialog, titleVisibility: .visible) {
             Button("退出并清除已同步条目", role: .destructive) {
@@ -235,14 +218,6 @@ struct ChaoxingSyncView: View {
 
     private func courseDisclosureRow(_ course: ChaoxingCourseProgress) -> some View {
         DisclosureGroup {
-            if let pageURL = course.coursePageURL {
-                Button {
-                    activeWebLink = ChaoxingWebLink(title: course.courseName, urlString: pageURL)
-                } label: {
-                    Label("打开课程首页", systemImage: "safari")
-                        .font(.subheadline)
-                }
-            }
             ForEach(course.leaves) { leaf in
                 HStack(spacing: 8) {
                     Text(leafTitle(leaf))
