@@ -274,50 +274,21 @@ struct ScheduleView: View {
         HStack(alignment: .center, spacing: 12) {
             if displayMode == .day {
                 HStack(alignment: .center, spacing: 8) {
-                    Menu {
-                        Button {
-                            shiftWeek(by: -1)
-                        } label: {
-                            Label("上一周", systemImage: "chevron.left")
-                        }
-                        Button {
-                            shiftWeek(by: 1)
-                        } label: {
-                            Label("下一周", systemImage: "chevron.right")
-                        }
-                        if !isSelectedToday {
-                            Divider()
-                            Button {
-                                jumpToToday()
-                            } label: {
-                                Label("回到今天", systemImage: "location.circle")
-                            }
-                        }
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 4) {
-                                Text(Self.monthFormatter.string(from: selectedDate))
-                                    .font(.title3.bold())
-                                    .foregroundStyle(.primary)
-                                    .monospacedDigit()
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.85)
-                                Image(systemName: "chevron.down")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(.tertiary)
-                            }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(Self.monthFormatter.string(from: selectedDate))
+                            .font(.title3.bold())
+                            .foregroundStyle(.primary)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
 
-                            if app.hasHomeTimetable && TimetableDates.weeks.contains(selectedWeekNumber) {
-                                Text("第 \(selectedWeekNumber) 周")
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.secondary)
-                                    .monospacedDigit()
-                            }
+                        if app.hasHomeTimetable && TimetableDates.weeks.contains(selectedWeekNumber) {
+                            Text("第 \(selectedWeekNumber) 周")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
                         }
-                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("切换周次")
 
                     if !isSelectedToday {
                         Button {
