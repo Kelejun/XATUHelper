@@ -156,7 +156,7 @@ struct SettingsContent: View {
                 NavigationLink {
                     ScheduleSettingsContent()
                 } label: {
-                    settingsLabel("日程", systemImage: "calendar.day.timeline.left", tint: .teal)
+                    settingsLabel("日程与待办", systemImage: "calendar.day.timeline.left", tint: .teal)
                 }
                 if !app.isDemoMode {
                     NavigationLink {
@@ -291,6 +291,7 @@ struct ScheduleSettingsContent: View {
             }
 
             if !app.isDemoMode {
+                ReminderSyncSettingsSection()
                 Section {
                     NavigationLink {
                         ReminderSettingsContent()
@@ -301,7 +302,7 @@ struct ScheduleSettingsContent: View {
             }
         }
         .formStyle(.grouped)
-        .navigationTitle("日程")
+        .navigationTitle("日程与待办")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: includeOnlineExamInNextExam) { _, _ in
             app.publishWidgetSnapshot()
@@ -318,8 +319,6 @@ private struct ReminderSettingsContent: View {
 
     var body: some View {
         Form {
-            CalendarSyncSettingsSection()
-            ReminderSyncSettingsSection()
             ClassNotificationSection()
             ExamNotificationSection()
             DDLNotificationSection()
@@ -435,6 +434,7 @@ struct TimetableSettingsContent: View {
             }
 
             if !app.isDemoMode {
+                CalendarSyncSettingsSection()
                 Section {
                     NavigationLink {
                         ReminderSettingsContent()
