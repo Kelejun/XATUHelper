@@ -1093,7 +1093,6 @@ struct TimetableScheduleHubView: View {
     @AppStorage(TimetableScheduleHubView.segmentStorageKey) private var segment: Segment = .timetable
     @State private var hasMountedTimetable = false
     @State private var hasMountedSchedule = false
-    @Namespace private var segmentNamespace
 
     var body: some View {
         NavigationStack {
@@ -1130,20 +1129,12 @@ struct TimetableScheduleHubView: View {
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if #available(iOS 26.0, *) {
-                    ToolbarItem(placement: .principal) {
-                        hubSegmentSwitcher
-                    }
-                    .sharedBackgroundVisibility(.hidden)
-                } else {
-                    ToolbarItem(placement: .principal) {
-                        Picker("视图切换", selection: $segment) {
-                            ForEach(Segment.allCases) { item in
-                                Text(item.title).tag(item)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .frame(width: 120)
+                ToolbarItem(placement: .principal) {
+                    if #available(iOS 26.0, *) {
+                        hubSegmentPicker
+                            .controlSize(.large)
+                    } else {
+                        hubSegmentPicker
                     }
                 }
             }
@@ -1171,36 +1162,13 @@ struct TimetableScheduleHubView: View {
         }
     }
 
-    @available(iOS 26.0, *)
-    private var hubSegmentSwitcher: some View {
-        HStack(spacing: 0) {
+    private var hubSegmentPicker: some View {
+        Picker("视图切换", selection: $segment) {
             ForEach(Segment.allCases) { item in
-                let isSelected = segment == item
-                Button {
-                    guard segment != item else { return }
-                    UISelectionFeedbackGenerator().selectionChanged()
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-                        segment = item
-                    }
-                } label: {
-                    Text(item.title)
-                        .font(.subheadline.weight(isSelected ? .semibold : .medium))
-                        .foregroundStyle(isSelected ? .primary : .secondary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background {
-                            if isSelected {
-                                Capsule()
-                                    .fill(Color.primary.opacity(0.12))
-                                    .matchedGeometryEffect(id: "hubSegmentThumb", in: segmentNamespace)
-                            }
-                        }
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
+                Text(item.title).tag(item)
             }
         }
-        .padding(4)
-        .frame(width: 120, height: 44)
-        .glassEffect(.regular.interactive(), in: Capsule())
+        .pickerStyle(.segmented)
+        .frame(width: 120)
     }
 }
