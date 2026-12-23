@@ -110,6 +110,71 @@ struct CASService {
     static let service = "http://jwgl2018.xatu.edu.cn/eams/homeExt.action"
     static let graduateService = PayService.casService
 
+    private static let diagnosticLock = NSLock()
+    private static var _lastError = ""
+    private static var _diagnosticEvents: [String] = []
+    private static let maxDiagnosticEvents = 60
+
+    static var lastError: String {
+        get {
+            diagnosticLock.lock()
+            defer { diagnosticLock.unlock() }
+            return _lastError
+        }
+        set {
+            diagnosticLock.lock()
+            _lastError = newValue
+            diagnosticLock.unlock()
+        }
+    }
+
+    static func recordDiagnostic(_ message: String, isError: Bool = false) {
+        let formatter = ISO8601DateFormatter()
+        let line = "[\(formatter.string(from: Date()))] \(message)"
+        diagnosticLock.lock()
+        _diagnosticEvents.append(line)
+        if _diagnosticEvents.count > maxDiagnosticEvents {
+            _diagnosticEvents.removeFirst(_diagnosticEvents.count - maxDiagnosticEvents)
+        }
+        if isError {
+            _lastError = message
+        }
+        diagnosticLock.unlock()
+    }
+
+    static var cookieSummary: String {
+        let cookies = (HTTPCookieStorage.shared.cookies ?? [])
+            .filter { $0.domain.contains("xatu.edu.cn") || $0.domain.contains("222.25.2.89") }
+        guard !cookies.isEmpty else { return "(无)" }
+        let items = cookies.map { cookie -> String in
+            let exp = cookie.expiresDate.map { ISO8601DateFormatter().string(from: $0) } ?? "session"
+            return "\(cookie.domain):\(cookie.name)(exp=\(exp))"
+        }
+        return items.joined(separator: ", ")
+    }
+
+    static var diagnosticDump: String {
+        diagnosticLock.lock()
+        let last = _lastError
+        let events = _diagnosticEvents
+        diagnosticLock.unlock()
+        let eventText = events.isEmpty ? "(暂无事件)" : events.joined(separator: "\n")
+        return """
+        ===== 统一身份认证 (CAS) 诊断 =====
+        最后一次错误: \(last.isEmpty ? "无" : last)
+        当前校园 Cookie: \(cookieSummary)
+
+        ----- 事件日志 -----
+        \(eventText)
+        """
+    }
+
+    private static func urlSummary(_ url: URL?) -> String {
+        guard let url else { return "nil" }
+        let host = url.host ?? "?"
+        return "\(host)\(url.path)"
+    }
+
     /// 网页兜底登录用的地址，默认和 API 登录走同一个 service
     static func loginURL(service: String = service) -> URL {
         var components = URLComponents(string: loginPage)
@@ -125,10 +190,17 @@ struct CASService {
         guard let url = components.url else { return false }
         do {
             let (data, response) = try await Net.session.data(from: url)
+            let httpStatus = (response as? HTTPURLResponse)?.statusCode ?? -1
             let host = response.url?.host ?? ""
             let html = String(data: data, encoding: .utf8) ?? ""
-            return !host.contains("authserver") && !html.contains("pwdEncryptSalt")
+            let ok = !host.contains("authserver") && !html.contains("pwdEncryptSalt")
+            recordDiagnostic(
+                "silentRenew \(ok ? "成功" : "失败") status=\(httpStatus) landed=\(urlSummary(response.url)) hasSalt=\(html.contains("pwdEncryptSalt"))",
+                isError: false
+            )
+            return ok
         } catch {
+            recordDiagnostic("silentRenew 异常: \(Net.describe(error))\(Net.redirectTrail)", isError: false)
             return false
         }
     }
@@ -140,37 +212,38 @@ struct CASService {
         service: String = Self.service,
         preserveGraduateCookies: Bool = false
     ) async throws {
-        for cookie in HTTPCookieStorage.shared.cookies ?? []
-        where cookie.domain == "xatu.edu.cn" || cookie.domain.hasSuffix(".xatu.edu.cn") {
-            if preserveGraduateCookies && (cookie.domain.contains("yjsy.xatu.edu.cn") || cookie.domain == "222.25.2.89") {
-                continue
-            }
-            HTTPCookieStorage.shared.deleteCookie(cookie)
-        }
-        if !preserveGraduateCookies {
-            CookieVault.clear()
-        }
+        _ = preserveGraduateCookies
         guard var components = URLComponents(string: Self.loginPage) else { throw AppError.badURL }
         components.queryItems = [URLQueryItem(name: "service", value: service)]
         guard let url = components.url else { throw AppError.badURL }
 
+        Self.recordDiagnostic("cas.login 开始 GET service=\(service) cookies=[\(Self.cookieSummary)]")
         let (pageData, pageResponse) = try await fetch(url)
-        guard let html = String(data: pageData, encoding: .utf8) else { throw AppError.parseFailed }
+        guard let html = String(data: pageData, encoding: .utf8) else {
+            Self.recordDiagnostic("cas.login GET 响应不是 UTF-8 文本", isError: true)
+            throw AppError.parseFailed
+        }
 
         // 统一认证那边的会话还活着时会带着 ticket 直接跳回业务系统，页面上根本没有登录表单。
         // 这种其实已经登录成功、cookie 也落地了，直接返回。
         let landedHost = pageResponse.url?.host ?? ""
+        let getStatus = (pageResponse as? HTTPURLResponse)?.statusCode ?? -1
         if !landedHost.contains("authserver"), !html.contains("pwdEncryptSalt") {
+            Self.recordDiagnostic("cas.login GET 复用现有会话成功 status=\(getStatus) landed=\(Self.urlSummary(pageResponse.url))")
             return
         }
 
         // captchaSwitch 打开表示这次一定要填验证码，纯 API 过不去，直接交给网页
         if Self.captchaRequired(in: html) {
+            Self.recordDiagnostic("cas.login GET 检测到 captchaSwitch 开启 status=\(getStatus) landed=\(Self.urlSummary(pageResponse.url))", isError: true)
             throw AppError.needCaptcha
         }
 
         guard let salt = html.firstMatch(#"id="pwdEncryptSalt"[^>]*value="([^"]*)""#),
               let execution = html.firstMatch(#"id="execution"[^>]*value="([^"]*)""#) else {
+            let hasSalt = html.contains("pwdEncryptSalt")
+            let hasExecution = html.contains("execution")
+            Self.recordDiagnostic("cas.login GET 缺少表单字段 status=\(getStatus) landed=\(Self.urlSummary(pageResponse.url)) hasSalt=\(hasSalt) hasExecution=\(hasExecution) len=\(html.count)", isError: true)
             throw AppError.parseFailed
         }
         let lt = html.firstMatch(#"id="lt"[^>]*value="([^"]*)""#) ?? ""
@@ -193,7 +266,14 @@ struct CASService {
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data(body.utf8)
 
-        let (responseData, response) = try await Net.session.data(for: request)
+        let (responseData, response): (Data, URLResponse)
+        do {
+            (responseData, response) = try await Net.session.data(for: request)
+        } catch {
+            Self.recordDiagnostic("cas.login POST 网络错误: \(Net.describe(error))\(Net.redirectTrail)", isError: true)
+            throw AppError.network(Net.describe(error))
+        }
+        let postStatus = (response as? HTTPURLResponse)?.statusCode ?? -1
         let finalHost = response.url?.host ?? ""
         let finalHTML = String(data: responseData, encoding: .utf8) ?? ""
 
@@ -202,21 +282,27 @@ struct CASService {
             // 先看服务端是不是把验证码开关打开了——这就是"要验证码"最可靠的信号，
             // 这种情况下提示经常只写"用户名或密码错误"，照着显示会把人带沟里。
             if Self.captchaRequired(in: finalHTML) {
+                Self.recordDiagnostic("cas.login POST 触发验证码 status=\(postStatus) landed=\(Self.urlSummary(response.url))", isError: true)
                 throw AppError.needCaptcha
             }
             let message = errorMessage(from: finalHTML)
             if message.contains("验证码") || message.contains("动态码") {
+                Self.recordDiagnostic("cas.login POST 提示需要验证码/动态码 status=\(postStatus) landed=\(Self.urlSummary(response.url)) msg=\(message)", isError: true)
                 throw AppError.needCaptcha
             }
+            Self.recordDiagnostic("cas.login POST 失败 status=\(postStatus) landed=\(Self.urlSummary(response.url)) msg=\(message)", isError: true)
             throw AppError.loginFailed(message)
         }
+        Self.recordDiagnostic("cas.login POST 成功 status=\(postStatus) landed=\(Self.urlSummary(response.url))")
     }
 
     private func fetch(_ url: URL) async throws -> (Data, URLResponse) {
         do {
             return try await Net.session.data(from: url)
         } catch {
-            throw AppError.network(error.localizedDescription)
+            let desc = Net.describe(error)
+            Self.recordDiagnostic("cas.login GET 网络错误: \(desc)\(Net.redirectTrail)", isError: true)
+            throw AppError.network(desc)
         }
     }
 

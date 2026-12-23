@@ -69,6 +69,8 @@ struct EamsService {
         时间: \(Date())
         最后一次错误: \(lastError.isEmpty ? "无" : lastError)
 
+        \(CASService.diagnosticDump)
+
         ===== 课表外壳页 courseTableForStd.action =====
         \(shell)
 

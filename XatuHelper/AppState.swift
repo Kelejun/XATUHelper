@@ -836,6 +836,11 @@ final class AppState: ObservableObject {
         isLoading = true
         errorMessage = nil
         pendingCredentials = (student, password)
+        if let saved = Preferences.studentID, !saved.isEmpty, saved != student {
+            CASService.recordDiagnostic("login 检测到切换账号，清理旧校园 Cookie")
+            clearXatuCookies()
+            CookieVault.clear()
+        }
         do {
             try await cas.login(username: student, password: password)
             guard generation == sessionGeneration else { throw CancellationError() }
@@ -863,6 +868,7 @@ final class AppState: ObservableObject {
             pendingCredentials = nil
         } catch {
             if generation == sessionGeneration, !Task.isCancelled {
+                CASService.recordDiagnostic("login 失败: \(String(describing: type(of: error))) - \(error.localizedDescription)", isError: true)
                 if (error as NSError).domain == NSOSStatusErrorDomain {
                     errorMessage = "无法保存登录凭证，请稍后重试。"
                 } else if pendingPasswordVerified, case AppError.parseFailed = error {
@@ -1021,16 +1027,26 @@ final class AppState: ObservableObject {
     }
 
     /// 网页登录成功后，cookie 已经落进共享存储，这里把该拉的都拉一遍
-    func completeWebLogin() async {
+    func completeWebLogin(capturedCredentials: CASWebLoginView.CapturedCredentials? = nil) async {
         guard !isLoading, !isDemoMode else { return }
         isLoading = true
         let session = webLoginSessionID
         defer { isLoading = false }
         errorMessage = nil
+        let webUser = capturedCredentials?.username?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let webPass = capturedCredentials?.password
+        let resolvedStudent = (webUser?.isEmpty == false ? webUser : nil)
+            ?? pendingCredentials?.student
+            ?? Preferences.studentID
+        let resolvedPassword = (webPass?.isEmpty == false ? webPass : nil)
+            ?? pendingCredentials?.password
+        CASService.recordDiagnostic("completeWebLogin 开始 hasStudent=\(!(resolvedStudent ?? "").isEmpty) hasPassword=\(!(resolvedPassword ?? "").isEmpty) fromWeb=\(!(webPass ?? "").isEmpty)")
         do {
             applyPeriodSchedule(.xatuDefault)
             restoreCampusPreferencesIfNeeded()
-            if let credentials = pendingCredentials { setTimetableAccount(credentials.student) }
+            if let student = resolvedStudent, !student.isEmpty {
+                setTimetableAccount(student)
+            }
             try await bootstrap()
             try Task.checkCancellation()
             guard session == webLoginSessionID else { return }
@@ -1043,15 +1059,21 @@ final class AppState: ObservableObject {
             try Task.checkCancellation()
             guard session == webLoginSessionID else { return }
             CookieVault.pinAndSave()
-            if let credentials = pendingCredentials {
-                if pendingPasswordVerified {
-                    try Keychain.savePassword(credentials.password, account: credentials.student)
+            if let student = resolvedStudent, !student.isEmpty {
+                if let password = resolvedPassword, !password.isEmpty {
+                    do {
+                        try Keychain.savePassword(password, account: student)
+                        CASService.recordDiagnostic("completeWebLogin 已保存密码到 Keychain (fromWeb=\(!(webPass ?? "").isEmpty))")
+                    } catch {
+                        CASService.recordDiagnostic("completeWebLogin 保存密码失败: \(error.localizedDescription)", isError: true)
+                    }
                 }
-                Preferences.studentID = credentials.student
+                Preferences.studentID = student
                 Preferences.campusIdentity = .undergraduate
                 campusIdentity = .undergraduate
-                pendingCredentials = nil
             }
+            pendingCredentials = nil
+            pendingPasswordVerified = false
             showsWebLogin = false
             dismissNotice()
             appMode = .campus
@@ -1062,6 +1084,7 @@ final class AppState: ObservableObject {
             await syncCalendarIfNeeded()
         } catch {
             guard !Task.isCancelled, session == webLoginSessionID else { return }
+            CASService.recordDiagnostic("completeWebLogin 失败: \(error.localizedDescription)", isError: true)
             if case AppError.parseFailed = error {
                 presentPostAuthFailure(error)
             } else {
@@ -1461,10 +1484,10 @@ final class AppState: ObservableObject {
     }
 
     private func rawGraduateCASRelogin() async throws {
-        clearXatuCookies(preservingGraduate: true)
         let account = Preferences.studentID ?? studentID
         guard !account.isEmpty,
               let password = Keychain.loadCASPassword(account: account), !password.isEmpty else {
+            CASService.recordDiagnostic("rawGraduateCASRelogin 缺少已保存的 CAS 密码", isError: true)
             throw AppError.loginFailed("请先绑定统一身份认证")
         }
         do {
@@ -1477,6 +1500,7 @@ final class AppState: ObservableObject {
             try Task.checkCancellation()
             CookieVault.pinAndSave()
         } catch {
+            CASService.recordDiagnostic("rawGraduateCASRelogin 失败: \(error.localizedDescription)", isError: true)
             throw AppError.reloginFailed("统一身份认证自动续期失败（\(error.localizedDescription)），请更新认证密码")
         }
     }
@@ -1538,9 +1562,9 @@ final class AppState: ObservableObject {
     }
 
     private func rawRelogin() async throws {
-        clearXatuCookies()
         guard let saved = Preferences.studentID,
               let password = Keychain.loadPassword(account: saved), !password.isEmpty else {
+            CASService.recordDiagnostic("rawRelogin 缺少已保存密码 hasStudentID=\(!(Preferences.studentID ?? "").isEmpty)", isError: true)
             throw AppError.sessionExpired
         }
         do {
@@ -1548,6 +1572,7 @@ final class AppState: ObservableObject {
             try Task.checkCancellation()
             CookieVault.pinAndSave()
         } catch {
+            CASService.recordDiagnostic("rawRelogin 失败: \(error.localizedDescription)", isError: true)
             EamsService.lastError = "自动重登失败：\(error.localizedDescription)"
             throw AppError.reloginFailed("登录已过期，自动重新登录没成功（\(error.localizedDescription)），请手动登录一次")
         }
@@ -1588,6 +1613,7 @@ final class AppState: ObservableObject {
         if let appError = error as? AppError {
             switch appError {
             case .sessionExpired, .reloginFailed:
+                CASService.recordDiagnostic("会话失效触发退回登录 casOnly=\(casOnly) error=\(appError.errorDescription ?? "")", isError: false)
                 if isGraduateMode {
                     if casOnly {
                         return appError.errorDescription

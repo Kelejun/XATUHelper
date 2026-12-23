@@ -484,11 +484,28 @@ struct LoginView: View {
 
 struct AboutSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("showDiagnostics") private var showDiagnostics = false
 
     private var version: String {
         let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
         return "\(short) (\(build))"
+    }
+
+    private var loginDiagnosticsText: String {
+        let account = Preferences.studentID ?? ""
+        let hasSavedPassword = !account.isEmpty && !(Keychain.loadPassword(account: account) ?? "").isEmpty
+        return """
+        ===== XATune 登录诊断数据 =====
+        时间: \(Date())
+        版本: \(version)
+        身份: \(Preferences.campusIdentity.title)
+        已保存密码: \(hasSavedPassword ? "是" : "否")
+        教务最后一次错误: \(EamsService.lastError.isEmpty ? "无" : EamsService.lastError)
+        研究生最后一次错误: \(GraduateService.lastError.isEmpty ? "无" : GraduateService.lastError)
+
+        \(CASService.diagnosticDump)
+        """
     }
 
     var body: some View {
@@ -498,6 +515,25 @@ struct AboutSheet: View {
                     LabeledContent("教务系统", value: "jwgl2018.xatu.edu.cn")
                     LabeledContent("统一认证", value: "authserver.xatu.edu.cn")
                     LabeledContent("研究生系统", value: "yjsy.xatu.edu.cn")
+                }
+                Section {
+                    Toggle(isOn: $showDiagnostics) {
+                        Label {
+                            Text("显示诊断数据")
+                        } icon: {
+                            Image(systemName: "stethoscope")
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                    if showDiagnostics {
+                        DiagnosticExportButton(filenamePrefix: "XATune-login-diagnostics") {
+                            loginDiagnosticsText
+                        }
+                    }
+                } header: {
+                    Text("诊断")
+                } footer: {
+                    Text("如果登录或自动续期异常，可导出诊断文件给开发者处理")
                 }
                 Section("关于") {
                     LabeledContent("版本", value: version)
