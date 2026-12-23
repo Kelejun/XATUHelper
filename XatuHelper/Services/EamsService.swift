@@ -592,57 +592,124 @@ struct EamsService {
         }
         EamsService.lastExamShellRaw = shell
 
-        let batchIDs = EamsService.orderedExamBatchIDs(from: shell)
-
+        let plan = EamsService.examBatchPlan(from: shell)
+        var requestedExamTableCount = 0
         var lastTable = ""
-        var validEmpty = false
-        var lastError: Error?
-        for (index, batch) in batchIDs.enumerated() {
-            if index > 0 && Self.examBatchPaceDelay > 0 {
+        var bestExamRaw: String? = nil
+
+        func fetchBatch(_ batch: String) async throws -> String {
+            if requestedExamTableCount > 0 && Self.examBatchPaceDelay > 0 {
                 try await Task.sleep(nanoseconds: Self.examBatchPaceDelay)
             }
+            requestedExamTableCount += 1
             var query = [URLQueryItem(name: "examBatch.id", value: batch)]
             query += semesterQuery
-            let table: String
+            let table = try await examText(
+                path: "/eams/stdExamTable!examTable.action",
+                query: query,
+                label: "考试表"
+            )
+            if !table.isEmpty { lastTable = table }
+            return table
+        }
+
+        // Phase 1: 明确代表「全部」的 "0" 批次（或无任何具体批次时的兜底 "0"）
+        var allBatchError: Error? = nil
+        if let allID = plan.allBatchID {
+            let allTable: String?
             do {
-                table = try await examText(
-                    path: "/eams/stdExamTable!examTable.action",
-                    query: query,
-                    label: "考试表"
-                )
+                allTable = try await fetchBatch(allID)
             } catch let error as AppError {
                 if case .sessionExpired = error { throw error }
-                lastError = error
+                allBatchError = error
+                allTable = nil
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                allBatchError = error
+                allTable = nil
+            }
+            if let table = allTable {
+                switch EamsService.parseExamsStrict(table) {
+                case .table(let parsed):
+                    if !parsed.isEmpty {
+                        EamsService.lastExamRaw = table
+                        return parsed
+                    }
+                    if plan.concreteBatchIDs.isEmpty {
+                        EamsService.lastExamRaw = lastTable
+                        return []
+                    }
+                case .empty:
+                    if plan.concreteBatchIDs.isEmpty {
+                        EamsService.lastExamRaw = lastTable
+                        return []
+                    }
+                case .unrecognized:
+                    if let actionMsg = EamsService.extractActionError(table) {
+                        EamsService.lastError = "考试表返回提示：\(actionMsg)"
+                        allBatchError = AppError.network("教务系统提示：\(actionMsg)")
+                    } else {
+                        allBatchError = AppError.parseFailed
+                    }
+                }
+            }
+            if plan.concreteBatchIDs.isEmpty {
+                EamsService.lastExamRaw = lastTable
+                throw allBatchError ?? AppError.parseFailed
+            }
+        }
+
+        // Phase 2: 依次拉取全部具体批次并去重合并，避免漏掉考查课或被单个空批次吞错
+        var collected: [ExamRecord] = []
+        var seenKeys: Set<String> = []
+        var succeededBatches = 0
+        var concreteError: Error? = nil
+        for batch in plan.concreteBatchIDs {
+            let table: String
+            do {
+                table = try await fetchBatch(batch)
+            } catch let error as AppError {
+                if case .sessionExpired = error { throw error }
+                concreteError = error
                 continue
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
-                lastError = error
+                concreteError = error
                 continue
             }
-            if !table.isEmpty { lastTable = table }
             switch EamsService.parseExamsStrict(table) {
             case .table(let parsed):
+                succeededBatches += 1
                 if !parsed.isEmpty {
-                    EamsService.lastExamRaw = lastTable
-                    return parsed
+                    bestExamRaw = table
+                    for var exam in parsed {
+                        let key = "\(exam.code)|\(exam.course)|\(exam.time)|\(exam.room)|\(exam.seat)"
+                        if seenKeys.insert(key).inserted {
+                            exam.id = "\(collected.count)-\(exam.course)-\(exam.time)-\(exam.room)"
+                            collected.append(exam)
+                        }
+                    }
                 }
-                validEmpty = true
             case .empty:
-                validEmpty = true
+                succeededBatches += 1
             case .unrecognized:
                 if let actionMsg = EamsService.extractActionError(table) {
                     EamsService.lastError = "考试表返回提示：\(actionMsg)"
-                    lastError = AppError.network("教务系统提示：\(actionMsg)")
+                    concreteError = AppError.network("教务系统提示：\(actionMsg)")
                 } else {
-                    lastError = AppError.parseFailed
+                    concreteError = AppError.parseFailed
                 }
             }
         }
 
-        EamsService.lastExamRaw = lastTable
-        if validEmpty { return [] }
-        throw lastError ?? AppError.parseFailed
+        EamsService.lastExamRaw = bestExamRaw ?? lastTable
+        if !collected.isEmpty { return collected }
+        if concreteError == nil && succeededBatches == plan.concreteBatchIDs.count && succeededBatches > 0 {
+            return []
+        }
+        throw concreteError ?? allBatchError ?? AppError.parseFailed
     }
 
     /// 统一的文字请求，顺便判掉登录页与多项目外层切换页
@@ -890,37 +957,62 @@ struct EamsService {
             }
     }
 
-    /// 计算请求批次顺序：下拉框含 "0" 时优先 "0"，否则优先 selected，绝不盲目强加不存在的 "0"。
-    static func orderedExamBatchIDs(from shell: String) -> [String] {
+    struct ExamBatchPlan: Equatable {
+        var allBatchID: String?
+        var concreteBatchIDs: [String]
+    }
+
+    /// 区分「全部」与占位 "..." 的 value="0" 选项：
+    /// 存在具体批次（期末考试课/期末考查课/期中考试）且 "0" 文案并非「全部」时直接跳过 "0"，避免无谓 HTTP 500。
+    static func examBatchPlan(from shell: String) -> ExamBatchPlan {
         guard let block = shell.firstMatch(#"(?is)<select[^>]*name\s*=\s*["']examBatch\.id["'][^>]*>([\s\S]*?)</select>"#) else {
-            return ["0"]
+            return ExamBatchPlan(allBatchID: "0", concreteBatchIDs: [])
         }
-        let parsed: [(id: String, selected: Bool)] = block.regexGroups(#"(?is)<option\b([^>]*)>[^<]*</option>"#)
+        let parsed: [(id: String, name: String, selected: Bool)] = block
+            .regexGroups(#"(?is)<option\b([^>]*)>([\s\S]*?)</option>"#)
             .compactMap { groups in
-                guard let attrs = groups.first,
-                      let id = attrs.firstMatch(#"(?i)\bvalue\s*=\s*["']([0-9]+)["']"#),
+                guard groups.count >= 2,
+                      let id = groups[0].firstMatch(#"(?i)\bvalue\s*=\s*["']([0-9]+)["']"#),
                       !id.isEmpty else {
                     return nil
                 }
-                let selected = attrs.range(of: #"(?i)\bselected\b"#, options: .regularExpression) != nil
-                return (id: id, selected: selected)
+                let name = groups[1].strippingTags.trimmingCharacters(in: .whitespacesAndNewlines)
+                let selected = groups[0].range(of: #"(?i)\bselected\b"#, options: .regularExpression) != nil
+                return (id: id, name: name, selected: selected)
             }
-        guard !parsed.isEmpty else { return ["0"] }
+        guard !parsed.isEmpty else {
+            return ExamBatchPlan(allBatchID: "0", concreteBatchIDs: [])
+        }
 
-        var ordered: [String] = []
+        var concrete: [String] = []
         func appendUnique(_ id: String) {
-            if !ordered.contains(id) { ordered.append(id) }
+            if !concrete.contains(id) { concrete.append(id) }
         }
-        if parsed.contains(where: { $0.id == "0" }) {
-            appendUnique("0")
-        }
-        for item in parsed where item.selected {
+        for item in parsed where item.id != "0" && item.selected {
             appendUnique(item.id)
         }
-        for item in parsed {
+        for item in parsed where item.id != "0" {
             appendUnique(item.id)
         }
-        return ordered
+
+        let zeroOptions = parsed.filter { $0.id == "0" }
+        let zeroMeansAll = zeroOptions.contains { item in
+            let lower = item.name.lowercased()
+            return item.name.contains("全部") || item.name.contains("所有") || lower.contains("all")
+        }
+        let allBatchID: String?
+        if concrete.isEmpty || zeroMeansAll {
+            allBatchID = zeroOptions.isEmpty && !concrete.isEmpty ? nil : "0"
+        } else {
+            allBatchID = nil
+        }
+        return ExamBatchPlan(allBatchID: allBatchID, concreteBatchIDs: concrete)
+    }
+
+    /// 计算请求批次顺序：仅当 "0" 明确代表「全部」或不存在具体批次时放在首位，否则只按具体批次顺序请求。
+    static func orderedExamBatchIDs(from shell: String) -> [String] {
+        let plan = examBatchPlan(from: shell)
+        return (plan.allBatchID.map { [$0] } ?? []) + plan.concreteBatchIDs
     }
 
     enum ExamParseResult: Equatable {
@@ -944,7 +1036,10 @@ struct EamsService {
         }
 
         if let headerIndex = table.firstIndex(where: { row in
-            row.contains { $0.contains("时间") || $0.contains("考场") }
+            row.contains {
+                $0.contains("时间") || $0.contains("考场")
+                    || $0.contains("考试日期") || $0.contains("考试地点")
+            }
         }) {
             let header = table[headerIndex]
             func column(_ keywords: [String]) -> Int? {
@@ -956,7 +1051,9 @@ struct EamsService {
             let courseColumn = header.firstIndex { $0.contains("课程名称") }
                 ?? column(["科目", "课程"])
             let timeColumn = column(["时间", "日期"])
-            let roomColumn = column(["考场", "教室", "地点"])
+            let roomColumn = header.firstIndex { head in
+                !head.contains("座位") && ["考场", "教室", "地点"].contains { head.contains($0) }
+            } ?? column(["考场", "教室", "地点"])
             let seatColumn = column(["座位"])
             let noteColumn = column(["备注", "说明"])
             let nameColumn = header.firstIndex { $0.contains("考试名称") }

@@ -449,6 +449,102 @@ struct RepositoryRegressionTests {
         }
         let shellRetriedExams = try await EamsService().fetchExams(semesterID: "102")
         check(shellRetriedExams.count == 1 && shellAttempts == 2, "stdExamTable shell retries after single rate-limit page")
+
+        // 真实 XATU 外壳：<option value="0" selected>...</option> 是占位符，必须跳过 "0" 并合并全部真实批次
+        let realXatuShell = """
+        <select name="examBatch.id" id ="examBatchId" onchange="bg.form.submit(this.form)">
+          <option value="0" selected>...</option>
+          <option value="1583" >期末考试课</option>
+          <option value="1582" >期末考查课</option>
+          <option value="1581" >期中考试</option>
+        </select>
+        """
+        check(EamsService.orderedExamBatchIDs(from: realXatuShell) == ["1583", "1582", "1581"],
+              "real XATU shell skips placeholder value=0 option")
+
+        let realXatuEmptyTable = """
+        <div class="grid">
+        <table id="grid16848928631" class="gridtable">
+        <thead class="gridhead"><tr>
+          <th>课程序号</th><th>课程名称</th><th>考试类别</th><th>考试日期</th>
+          <th>考试安排</th><th>考试地点</th><th>考场座位号</th><th>考试情况</th><th>其它说明</th>
+        </tr></thead>
+        <tbody id="grid16848928631_data"><tr></tr></tbody>
+        </table></div>
+        """
+        let realXatuRow1 = """
+        <table>
+        <thead><tr>
+          <th>课程序号</th><th>课程名称</th><th>考试类别</th><th>考试日期</th>
+          <th>考试安排</th><th>考试地点</th><th>考场座位号</th><th>考试情况</th><th>其它说明</th>
+        </tr></thead>
+        <tbody>
+          <tr><td>060029.14</td><td>操作系统</td><td>期末</td><td>2027-01-10</td><td>09:00-11:00</td><td>教3-206</td><td>12</td><td>正常</td><td></td></tr>
+        </tbody></table>
+        """
+        let realXatuRow2 = """
+        <table>
+        <thead><tr>
+          <th>课程序号</th><th>课程名称</th><th>考试类别</th><th>考试日期</th>
+          <th>考试安排</th><th>考试地点</th><th>考场座位号</th><th>考试情况</th><th>其它说明</th>
+        </tr></thead>
+        <tbody>
+          <tr><td>060029.14</td><td>操作系统</td><td>期末</td><td>2027-01-10</td><td>09:00-11:00</td><td>教3-206</td><td>12</td><td>正常</td><td></td></tr>
+          <tr><td>3471.06</td><td>战场传感与感知技术</td><td>考查</td><td>2027-01-14</td><td>14:00-16:00</td><td>教1-105</td><td>08</td><td>正常</td><td></td></tr>
+        </tbody></table>
+        """
+
+        var realBatchQueries: [String] = []
+        FixtureProtocol.handler = { req in
+            let url = req.url!
+            let q = url.query ?? ""
+            if url.path == "/eams/stdExamTable!examTable.action" {
+                realBatchQueries.append(q)
+                if q.contains("examBatch.id=1583") { return (200, realXatuRow1) }
+                if q.contains("examBatch.id=1582") { return (200, realXatuRow2) }
+                if q.contains("examBatch.id=1581") { return (200, realXatuEmptyTable) }
+            }
+            if url.path == "/eams/stdExamTable.action" {
+                return (200, realXatuShell)
+            }
+            return (404, "")
+        }
+        let mergedExams = try await EamsService().fetchExams(semesterID: "102")
+        check(!realBatchQueries.contains { $0.contains("examBatch.id=0") }, "real XATU fetch never calls examBatch.id=0")
+        check(realBatchQueries.count == 3, "real XATU fetch queries all 3 concrete batches")
+        check(mergedExams.count == 2, "real XATU fetch merges and deduplicates concrete batches")
+        check(Set(mergedExams.map(\.id)).count == 2, "merged exams have unique IDs")
+        check(mergedExams.first(where: { $0.course == "操作系统" })?.room == "教3-206", "room column skips seat number column")
+
+        // 任一真实批次失败且其他批次为空时必须抛错，不能被空批次吞掉错误覆盖缓存
+        FixtureProtocol.handler = { req in
+            let url = req.url!
+            let q = url.query ?? ""
+            if url.path == "/eams/stdExamTable.action" { return (200, realXatuShell) }
+            if url.path == "/eams/stdExamTable!examTable.action" {
+                if q.contains("examBatch.id=1583") { return (500, "<html>error</html>") }
+                return (200, realXatuEmptyTable)
+            }
+            return (404, "")
+        }
+        do {
+            _ = try await EamsService().fetchExams(semesterID: "102")
+            check(false, "failed concrete batch must not be masked by empty sibling batch")
+        } catch {
+            check(true, "failed concrete batch throws instead of returning empty")
+        }
+
+        // 所有真实批次均成功返回空表时正常返回 []
+        FixtureProtocol.handler = { req in
+            switch req.url?.path {
+            case "/eams/stdExamTable.action": return (200, realXatuShell)
+            case "/eams/stdExamTable!examTable.action": return (200, realXatuEmptyTable)
+            default: return (404, "")
+            }
+        }
+        let allRealEmpty = try await EamsService().fetchExams(semesterID: "102")
+        check(allRealEmpty.isEmpty, "all empty concrete batches return empty array")
+
         EamsService.rateLimitRetryDelays = [1_200_000_000, 2_200_000_000]
         EamsService.examBatchPaceDelay = 1_100_000_000
         FixtureProtocol.handler = nil
