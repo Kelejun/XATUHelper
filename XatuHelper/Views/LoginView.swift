@@ -499,10 +499,14 @@ struct AboutSheet: View {
         ===== XATune 登录诊断数据 =====
         时间: \(Date())
         版本: \(version)
+        提交: \(BuildInfo.commit) (\(BuildInfo.builtAt))
         身份: \(Preferences.campusIdentity.title)
         已保存密码: \(hasSavedPassword ? "是" : "否")
         教务最后一次错误: \(EamsService.lastError.isEmpty ? "无" : EamsService.lastError)
         研究生最后一次错误: \(GraduateService.lastError.isEmpty ? "无" : GraduateService.lastError)
+
+        ===== 教务请求时间线 =====
+        \(EamsService.recentEventsSummary)
 
         \(CASService.diagnosticDump)
         """

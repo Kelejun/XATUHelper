@@ -20,16 +20,17 @@ private actor EamsActionPacer {
     static let shared = EamsActionPacer()
     private var nextAllowedAt: [String: Date] = [:]
 
-    func waitTurn(forPath path: String, minInterval: TimeInterval) async throws {
-        guard minInterval > 0 else { return }
+    func waitTurn(forPath path: String, minInterval: TimeInterval) async throws -> TimeInterval {
+        guard minInterval > 0 else { return 0 }
         let key = path.lowercased()
         let now = Date()
         let scheduled = max(now, nextAllowedAt[key] ?? now)
         nextAllowedAt[key] = scheduled.addingTimeInterval(minInterval)
-        let wait = scheduled.timeIntervalSince(now)
+        let wait = max(0, scheduled.timeIntervalSince(now))
         if wait > 0 {
             try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
         }
+        return wait
     }
 
     func recordCompleted(forPath path: String, minInterval: TimeInterval) {
@@ -55,6 +56,53 @@ struct EamsService {
     static var lastHomeRaw = ""
     /// 最后一次请求失败的原因（有的话）
     static var lastError = ""
+    private static let diagnosticLock = NSLock()
+    private static var _diagnosticEvents: [String] = []
+    private static let maxDiagnosticEvents = 120
+
+    static func recordDiagnostic(_ message: String, isError: Bool = false) {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let line = "[\(formatter.string(from: Date()))] \(message)"
+        diagnosticLock.lock()
+        _diagnosticEvents.append(line)
+        if _diagnosticEvents.count > maxDiagnosticEvents {
+            _diagnosticEvents.removeFirst(_diagnosticEvents.count - maxDiagnosticEvents)
+        }
+        diagnosticLock.unlock()
+        if isError {
+            lastError = message
+        }
+    }
+
+    static var recentEventsSummary: String {
+        diagnosticLock.lock()
+        let events = _diagnosticEvents
+        diagnosticLock.unlock()
+        return events.isEmpty ? "(暂无事件)" : events.joined(separator: "\n")
+    }
+
+    static func clearDiagnosticEvents() {
+        diagnosticLock.lock()
+        _diagnosticEvents.removeAll()
+        diagnosticLock.unlock()
+    }
+
+    static func requestSummary(method: String, url: URL) -> String {
+        let path = url.path
+        if let query = url.query, !query.isEmpty {
+            return "\(method) \(path)?\(query)"
+        }
+        return "\(method) \(path)"
+    }
+
+    private static func formatElapsedMs(since started: Date) -> Int {
+        max(0, Int((Date().timeIntervalSince(started) * 1000).rounded()))
+    }
+
+    static func formatWaitSeconds(_ wait: TimeInterval) -> String {
+        String(format: "%.2fs", max(0, wait))
+    }
     /// 最近一次课表接口的原始响应
     static var lastTableRaw = ""
     /// 最近一次考试页外壳（stdExamTable.action）的原始 HTML
@@ -96,10 +144,17 @@ struct EamsService {
     static var diagnosticDump: String {
         let shell = lastShellRaw.isEmpty ? "(空，外壳页没抓到)" : String(lastShellRaw.prefix(30000))
         let semesters = lastSemesterRaw.isEmpty ? "(空，学期接口没抓到)" : String(lastSemesterRaw.prefix(30000))
+        let retryText = rateLimitRetryDelays
+            .map { String(format: "%.1fs", Double($0) / 1_000_000_000) }
+            .joined(separator: ", ")
         return """
         ===== XATune 诊断数据 =====
         时间: \(Date())
         最后一次错误: \(lastError.isEmpty ? "无" : lastError)
+        节流配置: sameActionMinInterval=\(String(format: "%.2f", sameActionMinInterval))s, retryDelays=[\(retryText)]
+
+        ===== 教务请求时间线 =====
+        \(recentEventsSummary)
 
         \(CASService.diagnosticDump)
 
@@ -292,6 +347,14 @@ struct EamsService {
         await EamsActionPacer.shared.reset()
     }
 
+    static func waitActionTurn(forPath path: String) async throws -> TimeInterval {
+        try await EamsActionPacer.shared.waitTurn(forPath: path, minInterval: sameActionMinInterval)
+    }
+
+    static func recordActionCompleted(forPath path: String) async {
+        await EamsActionPacer.shared.recordCompleted(forPath: path, minInterval: sameActionMinInterval)
+    }
+
     static func isRateLimited(_ html: String) -> Bool {
         html.contains("请不要过快点击")
             || html.contains("点击过快")
@@ -316,44 +379,56 @@ struct EamsService {
 
     private func fetchHTML(url: URL, label: String) async throws -> (html: String, finalURL: URL) {
         let maxAttempts = Self.rateLimitRetryDelays.count + 1
+        let summary = Self.requestSummary(method: "GET", url: url)
         for attempt in 0..<maxAttempts {
-            if attempt == 0 {
-                try await EamsActionPacer.shared.waitTurn(forPath: url.path, minInterval: Self.sameActionMinInterval)
-            }
+            let waited = attempt == 0 ? try await Self.waitActionTurn(forPath: url.path) : 0
+            let started = Date()
             let data: Data
             let response: URLResponse
             do {
                 (data, response) = try await Net.session.data(from: url)
             } catch {
-                await EamsActionPacer.shared.recordCompleted(forPath: url.path, minInterval: Self.sameActionMinInterval)
-                EamsService.lastError = "\(label)请求失败：\(Net.describe(error))\(Net.redirectTrail)"
+                await Self.recordActionCompleted(forPath: url.path)
+                let ms = Self.formatElapsedMs(since: started)
+                let msg = "\(label)请求失败：\(Net.describe(error))\(Net.redirectTrail)"
+                Self.recordDiagnostic("\(summary) [\(label)] ERROR wait=\(Self.formatWaitSeconds(waited)) \(ms)ms \(msg)", isError: true)
                 if EamsService.isRedirectLoop(error) { throw AppError.sessionExpired }
                 throw AppError.network(Net.describe(error))
             }
-            await EamsActionPacer.shared.recordCompleted(forPath: url.path, minInterval: Self.sameActionMinInterval)
+            await Self.recordActionCompleted(forPath: url.path)
+            let ms = Self.formatElapsedMs(since: started)
             let finalURL = response.url ?? url
             let host = finalURL.host ?? ""
+            let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 200
             let html = String(data: data, encoding: .utf8) ?? ""
             if host.contains("authserver") || html.contains("id=\"pwdEncryptSalt\"") {
+                Self.recordDiagnostic("\(summary) [\(label)] SESSION_EXPIRED HTTP \(statusCode) -> \(host)\(finalURL.path) wait=\(Self.formatWaitSeconds(waited)) \(ms)ms")
                 throw AppError.sessionExpired
             }
             if html.contains("loginExt.action") || html.contains("name=\"password\"") {
+                Self.recordDiagnostic("\(summary) [\(label)] SESSION_EXPIRED loginExt.action HTTP \(statusCode) wait=\(Self.formatWaitSeconds(waited)) \(ms)ms", isError: true)
                 EamsService.lastError = "\(label)回到了树维登录页"
                 throw AppError.sessionExpired
             }
-            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                EamsService.lastError = "\(label)返回异常状态（HTTP \(http.statusCode)）"
-                throw AppError.network("\(label)服务器返回异常状态（HTTP \(http.statusCode)）")
+            if !(200..<300).contains(statusCode) {
+                let msg = "\(label)返回异常状态（HTTP \(statusCode)）"
+                Self.recordDiagnostic("\(summary) [\(label)] HTTP \(statusCode) \(html.count)字符 wait=\(Self.formatWaitSeconds(waited)) \(ms)ms", isError: true)
+                EamsService.lastError = msg
+                throw AppError.network("\(label)服务器返回异常状态（HTTP \(statusCode)）")
             }
             if Self.isRateLimited(html) {
                 if attempt < Self.rateLimitRetryDelays.count {
                     let delay = Self.rateLimitRetryDelays[attempt]
+                    let delaySec = String(format: "%.1fs", Double(delay) / 1_000_000_000)
+                    Self.recordDiagnostic("\(summary) [\(label)] RATE_LIMITED attempt=\(attempt + 1)/\(maxAttempts) retryIn=\(delaySec) wait=\(Self.formatWaitSeconds(waited)) \(ms)ms")
                     if delay > 0 { try await Task.sleep(nanoseconds: delay) }
                     continue
                 }
+                Self.recordDiagnostic("\(summary) [\(label)] RATE_LIMITED attempt=\(attempt + 1)/\(maxAttempts) FAILED wait=\(Self.formatWaitSeconds(waited)) \(ms)ms", isError: true)
                 EamsService.lastError = "\(label)触发教务限流（请不要过快点击）"
                 throw AppError.network("教务系统提示操作过快，请稍后再试")
             }
+            Self.recordDiagnostic("\(summary) [\(label)] OK HTTP \(statusCode) \(html.count)字符 wait=\(Self.formatWaitSeconds(waited)) \(ms)ms")
             return (html, finalURL)
         }
         throw AppError.network("教务系统提示操作过快，请稍后再试")
@@ -401,14 +476,14 @@ struct EamsService {
         return (inner.html, resolvedProjectID)
     }
 
-    private func clearSemesterCookie() {
+    static func clearSemesterCookie() {
         for cookie in HTTPCookieStorage.shared.cookies ?? []
         where cookie.domain.contains("jwgl2018.xatu.edu.cn") && cookie.name == "semester.id" {
             HTTPCookieStorage.shared.deleteCookie(cookie)
         }
     }
 
-    private func setSemesterCookie(_ semesterID: String) {
+    static func setSemesterCookie(_ semesterID: String) {
         let trimmed = semesterID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         clearSemesterCookie()
@@ -424,7 +499,7 @@ struct EamsService {
 
     /// 拉课表页外壳，取出学生记录 ID、班级 ID、当前学期 ID、学期控件的 tagId
     func loadShell() async throws -> Shell {
-        clearSemesterCookie()
+        Self.clearSemesterCookie()
         let modulePath = "/eams/courseTableForStd.action"
         guard let url = URL(string: base + modulePath) else {
             throw AppError.badURL
@@ -471,10 +546,20 @@ struct EamsService {
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data(Net.formBody([("dataType", "projectId")]).utf8)
-        guard let (data, _) = try? await Net.session.data(for: request),
-              let text = String(data: data, encoding: .utf8) else { return "" }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+        let started = Date()
+        do {
+            let (data, response) = try await Net.session.data(for: request)
+            let ms = Self.formatElapsedMs(since: started)
+            let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 200
+            let text = String(data: data, encoding: .utf8) ?? ""
+            Self.recordDiagnostic("POST /eams/dataQuery.action?dataType=projectId -> HTTP \(statusCode) (\(text.count)字符, \(ms)ms)")
+            return text.trimmingCharacters(in: .whitespacesAndNewlines)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+        } catch {
+            let ms = Self.formatElapsedMs(since: started)
+            Self.recordDiagnostic("POST /eams/dataQuery.action?dataType=projectId ERROR \(ms)ms \(Net.describe(error))")
+            return ""
+        }
     }
 
     /// 学年学期列表。数据源是 dataQuery.action 的 semesterCalendar。
@@ -491,24 +576,34 @@ struct EamsService {
             ("empty", "false")
         ]).utf8)
 
+        let started = Date()
         let data: Data
         let response: URLResponse
         do {
             (data, response) = try await Net.session.data(for: request)
         } catch {
+            let ms = Self.formatElapsedMs(since: started)
             EamsService.lastSemesterRaw = "(请求失败：\(Net.describe(error)))"
-            EamsService.lastError = "dataQuery 请求失败：\(Net.describe(error))"
+            Self.recordDiagnostic("POST /eams/dataQuery.action?dataType=semesterCalendar ERROR \(ms)ms \(Net.describe(error))", isError: true)
             return []
         }
 
+        let ms = Self.formatElapsedMs(since: started)
+        let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 200
         let text = String(data: data, encoding: .utf8) ?? ""
         EamsService.lastSemesterRaw = text
-        EamsService.lastError = "dataQuery 状态 \(response.url?.path ?? "?") / \(text.count) 字节"
+
+        guard (200..<300).contains(statusCode) else {
+            Self.recordDiagnostic("POST /eams/dataQuery.action?dataType=semesterCalendar HTTP \(statusCode) (\(text.count)字符, \(ms)ms)", isError: true)
+            return current.isEmpty ? [] : [Semester(id: current, name: "当前学期")]
+        }
 
         guard !text.isEmpty, !text.contains("pwdEncryptSalt") else {
-            EamsService.lastError += "（返回了登录页，会话可能过期）"
+            Self.recordDiagnostic("POST /eams/dataQuery.action?dataType=semesterCalendar SESSION_EXPIRED HTTP \(statusCode) (\(text.count)字符, \(ms)ms)", isError: true)
             return []
         }
+
+        Self.recordDiagnostic("POST /eams/dataQuery.action?dataType=semesterCalendar OK HTTP \(statusCode) (\(text.count)字符, \(ms)ms)")
 
         let fromJSON = EamsService.parseSemestersJSON(data)
         if !fromJSON.isEmpty { return fromJSON }
@@ -522,7 +617,7 @@ struct EamsService {
     /// 拉指定学期、指定类型的课表
     func fetchTable(kind: TableKind, ids: String, semesterID: String,
                     projectID: String = "") async throws -> TimetableParser.Parsed {
-        setSemesterCookie(semesterID)
+        Self.setSemesterCookie(semesterID)
         guard let url = URL(string: base + "/eams/courseTableForStd!courseTable.action") else {
             throw AppError.badURL
         }
@@ -539,46 +634,59 @@ struct EamsService {
         ]).utf8)
 
         let maxAttempts = Self.rateLimitRetryDelays.count + 1
+        let summary = "POST \(url.path) kind=\(kind.rawValue) semester.id=\(semesterID)"
         var table = ""
         for attempt in 0..<maxAttempts {
-            if attempt == 0 {
-                try await EamsActionPacer.shared.waitTurn(forPath: url.path, minInterval: Self.sameActionMinInterval)
-            }
+            let waited = attempt == 0 ? try await Self.waitActionTurn(forPath: url.path) : 0
+            let started = Date()
             let data: Data
             let response: URLResponse
             do {
                 (data, response) = try await Net.session.data(for: request)
             } catch {
-                await EamsActionPacer.shared.recordCompleted(forPath: url.path, minInterval: Self.sameActionMinInterval)
-                EamsService.lastError = "课表接口请求失败：\(Net.describe(error))"
+                await Self.recordActionCompleted(forPath: url.path)
+                let ms = Self.formatElapsedMs(since: started)
+                Self.recordDiagnostic("\(summary) ERROR wait=\(Self.formatWaitSeconds(waited)) \(ms)ms \(Net.describe(error))", isError: true)
                 throw AppError.network(Net.describe(error))
             }
-            await EamsActionPacer.shared.recordCompleted(forPath: url.path, minInterval: Self.sameActionMinInterval)
+            await Self.recordActionCompleted(forPath: url.path)
+            let ms = Self.formatElapsedMs(since: started)
             let finalHost = response.url?.host ?? ""
+            let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 200
             table = String(data: data, encoding: .utf8) ?? ""
             EamsService.lastTableRaw = table
 
             if finalHost.contains("authserver") || table.contains("id=\"pwdEncryptSalt\"") {
+                Self.recordDiagnostic("\(summary) SESSION_EXPIRED HTTP \(statusCode) -> \(finalHost) wait=\(Self.formatWaitSeconds(waited)) \(ms)ms")
                 throw AppError.sessionExpired
             }
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                throw AppError.network("课表服务器返回异常状态")
+            guard (200..<300).contains(statusCode) else {
+                let msg = "课表服务器返回异常状态（HTTP \(statusCode)）"
+                Self.recordDiagnostic("\(summary) HTTP \(statusCode) \(table.count)字符 wait=\(Self.formatWaitSeconds(waited)) \(ms)ms", isError: true)
+                EamsService.lastError = msg
+                throw AppError.network(msg)
             }
             if table.contains("loginExt.action") || table.contains("name=\"password\"") {
+                Self.recordDiagnostic("\(summary) SESSION_EXPIRED loginExt.action wait=\(Self.formatWaitSeconds(waited)) \(ms)ms", isError: true)
                 throw AppError.sessionExpired
             }
             if Self.isRateLimited(table) {
                 if attempt < Self.rateLimitRetryDelays.count {
                     let delay = Self.rateLimitRetryDelays[attempt]
+                    let delaySec = String(format: "%.1fs", Double(delay) / 1_000_000_000)
+                    Self.recordDiagnostic("\(summary) RATE_LIMITED attempt=\(attempt + 1)/\(maxAttempts) retryIn=\(delaySec) wait=\(Self.formatWaitSeconds(waited)) \(ms)ms")
                     if delay > 0 { try await Task.sleep(nanoseconds: delay) }
                     continue
                 }
+                Self.recordDiagnostic("\(summary) RATE_LIMITED attempt=\(attempt + 1)/\(maxAttempts) FAILED wait=\(Self.formatWaitSeconds(waited)) \(ms)ms", isError: true)
                 EamsService.lastError = "课表接口触发教务限流（请不要过快点击）"
                 throw AppError.network("教务系统提示操作过快，请稍后再试")
             }
+            Self.recordDiagnostic("\(summary) OK HTTP \(statusCode) \(table.count)字符 wait=\(Self.formatWaitSeconds(waited)) \(ms)ms")
             break
         }
         guard table.range(of: #"var\s+unitCount\s*=\s*\d+"#, options: .regularExpression) != nil else {
+            Self.recordDiagnostic("\(summary) PARSE_FAILED missing unitCount (\(table.count)字符)", isError: true)
             throw AppError.parseFailed
         }
         // 历史学期可能真的没课，别把"空"当成"掉登录"
@@ -589,9 +697,19 @@ struct EamsService {
     /// 从教务首页读"现在是第几周"，作为周次校准的第一手依据
     func fetchOfficialWeek() async -> Int? {
         guard let url = URL(string: base + "/eams/homeExt!main.action") else { return nil }
+        let started = Date()
         guard let (data, response) = try? await Net.session.data(from: url),
-              let html = String(data: data, encoding: .utf8) else { return nil }
-        if (response.url?.host ?? "").contains("authserver") { return nil }
+              let html = String(data: data, encoding: .utf8) else {
+            let ms = Self.formatElapsedMs(since: started)
+            Self.recordDiagnostic("GET /eams/homeExt!main.action ERROR \(ms)ms")
+            return nil
+        }
+        let ms = Self.formatElapsedMs(since: started)
+        let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 200
+        if (response.url?.host ?? "").contains("authserver") {
+            Self.recordDiagnostic("GET /eams/homeExt!main.action SESSION_EXPIRED HTTP \(statusCode) \(ms)ms")
+            return nil
+        }
         EamsService.lastHomeRaw = html
 
         let patterns = [
@@ -604,9 +722,11 @@ struct EamsService {
         ]
         for pattern in patterns {
             if let raw = html.firstMatch(pattern), let value = Int(raw), (1...30).contains(value) {
+                Self.recordDiagnostic("GET /eams/homeExt!main.action OK HTTP \(statusCode) (\(html.count)字符, \(ms)ms) week=\(value)")
                 return value
             }
         }
+        Self.recordDiagnostic("GET /eams/homeExt!main.action OK HTTP \(statusCode) (\(html.count)字符, \(ms)ms) week=nil")
         return nil
     }
 
@@ -614,7 +734,7 @@ struct EamsService {
     /// 这页是两层的：stdExamTable.action 只出外壳（批次下拉 + 学期表单 + 空的 contentDiv），
     /// 真正的表格由 bg.Go 再请求 stdExamTable!examTable.action?examBatch.id=0 填进去。
     func fetchExams(semesterID: String) async throws -> [ExamRecord] {
-        setSemesterCookie(semesterID)
+        Self.setSemesterCookie(semesterID)
         let semesterQuery = semesterID.isEmpty
             ? []
             : [URLQueryItem(name: "semester.id", value: semesterID)]
@@ -628,10 +748,11 @@ struct EamsService {
             )
         } catch AppError.network(let message) where message.contains("HTTP 500") {
             // 冷启动或清空 semester.id Cookie 后，先预热课表会话再补设学期 Cookie 重试一次
+            Self.recordDiagnostic("考试页外壳 HTTP 500，尝试预热课表会话后重试 semester.id=\(semesterID)")
             if let warmURL = URL(string: base + "/eams/courseTableForStd.action") {
                 _ = try? await fetchHTML(url: warmURL, label: "考试会话预热")
             }
-            setSemesterCookie(semesterID)
+            Self.setSemesterCookie(semesterID)
             if Self.examBatchPaceDelay > 0 {
                 try await Task.sleep(nanoseconds: Self.examBatchPaceDelay)
             }
@@ -788,10 +909,15 @@ struct EamsService {
 
         EamsService.lastExamBatchSummary = traceLines.joined(separator: "\n")
         EamsService.lastExamRaw = bestExamRaw ?? lastTable
-        if !collected.isEmpty { return collected }
+        if !collected.isEmpty {
+            Self.recordDiagnostic("考试刷新完成 collected=\(collected.count) (\(traceLines.joined(separator: "; ")))")
+            return collected
+        }
         if concreteError == nil && succeededBatches == plan.concreteBatchIDs.count && succeededBatches > 0 {
+            Self.recordDiagnostic("考试刷新完成 empty=true (\(traceLines.joined(separator: "; ")))")
             return []
         }
+        Self.recordDiagnostic("考试刷新失败 (\(traceLines.joined(separator: "; ")))")
         throw concreteError ?? allBatchError ?? AppError.parseFailed
     }
 
@@ -834,9 +960,10 @@ struct EamsService {
         if courses.isEmpty {
             let hasTable = html.contains("planInfoTable")
             let rowCount = html.components(separatedBy: "<tr").count - 1
-            EamsService.lastError = "教学计划解析出 0 门课（页面 \(html.count) 字符，planInfoTable: \(hasTable)，tr: \(rowCount)）"
+            let msg = "教学计划解析出 0 门课（页面 \(html.count) 字符，planInfoTable: \(hasTable)，tr: \(rowCount)）"
+            Self.recordDiagnostic(msg, isError: true)
         } else {
-            EamsService.lastError = "教学计划解析到 \(courses.count) 门课"
+            Self.recordDiagnostic("教学计划解析到 \(courses.count) 门课")
         }
         return courses
     }
@@ -1210,7 +1337,7 @@ struct EamsService {
     /// 外壳里的 semesterId 是教务自己的编号，可能和我们学期列表里的 id 不是一个体系，
     /// 所以先用外壳给的默认值，换学期时再用调用方传进来的 id。
     func fetchGrades(semesterID: String) async throws -> [GradeRecord] {
-        setSemesterCookie(semesterID)
+        Self.setSemesterCookie(semesterID)
         // 把学期带给外壳，外壳会把它的选择回显在 value:"…" 里，
         // 顺便完成一次"我们的学期编号 → 教务内部编号"的翻译
         let query = semesterID.isEmpty

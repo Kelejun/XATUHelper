@@ -667,31 +667,35 @@ struct ExamView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                if !raw.isEmpty || !shell.isEmpty || !batchSummary.isEmpty {
-                    DiagnosticExportButton(filenamePrefix: "XATune-exam-diagnostics") {
-                        """
-                        ===== 考试诊断摘要 =====
-                        版本/提交: \(BuildInfo.commit) (\(BuildInfo.builtAt))
-                        学期: \(effectiveSemesterID.isEmpty ? "(空)" : effectiveSemesterID)
-                        界面错误: \(app.examsError ?? "无")
-                        教务最后错误: \(EamsService.lastError.isEmpty ? "无" : EamsService.lastError)
+                DiagnosticExportButton(filenamePrefix: "XATune-exam-diagnostics") {
+                    """
+                    ===== 考试诊断摘要 =====
+                    版本: \(SettingsContent.versionText)
+                    提交: \(BuildInfo.commit) (\(BuildInfo.builtAt))
+                    学期: \(effectiveSemesterID.isEmpty ? "(空)" : effectiveSemesterID)
+                    界面错误: \(app.examsError ?? "无")
+                    教务最后错误: \(EamsService.lastError.isEmpty ? "无" : EamsService.lastError)
+                    CAS 最后错误: \(CASService.lastError.isEmpty ? "无" : CASService.lastError)
+                    当前校园 Cookie: \(CASService.cookieSummary)
 
-                        批次追踪:
-                        \(batchSummary.isEmpty ? "(空)" : batchSummary)
+                    ===== 教务请求时间线 =====
+                    \(EamsService.recentEventsSummary)
 
-                        ===== 外壳 stdExamTable.action =====
-                        \(shell)
+                    ===== 考试批次追踪 =====
+                    \(batchSummary.isEmpty ? "(空)" : batchSummary)
 
-                        ===== 考试表 stdExamTable!examTable.action =====
-                        \(raw)
-                        """
-                    }
+                    ===== 外壳 stdExamTable.action =====
+                    \(shell.isEmpty ? "(空)" : shell)
 
-                    if !raw.isEmpty {
-                        Text(summary(of: raw))
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                    }
+                    ===== 考试表 stdExamTable!examTable.action =====
+                    \(raw.isEmpty ? "(空)" : raw)
+                    """
+                }
+
+                if !raw.isEmpty {
+                    Text(summary(of: raw))
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
                 }
             } header: {
                 Text("诊断")

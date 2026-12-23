@@ -2617,7 +2617,9 @@ final class AppState: ObservableObject {
                 }
             } else {
                 try await withRelogin {
-                    try await self.bootstrap()
+                    if self.studentTableID == nil || self.semesters.isEmpty || self.currentSemesterID.isEmpty {
+                        try await self.bootstrap()
+                    }
                     if self.isCurrentSemester && self.kind == .student {
                         try await self.loadTable()
                     } else {

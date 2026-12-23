@@ -654,6 +654,77 @@ struct RepositoryRegressionTests {
         check(SemesterMatcher.resolveCurrentSemesterID(semesters: namelessStartSemesters, serverSemesterID: "g1", calendarSpans: calSpans, today: SemesterMatcher.parseDate("2027-04-10")!) == "g2",
               "infers current semester without explicit startDate using calendar spans")
 
+        // 诊断时间线、共享节流等待、fetchSemesters 不覆盖 lastError、fetchTable HTTP 500 记录
+        EamsService.clearDiagnosticEvents()
+        EamsService.lastError = "之前的真实错误"
+        FixtureProtocol.handler = { req in
+            if req.url?.path == "/eams/dataQuery.action" {
+                return (200, #"{semesters:{y0:[{id:102,schoolYear:"2026-2027",name:"1"}]}}"#)
+            }
+            return (404, "")
+        }
+        _ = await EamsService().fetchSemesters(tagID: "t", current: "102")
+        check(EamsService.lastError == "之前的真实错误", "successful fetchSemesters preserves existing lastError")
+        check(EamsService.recentEventsSummary.contains("dataType=semesterCalendar") && EamsService.recentEventsSummary.contains("OK HTTP 200"),
+              "fetchSemesters records diagnostic timeline entry")
+
+        // 共享 waitActionTurn 返回正等待时间
+        await EamsService.resetActionPacer()
+        EamsService.sameActionMinInterval = 0.08
+        let firstWait = try await EamsService.waitActionTurn(forPath: "/eams/classroom/apply/free!search.action")
+        await EamsService.recordActionCompleted(forPath: "/eams/classroom/apply/free!search.action")
+        let secondWait = try await EamsService.waitActionTurn(forPath: "/eams/classroom/apply/free!search.action")
+        check(firstWait == 0, "first waitActionTurn has zero wait")
+        check(secondWait > 0, "back-to-back waitActionTurn returns positive wait")
+
+        // fetchHTML 限流重试及 diagnosticDump 覆盖
+        EamsService.sameActionMinInterval = 0
+        EamsService.rateLimitRetryDelays = [0, 0]
+        await EamsService.resetActionPacer()
+        EamsService.clearDiagnosticEvents()
+        var rlAttempts = 0
+        FixtureProtocol.handler = { req in
+            if req.url?.path == "/eams/stdExamTable.action" {
+                rlAttempts += 1
+                if rlAttempts == 1 {
+                    return (200, "<html><body>请不要过快点击</body></html>")
+                }
+                return (200, #"<select name="examBatch.id"><option value="601">期末</option></select>"#)
+            }
+            if req.url?.path == "/eams/stdExamTable!examTable.action" {
+                return (200, realXatuEmptyTable)
+            }
+            return (404, "")
+        }
+        _ = try await EamsService().fetchExams(semesterID: "102")
+        let eventsAfterRL = EamsService.recentEventsSummary
+        let dumpAfterRL = EamsService.diagnosticDump
+        check(eventsAfterRL.contains("RATE_LIMITED") && eventsAfterRL.contains("retryIn="), "rate limit retry logged in timeline")
+        check(eventsAfterRL.contains("wait=") && eventsAfterRL.contains("OK HTTP 200"), "timeline logs wait and HTTP status")
+        check(dumpAfterRL.contains("===== 教务请求时间线 =====") && dumpAfterRL.contains("RATE_LIMITED"), "diagnosticDump includes request timeline")
+
+        // fetchTable 返回 HTTP 500 时抛出并记录 HTTP 500
+        FixtureProtocol.handler = { req in
+            if req.url?.path == "/eams/courseTableForStd!courseTable.action" {
+                return (500, "<html>server error</html>")
+            }
+            return (404, "")
+        }
+        do {
+            _ = try await EamsService().fetchTable(kind: .student, ids: "1", semesterID: "102")
+            check(false, "fetchTable HTTP 500 should throw")
+        } catch {
+            check("\(error)".contains("HTTP 500") || EamsService.lastError.contains("HTTP 500"), "fetchTable HTTP 500 surfaces status code")
+            check(EamsService.recentEventsSummary.contains("courseTableForStd!courseTable.action") && EamsService.recentEventsSummary.contains("HTTP 500"),
+                  "fetchTable HTTP 500 recorded in timeline")
+        }
+
+        EamsService.sameActionMinInterval = 3.0
+        EamsService.rateLimitRetryDelays = [3_100_000_000, 4_500_000_000]
+        EamsService.examBatchPaceDelay = 0
+        await EamsService.resetActionPacer()
+        FixtureProtocol.handler = nil
+
         print("Passed \(count) repository regression checks")
     }
 }

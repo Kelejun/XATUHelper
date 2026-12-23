@@ -359,6 +359,28 @@ private struct DiagnosticsSettingsSections: View {
     @AppStorage("showDiagnostics") private var showDiagnostics = false
     @AppStorage(CheckinLocationSettings.revealedKey) private var showCheckinLocation = false
 
+    private var runtimeHeader: String {
+        let mode = app.isGraduateMode ? "研究生" : (app.isStandaloneMode ? "通用课表" : "本科生")
+        let current = app.currentSemesterID.isEmpty ? "(空)" : app.currentSemesterID
+        let selected = app.selectedSemesterID.isEmpty ? "(空)" : app.selectedSemesterID
+        let reduced = AcademicRefreshSettings.reduced ? "是" : "否"
+        let freeError = FreeClassroomService.lastError.isEmpty ? "无" : FreeClassroomService.lastError
+        return """
+        ===== 运行环境与错误汇总 =====
+        时间: \(Date())
+        版本: \(SettingsContent.versionText)
+        提交: \(BuildInfo.commit) (\(BuildInfo.builtAt))
+        模式: \(mode)
+        当前学期 / 选中学期: \(current) / \(selected)
+        节能刷新: \(reduced)
+        课表错误: \(app.errorMessage ?? "无")
+        考试错误: \(app.examsError ?? "无")
+        成绩错误: \(app.gradesError ?? "无")
+        培养计划错误: \(app.planError ?? "无")
+        空闲教室最后错误: \(freeError)
+        """
+    }
+
     var body: some View {
         Group {
             Section {
@@ -375,8 +397,10 @@ private struct DiagnosticsSettingsSections: View {
                         if app.isGraduateMode {
                             return """
                             ===== XATune 研究生端诊断数据 =====
-                            时间: \(Date())
-                            最后一次错误: \(GraduateService.lastError.isEmpty ? "无" : GraduateService.lastError)
+                            \(runtimeHeader)
+                            研究生最后一次错误: \(GraduateService.lastError.isEmpty ? "无" : GraduateService.lastError)
+
+                            \(CASService.diagnosticDump)
 
                             ===== 课表 kbcx_xs.aspx =====
                             \(GraduateService.lastTimetableRaw.isEmpty ? "(空)" : String(GraduateService.lastTimetableRaw.prefix(30000)))
@@ -385,7 +409,18 @@ private struct DiagnosticsSettingsSections: View {
                             \(GraduateService.lastGradeRaw.isEmpty ? "(空)" : String(GraduateService.lastGradeRaw.prefix(30000)))
                             """
                         }
-                        return EamsService.diagnosticDump
+                        let freeHTML = FreeClassroomService.lastRawHTML.isEmpty
+                            ? "(空)"
+                            : String(FreeClassroomService.lastRawHTML.prefix(12000))
+                        return """
+                        \(runtimeHeader)
+
+                        \(EamsService.diagnosticDump)
+
+                        ===== 空闲教室 free.action / free!search.action =====
+                        最后一次错误: \(FreeClassroomService.lastError.isEmpty ? "无" : FreeClassroomService.lastError)
+                        \(freeHTML)
+                        """
                     }
                 }
             } header: {

@@ -130,6 +130,7 @@ struct CASService {
 
     static func recordDiagnostic(_ message: String, isError: Bool = false) {
         let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let line = "[\(formatter.string(from: Date()))] \(message)"
         diagnosticLock.lock()
         _diagnosticEvents.append(line)

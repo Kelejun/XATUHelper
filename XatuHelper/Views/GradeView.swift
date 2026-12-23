@@ -397,8 +397,47 @@ struct GradeView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                if !raw.isEmpty {
-                    DiagnosticExportButton(filenamePrefix: "XATune-grade-diagnostics") { raw }
+                DiagnosticExportButton(filenamePrefix: "XATune-grade-diagnostics") {
+                    let mode = app.isGraduateMode ? "研究生" : "本科生"
+                    let scope = app.gradeScope == .all ? "全部学期" : (effectiveSemesterID.isEmpty ? "(空)" : effectiveSemesterID)
+                    let serviceError = app.isGraduateMode ? GraduateService.lastError : EamsService.lastError
+                    if app.isGraduateMode {
+                        return """
+                        ===== 成绩诊断摘要 =====
+                        版本: \(SettingsContent.versionText)
+                        提交: \(BuildInfo.commit) (\(BuildInfo.builtAt))
+                        模式: \(mode)
+                        范围: \(scope)
+                        界面错误: \(app.gradesError ?? "无")
+                        服务最后错误: \(serviceError.isEmpty ? "无" : serviceError)
+                        当前校园 Cookie: \(CASService.cookieSummary)
+
+                        ===== 成绩表原文 =====
+                        \(raw.isEmpty ? "(空)" : raw)
+                        """
+                    }
+                    return """
+                    ===== 成绩诊断摘要 =====
+                    版本: \(SettingsContent.versionText)
+                    提交: \(BuildInfo.commit) (\(BuildInfo.builtAt))
+                    模式: \(mode)
+                    范围: \(scope)
+                    界面错误: \(app.gradesError ?? "无")
+                    服务最后错误: \(serviceError.isEmpty ? "无" : serviceError)
+                    当前校园 Cookie: \(CASService.cookieSummary)
+
+                    ===== 教务请求时间线 =====
+                    \(EamsService.recentEventsSummary)
+
+                    ===== 成绩外壳 =====
+                    \(EamsService.lastGradeShellRaw.isEmpty ? "(空)" : EamsService.lastGradeShellRaw)
+
+                    ===== 成绩汇总原文 =====
+                    \(EamsService.lastGradeSummaryRaw.isEmpty ? "(空)" : EamsService.lastGradeSummaryRaw)
+
+                    ===== 成绩表原文 =====
+                    \(raw.isEmpty ? "(空)" : raw)
+                    """
                 }
             } header: {
                 Text("诊断")
