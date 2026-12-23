@@ -262,8 +262,10 @@ struct RepositoryRegressionTests {
         FixtureProtocol.handler = nil
 
         // 考试表异常页 / HTTP 500 必须抛错，不能静默返回空数组覆盖本地缓存
+        EamsService.sameActionMinInterval = 0
         EamsService.rateLimitRetryDelays = [0, 0]
         EamsService.examBatchPaceDelay = 0
+        await EamsService.resetActionPacer()
         FixtureProtocol.handler = { req in
             switch req.url?.path {
             case "/eams/stdExamTable.action":
@@ -515,6 +517,9 @@ struct RepositoryRegressionTests {
         check(mergedExams.count == 2, "real XATU fetch merges and deduplicates concrete batches")
         check(Set(mergedExams.map(\.id)).count == 2, "merged exams have unique IDs")
         check(mergedExams.first(where: { $0.course == "操作系统" })?.room == "教3-206", "room column skips seat number column")
+        check(EamsService.lastExamBatchSummary.contains("batch 1583: table(1条"), "batch summary logs batch 1583")
+        check(EamsService.lastExamBatchSummary.contains("batch 1582: table(2条"), "batch summary logs batch 1582")
+        check(EamsService.lastExamBatchSummary.contains("batch 1581: table(0条"), "batch summary logs batch 1581")
 
         // 任一真实批次失败且其他批次为空时必须抛错，不能被空批次吞掉错误覆盖缓存
         FixtureProtocol.handler = { req in
@@ -545,8 +550,28 @@ struct RepositoryRegressionTests {
         let allRealEmpty = try await EamsService().fetchExams(semesterID: "102")
         check(allRealEmpty.isEmpty, "all empty concrete batches return empty array")
 
-        EamsService.rateLimitRetryDelays = [1_200_000_000, 2_200_000_000]
-        EamsService.examBatchPaceDelay = 1_100_000_000
+        // 验证 EamsActionPacer 仅限制同路径间隔，不同路径互不阻塞
+        FixtureProtocol.handler = { req in
+            switch req.url?.path {
+            case "/eams/stdExamTable.action": return (200, #"<select name="examBatch.id"><option value="601">期末</option></select>"#)
+            case "/eams/stdExamTable!examTable.action": return (200, realXatuEmptyTable)
+            default: return (404, "")
+            }
+        }
+        await EamsService.resetActionPacer()
+        EamsService.sameActionMinInterval = 0.08
+        let paceStart = Date()
+        _ = try await EamsService().fetchExams(semesterID: "102")
+        let firstElapsed = Date().timeIntervalSince(paceStart)
+        check(firstElapsed < 0.06, "different action paths do not wait on each other")
+        _ = try await EamsService().fetchExams(semesterID: "102")
+        let totalElapsed = Date().timeIntervalSince(paceStart)
+        check(totalElapsed >= 0.06, "same action path enforces minimum interval")
+
+        EamsService.sameActionMinInterval = 3.0
+        EamsService.rateLimitRetryDelays = [3_100_000_000, 4_500_000_000]
+        EamsService.examBatchPaceDelay = 0
+        await EamsService.resetActionPacer()
         FixtureProtocol.handler = nil
 
         // 线上教室与实践占位课解析保留，由隐藏开关控制课表显示

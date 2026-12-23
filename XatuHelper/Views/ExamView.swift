@@ -304,7 +304,7 @@ struct ExamView: View {
         }
         .task {
             if supportsOfficialExams {
-                if app.exams.isEmpty || !app.hasExamContext(effectiveSemesterID) || app.isStale(.exams) {
+                if !app.hasExamContext(effectiveSemesterID) || app.isStale(.exams) {
                     await app.refreshExams(semesterID: effectiveSemesterID)
                 }
             } else if !app.isDemoMode && app.isChaoxingConnected {
@@ -660,15 +660,25 @@ struct ExamView: View {
     private var debugSection: some View {
         let raw = EamsService.lastExamRaw
         let shell = EamsService.lastExamShellRaw
+        let batchSummary = EamsService.lastExamBatchSummary
         if showDiagnostics {
             Section {
                 Text("外壳 \(shell.count) 字符 · 考试表 \(raw.count) 字符")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                if !raw.isEmpty {
+                if !raw.isEmpty || !shell.isEmpty || !batchSummary.isEmpty {
                     DiagnosticExportButton(filenamePrefix: "XATune-exam-diagnostics") {
                         """
+                        ===== 考试诊断摘要 =====
+                        版本/提交: \(BuildInfo.commit) (\(BuildInfo.builtAt))
+                        学期: \(effectiveSemesterID.isEmpty ? "(空)" : effectiveSemesterID)
+                        界面错误: \(app.examsError ?? "无")
+                        教务最后错误: \(EamsService.lastError.isEmpty ? "无" : EamsService.lastError)
+
+                        批次追踪:
+                        \(batchSummary.isEmpty ? "(空)" : batchSummary)
+
                         ===== 外壳 stdExamTable.action =====
                         \(shell)
 
@@ -677,9 +687,11 @@ struct ExamView: View {
                         """
                     }
 
-                    Text(summary(of: raw))
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                    if !raw.isEmpty {
+                        Text(summary(of: raw))
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
                 }
             } header: {
                 Text("诊断")

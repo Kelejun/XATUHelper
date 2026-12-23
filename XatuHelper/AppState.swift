@@ -2088,7 +2088,12 @@ final class AppState: ObservableObject {
         }
 
         var attemptedGrades = false
-        if isStale(.plan) { await refreshPlan() }
+        if isStale(.plan) {
+            guard await waitForRefreshSlot() else { return }
+            if isStale(.plan) && !AcademicRefreshSettings.reduced {
+                await refreshPlan()
+            }
+        }
         for kind in [CacheKind.timetable, .grades, .exams] {
             guard isLoggedIn, !Task.isCancelled, !AcademicRefreshSettings.reduced else { return }
             let needsTimetable = kind == .timetable && (isStale(kind) || !hasHomeTimetable)

@@ -15,6 +15,36 @@ enum TableKind: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// 按 URL path 隔离并串行化树维教务同接口请求最小间隔，避免撞上 ClickSpeedFilter（不同路径互不阻塞）
+private actor EamsActionPacer {
+    static let shared = EamsActionPacer()
+    private var nextAllowedAt: [String: Date] = [:]
+
+    func waitTurn(forPath path: String, minInterval: TimeInterval) async throws {
+        guard minInterval > 0 else { return }
+        let key = path.lowercased()
+        let now = Date()
+        let scheduled = max(now, nextAllowedAt[key] ?? now)
+        nextAllowedAt[key] = scheduled.addingTimeInterval(minInterval)
+        let wait = scheduled.timeIntervalSince(now)
+        if wait > 0 {
+            try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+        }
+    }
+
+    func recordCompleted(forPath path: String, minInterval: TimeInterval) {
+        guard minInterval > 0 else { return }
+        let key = path.lowercased()
+        let candidate = Date().addingTimeInterval(minInterval)
+        if let existing = nextAllowedAt[key], existing > candidate { return }
+        nextAllowedAt[key] = candidate
+    }
+
+    func reset() {
+        nextAllowedAt.removeAll()
+    }
+}
+
 /// 树维 EAMS
 struct EamsService {
     /// 最近一次学期列表接口的原始响应，设置页里可以复制出来排查
@@ -31,6 +61,8 @@ struct EamsService {
     static var lastExamShellRaw = ""
     /// 最近一次考试表（stdExamTable!examTable.action）的原始 HTML
     static var lastExamRaw = ""
+    /// 最近一次考试刷新逐批次请求追踪摘要
+    static var lastExamBatchSummary = ""
     /// 最近一次成绩页的原始 HTML
     static var lastGradeRaw = ""
     /// 成绩页外壳（带学期控件那一层）
@@ -82,6 +114,9 @@ struct EamsService {
 
         ===== 课表接口 courseTableForStd!courseTable.action =====
         \(lastTableRaw.isEmpty ? "(空)" : String(lastTableRaw.prefix(6000)))
+
+        ===== 考试批次追踪 =====
+        \(lastExamBatchSummary.isEmpty ? "(空)" : lastExamBatchSummary)
 
         ===== 考试页外壳 stdExamTable.action =====
         \(lastExamShellRaw.isEmpty ? "(空)" : String(lastExamShellRaw.prefix(10000)))
@@ -246,10 +281,16 @@ struct EamsService {
         return components.url ?? url
     }
 
+    /// 同路径教务请求最小间隔（秒），与树维 ClickSpeedFilter 2–3s 冷却对齐（测试中可覆写为 0）
+    static var sameActionMinInterval: TimeInterval = 3.0
     /// 教务 ClickSpeedFilter 限流重试间隔（测试中可覆写为 [0, 0]）
-    static var rateLimitRetryDelays: [UInt64] = [1_200_000_000, 2_200_000_000]
-    /// 考试多批次及 HTTP 500 预热重试之间的节流间隔（测试中可覆写为 0）
-    static var examBatchPaceDelay: UInt64 = 1_100_000_000
+    static var rateLimitRetryDelays: [UInt64] = [3_100_000_000, 4_500_000_000]
+    /// 考试多批次额外等待（已由 EamsActionPacer 按 sameActionMinInterval 控制，默认 0 避免重复等待）
+    static var examBatchPaceDelay: UInt64 = 0
+
+    static func resetActionPacer() async {
+        await EamsActionPacer.shared.reset()
+    }
 
     static func isRateLimited(_ html: String) -> Bool {
         html.contains("请不要过快点击")
@@ -276,15 +317,20 @@ struct EamsService {
     private func fetchHTML(url: URL, label: String) async throws -> (html: String, finalURL: URL) {
         let maxAttempts = Self.rateLimitRetryDelays.count + 1
         for attempt in 0..<maxAttempts {
+            if attempt == 0 {
+                try await EamsActionPacer.shared.waitTurn(forPath: url.path, minInterval: Self.sameActionMinInterval)
+            }
             let data: Data
             let response: URLResponse
             do {
                 (data, response) = try await Net.session.data(from: url)
             } catch {
+                await EamsActionPacer.shared.recordCompleted(forPath: url.path, minInterval: Self.sameActionMinInterval)
                 EamsService.lastError = "\(label)请求失败：\(Net.describe(error))\(Net.redirectTrail)"
                 if EamsService.isRedirectLoop(error) { throw AppError.sessionExpired }
                 throw AppError.network(Net.describe(error))
             }
+            await EamsActionPacer.shared.recordCompleted(forPath: url.path, minInterval: Self.sameActionMinInterval)
             let finalURL = response.url ?? url
             let host = finalURL.host ?? ""
             let html = String(data: data, encoding: .utf8) ?? ""
@@ -495,14 +541,19 @@ struct EamsService {
         let maxAttempts = Self.rateLimitRetryDelays.count + 1
         var table = ""
         for attempt in 0..<maxAttempts {
+            if attempt == 0 {
+                try await EamsActionPacer.shared.waitTurn(forPath: url.path, minInterval: Self.sameActionMinInterval)
+            }
             let data: Data
             let response: URLResponse
             do {
                 (data, response) = try await Net.session.data(for: request)
             } catch {
+                await EamsActionPacer.shared.recordCompleted(forPath: url.path, minInterval: Self.sameActionMinInterval)
                 EamsService.lastError = "课表接口请求失败：\(Net.describe(error))"
                 throw AppError.network(Net.describe(error))
             }
+            await EamsActionPacer.shared.recordCompleted(forPath: url.path, minInterval: Self.sameActionMinInterval)
             let finalHost = response.url?.host ?? ""
             table = String(data: data, encoding: .utf8) ?? ""
             EamsService.lastTableRaw = table
@@ -593,6 +644,9 @@ struct EamsService {
         EamsService.lastExamShellRaw = shell
 
         let plan = EamsService.examBatchPlan(from: shell)
+        var traceLines: [String] = [
+            "semester=\(semesterID.isEmpty ? "(空)" : semesterID) all=\(plan.allBatchID ?? "none") concrete=[\(plan.concreteBatchIDs.joined(separator: ","))]"
+        ]
         var requestedExamTableCount = 0
         var lastTable = ""
         var bestExamRaw: String? = nil
@@ -620,41 +674,57 @@ struct EamsService {
             do {
                 allTable = try await fetchBatch(allID)
             } catch let error as AppError {
-                if case .sessionExpired = error { throw error }
+                if case .sessionExpired = error {
+                    traceLines.append("batch \(allID): sessionExpired")
+                    EamsService.lastExamBatchSummary = traceLines.joined(separator: "\n")
+                    throw error
+                }
+                traceLines.append("batch \(allID): error(\(error))")
                 allBatchError = error
                 allTable = nil
             } catch is CancellationError {
+                traceLines.append("batch \(allID): cancelled")
+                EamsService.lastExamBatchSummary = traceLines.joined(separator: "\n")
                 throw CancellationError()
             } catch {
+                traceLines.append("batch \(allID): error(\(error.localizedDescription))")
                 allBatchError = error
                 allTable = nil
             }
             if let table = allTable {
                 switch EamsService.parseExamsStrict(table) {
                 case .table(let parsed):
+                    traceLines.append("batch \(allID): table(\(parsed.count)条, \(table.count)字符)")
                     if !parsed.isEmpty {
+                        EamsService.lastExamBatchSummary = traceLines.joined(separator: "\n")
                         EamsService.lastExamRaw = table
                         return parsed
                     }
                     if plan.concreteBatchIDs.isEmpty {
+                        EamsService.lastExamBatchSummary = traceLines.joined(separator: "\n")
                         EamsService.lastExamRaw = lastTable
                         return []
                     }
                 case .empty:
+                    traceLines.append("batch \(allID): empty(\(table.count)字符)")
                     if plan.concreteBatchIDs.isEmpty {
+                        EamsService.lastExamBatchSummary = traceLines.joined(separator: "\n")
                         EamsService.lastExamRaw = lastTable
                         return []
                     }
                 case .unrecognized:
                     if let actionMsg = EamsService.extractActionError(table) {
+                        traceLines.append("batch \(allID): actionError(\(actionMsg))")
                         EamsService.lastError = "考试表返回提示：\(actionMsg)"
                         allBatchError = AppError.network("教务系统提示：\(actionMsg)")
                     } else {
+                        traceLines.append("batch \(allID): unrecognized(\(table.count)字符)")
                         allBatchError = AppError.parseFailed
                     }
                 }
             }
             if plan.concreteBatchIDs.isEmpty {
+                EamsService.lastExamBatchSummary = traceLines.joined(separator: "\n")
                 EamsService.lastExamRaw = lastTable
                 throw allBatchError ?? AppError.parseFailed
             }
@@ -670,18 +740,27 @@ struct EamsService {
             do {
                 table = try await fetchBatch(batch)
             } catch let error as AppError {
-                if case .sessionExpired = error { throw error }
+                if case .sessionExpired = error {
+                    traceLines.append("batch \(batch): sessionExpired")
+                    EamsService.lastExamBatchSummary = traceLines.joined(separator: "\n")
+                    throw error
+                }
+                traceLines.append("batch \(batch): error(\(error))")
                 concreteError = error
                 continue
             } catch is CancellationError {
+                traceLines.append("batch \(batch): cancelled")
+                EamsService.lastExamBatchSummary = traceLines.joined(separator: "\n")
                 throw CancellationError()
             } catch {
+                traceLines.append("batch \(batch): error(\(error.localizedDescription))")
                 concreteError = error
                 continue
             }
             switch EamsService.parseExamsStrict(table) {
             case .table(let parsed):
                 succeededBatches += 1
+                traceLines.append("batch \(batch): table(\(parsed.count)条, \(table.count)字符)")
                 if !parsed.isEmpty {
                     bestExamRaw = table
                     for var exam in parsed {
@@ -694,16 +773,20 @@ struct EamsService {
                 }
             case .empty:
                 succeededBatches += 1
+                traceLines.append("batch \(batch): empty(\(table.count)字符)")
             case .unrecognized:
                 if let actionMsg = EamsService.extractActionError(table) {
+                    traceLines.append("batch \(batch): actionError(\(actionMsg))")
                     EamsService.lastError = "考试表返回提示：\(actionMsg)"
                     concreteError = AppError.network("教务系统提示：\(actionMsg)")
                 } else {
+                    traceLines.append("batch \(batch): unrecognized(\(table.count)字符)")
                     concreteError = AppError.parseFailed
                 }
             }
         }
 
+        EamsService.lastExamBatchSummary = traceLines.joined(separator: "\n")
         EamsService.lastExamRaw = bestExamRaw ?? lastTable
         if !collected.isEmpty { return collected }
         if concreteError == nil && succeededBatches == plan.concreteBatchIDs.count && succeededBatches > 0 {
