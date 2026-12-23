@@ -378,6 +378,20 @@ struct EamsService {
     }
 
     private func fetchHTML(url: URL, label: String) async throws -> (html: String, finalURL: URL) {
+        let result = try await fetchHTMLWithStatus(url: url, label: label)
+        if !(200..<300).contains(result.statusCode) {
+            let msg = "\(label)返回异常状态（HTTP \(result.statusCode)）"
+            EamsService.lastError = msg
+            throw AppError.network("\(label)服务器返回异常状态（HTTP \(result.statusCode)）")
+        }
+        return (result.html, result.finalURL)
+    }
+
+    private func fetchHTMLWithStatus(
+        url: URL,
+        label: String,
+        extraHeaders: [String: String] = [:]
+    ) async throws -> (statusCode: Int, html: String, finalURL: URL) {
         let maxAttempts = Self.rateLimitRetryDelays.count + 1
         let summary = Self.requestSummary(method: "GET", url: url)
         for attempt in 0..<maxAttempts {
@@ -386,7 +400,15 @@ struct EamsService {
             let data: Data
             let response: URLResponse
             do {
-                (data, response) = try await Net.session.data(from: url)
+                if extraHeaders.isEmpty {
+                    (data, response) = try await Net.session.data(from: url)
+                } else {
+                    var request = URLRequest(url: url)
+                    for (field, value) in extraHeaders {
+                        request.setValue(value, forHTTPHeaderField: field)
+                    }
+                    (data, response) = try await Net.session.data(for: request)
+                }
             } catch {
                 await Self.recordActionCompleted(forPath: url.path)
                 let ms = Self.formatElapsedMs(since: started)
@@ -411,10 +433,8 @@ struct EamsService {
                 throw AppError.sessionExpired
             }
             if !(200..<300).contains(statusCode) {
-                let msg = "\(label)返回异常状态（HTTP \(statusCode)）"
                 Self.recordDiagnostic("\(summary) [\(label)] HTTP \(statusCode) \(html.count)字符 wait=\(Self.formatWaitSeconds(waited)) \(ms)ms", isError: true)
-                EamsService.lastError = msg
-                throw AppError.network("\(label)服务器返回异常状态（HTTP \(statusCode)）")
+                return (statusCode, html, finalURL)
             }
             if Self.isRateLimited(html) {
                 if attempt < Self.rateLimitRetryDelays.count {
@@ -429,7 +449,7 @@ struct EamsService {
                 throw AppError.network("教务系统提示操作过快，请稍后再试")
             }
             Self.recordDiagnostic("\(summary) [\(label)] OK HTTP \(statusCode) \(html.count)字符 wait=\(Self.formatWaitSeconds(waited)) \(ms)ms")
-            return (html, finalURL)
+            return (statusCode, html, finalURL)
         }
         throw AppError.network("教务系统提示操作过快，请稍后再试")
     }
@@ -730,10 +750,42 @@ struct EamsService {
         return nil
     }
 
+    struct ExamFetchResult: Equatable {
+        var exams: [ExamRecord]
+        var serverErrorBatches: [String]
+        var hasAnySuccessfulBatch: Bool
+
+        var hasServerError: Bool { !serverErrorBatches.isEmpty }
+
+        var serverErrorNotice: String? {
+            guard !serverErrorBatches.isEmpty else { return nil }
+            let names = serverErrorBatches.filter { !$0.isEmpty }
+            if names.isEmpty { return "学校服务器内部错误" }
+            return "学校服务器内部错误（\(names.joined(separator: "、"))）"
+        }
+    }
+
+    private enum ExamBatchFetchOutcome {
+        case html(String)
+        case serverInternalError(String)
+    }
+
+    static func isExamTableServerInternalError(statusCode: Int, html: String) -> Bool {
+        guard statusCode == 500 else { return false }
+        return html.contains("examActivity.startAt")
+            || html.contains("examTable.ftl")
+            || html.contains("freemarker.core.InvalidReferenceException")
+            || (html.contains("出错了") && html.contains("Error happened"))
+    }
+
     /// 拉指定学期的考试安排。
     /// 这页是两层的：stdExamTable.action 只出外壳（批次下拉 + 学期表单 + 空的 contentDiv），
-    /// 真正的表格由 bg.Go 再请求 stdExamTable!examTable.action?examBatch.id=0 填进去。
+    /// 真正的表格由前端 XHR 请求 stdExamTable!examTable.action?examBatch.id=<id> 填进去。
     func fetchExams(semesterID: String) async throws -> [ExamRecord] {
+        try await fetchExamsResult(semesterID: semesterID).exams
+    }
+
+    func fetchExamsResult(semesterID: String) async throws -> ExamFetchResult {
         Self.setSemesterCookie(semesterID)
         let semesterQuery = semesterID.isEmpty
             ? []
@@ -771,29 +823,56 @@ struct EamsService {
         var requestedExamTableCount = 0
         var lastTable = ""
         var bestExamRaw: String? = nil
+        var serverErrorBatches: [String] = []
+        let ajaxHeaders = [
+            "X-Requested-With": "XMLHttpRequest",
+            "Referer": "\(base)/eams/stdExamTable.action"
+        ]
 
-        func fetchBatch(_ batch: String) async throws -> String {
+        func appendServerErrorBatch(_ label: String) {
+            let normalized = label.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !normalized.isEmpty && !serverErrorBatches.contains(normalized) {
+                serverErrorBatches.append(normalized)
+            }
+        }
+
+        func fetchBatch(_ batch: String) async throws -> ExamBatchFetchOutcome {
             if requestedExamTableCount > 0 && Self.examBatchPaceDelay > 0 {
                 try await Task.sleep(nanoseconds: Self.examBatchPaceDelay)
             }
             requestedExamTableCount += 1
-            var query = [URLQueryItem(name: "examBatch.id", value: batch)]
-            query += semesterQuery
-            let table = try await examText(
-                path: "/eams/stdExamTable!examTable.action",
+            let query = [URLQueryItem(name: "examBatch.id", value: batch)]
+            var components = URLComponents(string: base + "/eams/stdExamTable!examTable.action")
+            components?.queryItems = query
+            guard let url = components?.url else { throw AppError.badURL }
+            let initial = try await fetchHTMLWithStatus(url: url, label: "考试表", extraHeaders: ajaxHeaders)
+            if !(200..<300).contains(initial.statusCode) {
+                if !initial.html.isEmpty { lastTable = initial.html }
+                if Self.isExamTableServerInternalError(statusCode: initial.statusCode, html: initial.html) {
+                    return .serverInternalError(initial.html)
+                }
+                let msg = "考试表返回异常状态（HTTP \(initial.statusCode)）"
+                EamsService.lastError = msg
+                throw AppError.network("考试表服务器返回异常状态（HTTP \(initial.statusCode)）")
+            }
+            let resolved = try await resolveMultiProjectIfNeeded(
+                html: initial.html,
+                finalURL: initial.finalURL,
+                modulePath: "/eams/stdExamTable!examTable.action",
                 query: query,
                 label: "考试表"
             )
-            if !table.isEmpty { lastTable = table }
-            return table
+            if !resolved.html.isEmpty { lastTable = resolved.html }
+            return .html(resolved.html)
         }
 
         // Phase 1: 明确代表「全部」的 "0" 批次（或无任何具体批次时的兜底 "0"）
         var allBatchError: Error? = nil
+        var allBatchServerError = false
         if let allID = plan.allBatchID {
-            let allTable: String?
+            let allOutcome: ExamBatchFetchOutcome?
             do {
-                allTable = try await fetchBatch(allID)
+                allOutcome = try await fetchBatch(allID)
             } catch let error as AppError {
                 if case .sessionExpired = error {
                     traceLines.append("batch \(allID): sessionExpired")
@@ -802,7 +881,7 @@ struct EamsService {
                 }
                 traceLines.append("batch \(allID): error(\(error))")
                 allBatchError = error
-                allTable = nil
+                allOutcome = nil
             } catch is CancellationError {
                 traceLines.append("batch \(allID): cancelled")
                 EamsService.lastExamBatchSummary = traceLines.joined(separator: "\n")
@@ -810,41 +889,58 @@ struct EamsService {
             } catch {
                 traceLines.append("batch \(allID): error(\(error.localizedDescription))")
                 allBatchError = error
-                allTable = nil
+                allOutcome = nil
             }
-            if let table = allTable {
-                switch EamsService.parseExamsStrict(table) {
-                case .table(let parsed):
-                    traceLines.append("batch \(allID): table(\(parsed.count)条, \(table.count)字符)")
-                    if !parsed.isEmpty {
-                        EamsService.lastExamBatchSummary = traceLines.joined(separator: "\n")
-                        EamsService.lastExamRaw = table
-                        return parsed
-                    }
-                    if plan.concreteBatchIDs.isEmpty {
+            if let allOutcome {
+                switch allOutcome {
+                case .serverInternalError(let html):
+                    allBatchServerError = true
+                    let detail = html.contains("examActivity.startAt") ? ", examActivity.startAt" : ""
+                    traceLines.append("batch \(allID): serverInternalError(HTTP 500\(detail))")
+                    if plan.concreteBatches.isEmpty {
+                        appendServerErrorBatch("全部")
                         EamsService.lastExamBatchSummary = traceLines.joined(separator: "\n")
                         EamsService.lastExamRaw = lastTable
-                        return []
+                        return ExamFetchResult(
+                            exams: [],
+                            serverErrorBatches: serverErrorBatches,
+                            hasAnySuccessfulBatch: false
+                        )
                     }
-                case .empty:
-                    traceLines.append("batch \(allID): empty(\(table.count)字符)")
-                    if plan.concreteBatchIDs.isEmpty {
-                        EamsService.lastExamBatchSummary = traceLines.joined(separator: "\n")
-                        EamsService.lastExamRaw = lastTable
-                        return []
-                    }
-                case .unrecognized:
-                    if let actionMsg = EamsService.extractActionError(table) {
-                        traceLines.append("batch \(allID): actionError(\(actionMsg))")
-                        EamsService.lastError = "考试表返回提示：\(actionMsg)"
-                        allBatchError = AppError.network("教务系统提示：\(actionMsg)")
-                    } else {
-                        traceLines.append("batch \(allID): unrecognized(\(table.count)字符)")
-                        allBatchError = AppError.parseFailed
+                case .html(let table):
+                    switch EamsService.parseExamsStrict(table) {
+                    case .table(let parsed):
+                        traceLines.append("batch \(allID): table(\(parsed.count)条, \(table.count)字符)")
+                        if !parsed.isEmpty {
+                            EamsService.lastExamBatchSummary = traceLines.joined(separator: "\n")
+                            EamsService.lastExamRaw = table
+                            return ExamFetchResult(exams: parsed, serverErrorBatches: [], hasAnySuccessfulBatch: true)
+                        }
+                        if plan.concreteBatches.isEmpty {
+                            EamsService.lastExamBatchSummary = traceLines.joined(separator: "\n")
+                            EamsService.lastExamRaw = lastTable
+                            return ExamFetchResult(exams: [], serverErrorBatches: [], hasAnySuccessfulBatch: true)
+                        }
+                    case .empty:
+                        traceLines.append("batch \(allID): empty(\(table.count)字符)")
+                        if plan.concreteBatches.isEmpty {
+                            EamsService.lastExamBatchSummary = traceLines.joined(separator: "\n")
+                            EamsService.lastExamRaw = lastTable
+                            return ExamFetchResult(exams: [], serverErrorBatches: [], hasAnySuccessfulBatch: true)
+                        }
+                    case .unrecognized:
+                        if let actionMsg = EamsService.extractActionError(table) {
+                            traceLines.append("batch \(allID): actionError(\(actionMsg))")
+                            EamsService.lastError = "考试表返回提示：\(actionMsg)"
+                            allBatchError = AppError.network("教务系统提示：\(actionMsg)")
+                        } else {
+                            traceLines.append("batch \(allID): unrecognized(\(table.count)字符)")
+                            allBatchError = AppError.parseFailed
+                        }
                     }
                 }
             }
-            if plan.concreteBatchIDs.isEmpty {
+            if plan.concreteBatches.isEmpty && !allBatchServerError {
                 EamsService.lastExamBatchSummary = traceLines.joined(separator: "\n")
                 EamsService.lastExamRaw = lastTable
                 throw allBatchError ?? AppError.parseFailed
@@ -856,53 +952,61 @@ struct EamsService {
         var seenKeys: Set<String> = []
         var succeededBatches = 0
         var concreteError: Error? = nil
-        for batch in plan.concreteBatchIDs {
-            let table: String
+        for batch in plan.concreteBatches {
+            let outcome: ExamBatchFetchOutcome
             do {
-                table = try await fetchBatch(batch)
+                outcome = try await fetchBatch(batch.id)
             } catch let error as AppError {
                 if case .sessionExpired = error {
-                    traceLines.append("batch \(batch): sessionExpired")
+                    traceLines.append("batch \(batch.id): sessionExpired")
                     EamsService.lastExamBatchSummary = traceLines.joined(separator: "\n")
                     throw error
                 }
-                traceLines.append("batch \(batch): error(\(error))")
+                traceLines.append("batch \(batch.id): error(\(error))")
                 concreteError = error
                 continue
             } catch is CancellationError {
-                traceLines.append("batch \(batch): cancelled")
+                traceLines.append("batch \(batch.id): cancelled")
                 EamsService.lastExamBatchSummary = traceLines.joined(separator: "\n")
                 throw CancellationError()
             } catch {
-                traceLines.append("batch \(batch): error(\(error.localizedDescription))")
+                traceLines.append("batch \(batch.id): error(\(error.localizedDescription))")
                 concreteError = error
                 continue
             }
-            switch EamsService.parseExamsStrict(table) {
-            case .table(let parsed):
-                succeededBatches += 1
-                traceLines.append("batch \(batch): table(\(parsed.count)条, \(table.count)字符)")
-                if !parsed.isEmpty {
-                    bestExamRaw = table
-                    for var exam in parsed {
-                        let key = "\(exam.code)|\(exam.course)|\(exam.time)|\(exam.room)|\(exam.seat)"
-                        if seenKeys.insert(key).inserted {
-                            exam.id = "\(collected.count)-\(exam.course)-\(exam.time)-\(exam.room)"
-                            collected.append(exam)
+            switch outcome {
+            case .serverInternalError(let html):
+                let detail = html.contains("examActivity.startAt") ? ", examActivity.startAt" : ""
+                let displayName = batch.name.isEmpty ? batch.id : batch.name
+                appendServerErrorBatch(displayName)
+                traceLines.append("batch \(batch.id)(\(batch.name)): serverInternalError(HTTP 500\(detail))")
+            case .html(let table):
+                switch EamsService.parseExamsStrict(table) {
+                case .table(let parsed):
+                    succeededBatches += 1
+                    traceLines.append("batch \(batch.id): table(\(parsed.count)条, \(table.count)字符)")
+                    if !parsed.isEmpty {
+                        bestExamRaw = table
+                        for var exam in parsed {
+                            let key = "\(exam.code)|\(exam.course)|\(exam.time)|\(exam.room)|\(exam.seat)"
+                            if seenKeys.insert(key).inserted {
+                                exam.id = "\(collected.count)-\(exam.course)-\(exam.time)-\(exam.room)"
+                                collected.append(exam)
+                            }
                         }
                     }
-                }
-            case .empty:
-                succeededBatches += 1
-                traceLines.append("batch \(batch): empty(\(table.count)字符)")
-            case .unrecognized:
-                if let actionMsg = EamsService.extractActionError(table) {
-                    traceLines.append("batch \(batch): actionError(\(actionMsg))")
-                    EamsService.lastError = "考试表返回提示：\(actionMsg)"
-                    concreteError = AppError.network("教务系统提示：\(actionMsg)")
-                } else {
-                    traceLines.append("batch \(batch): unrecognized(\(table.count)字符)")
-                    concreteError = AppError.parseFailed
+                case .empty:
+                    succeededBatches += 1
+                    traceLines.append("batch \(batch.id): empty(\(table.count)字符)")
+                case .unrecognized:
+                    if let actionMsg = EamsService.extractActionError(table) {
+                        traceLines.append("batch \(batch.id): actionError(\(actionMsg))")
+                        EamsService.lastError = "考试表返回提示：\(actionMsg)"
+                        concreteError = AppError.network("教务系统提示：\(actionMsg)")
+                    } else {
+                        traceLines.append("batch \(batch.id): unrecognized(\(table.count)字符)")
+                        concreteError = AppError.parseFailed
+                    }
                 }
             }
         }
@@ -910,12 +1014,20 @@ struct EamsService {
         EamsService.lastExamBatchSummary = traceLines.joined(separator: "\n")
         EamsService.lastExamRaw = bestExamRaw ?? lastTable
         if !collected.isEmpty {
-            Self.recordDiagnostic("考试刷新完成 collected=\(collected.count) (\(traceLines.joined(separator: "; ")))")
-            return collected
+            Self.recordDiagnostic("考试刷新完成 collected=\(collected.count) serverErrors=\(serverErrorBatches.count) (\(traceLines.joined(separator: "; ")))")
+            return ExamFetchResult(
+                exams: collected,
+                serverErrorBatches: serverErrorBatches,
+                hasAnySuccessfulBatch: true
+            )
         }
-        if concreteError == nil && succeededBatches == plan.concreteBatchIDs.count && succeededBatches > 0 {
-            Self.recordDiagnostic("考试刷新完成 empty=true (\(traceLines.joined(separator: "; ")))")
-            return []
+        if concreteError == nil && (!serverErrorBatches.isEmpty || (succeededBatches == plan.concreteBatches.count && succeededBatches > 0)) {
+            Self.recordDiagnostic("考试刷新完成 empty=true serverErrors=\(serverErrorBatches.count) (\(traceLines.joined(separator: "; ")))")
+            return ExamFetchResult(
+                exams: [],
+                serverErrorBatches: serverErrorBatches,
+                hasAnySuccessfulBatch: succeededBatches > 0
+            )
         }
         Self.recordDiagnostic("考试刷新失败 (\(traceLines.joined(separator: "; ")))")
         throw concreteError ?? allBatchError ?? AppError.parseFailed
@@ -1167,16 +1279,22 @@ struct EamsService {
             }
     }
 
+    struct ExamBatchOption: Equatable {
+        var id: String
+        var name: String
+    }
+
     struct ExamBatchPlan: Equatable {
         var allBatchID: String?
-        var concreteBatchIDs: [String]
+        var concreteBatches: [ExamBatchOption]
+        var concreteBatchIDs: [String] { concreteBatches.map(\.id) }
     }
 
     /// 区分「全部」与占位 "..." 的 value="0" 选项：
     /// 存在具体批次（期末考试课/期末考查课/期中考试）且 "0" 文案并非「全部」时直接跳过 "0"，避免无谓 HTTP 500。
     static func examBatchPlan(from shell: String) -> ExamBatchPlan {
         guard let block = shell.firstMatch(#"(?is)<select[^>]*name\s*=\s*["']examBatch\.id["'][^>]*>([\s\S]*?)</select>"#) else {
-            return ExamBatchPlan(allBatchID: "0", concreteBatchIDs: [])
+            return ExamBatchPlan(allBatchID: "0", concreteBatches: [])
         }
         let parsed: [(id: String, name: String, selected: Bool)] = block
             .regexGroups(#"(?is)<option\b([^>]*)>([\s\S]*?)</option>"#)
@@ -1191,18 +1309,20 @@ struct EamsService {
                 return (id: id, name: name, selected: selected)
             }
         guard !parsed.isEmpty else {
-            return ExamBatchPlan(allBatchID: "0", concreteBatchIDs: [])
+            return ExamBatchPlan(allBatchID: "0", concreteBatches: [])
         }
 
-        var concrete: [String] = []
-        func appendUnique(_ id: String) {
-            if !concrete.contains(id) { concrete.append(id) }
+        var concrete: [ExamBatchOption] = []
+        func appendUnique(id: String, name: String) {
+            if !concrete.contains(where: { $0.id == id }) {
+                concrete.append(ExamBatchOption(id: id, name: name))
+            }
         }
         for item in parsed where item.id != "0" && item.selected {
-            appendUnique(item.id)
+            appendUnique(id: item.id, name: item.name)
         }
         for item in parsed where item.id != "0" {
-            appendUnique(item.id)
+            appendUnique(id: item.id, name: item.name)
         }
 
         let zeroOptions = parsed.filter { $0.id == "0" }
@@ -1216,7 +1336,7 @@ struct EamsService {
         } else {
             allBatchID = nil
         }
-        return ExamBatchPlan(allBatchID: allBatchID, concreteBatchIDs: concrete)
+        return ExamBatchPlan(allBatchID: allBatchID, concreteBatches: concrete)
     }
 
     /// 计算请求批次顺序：仅当 "0" 明确代表「全部」或不存在具体批次时放在首位，否则只按具体批次顺序请求。
@@ -1248,7 +1368,7 @@ struct EamsService {
         if let headerIndex = table.firstIndex(where: { row in
             row.contains {
                 $0.contains("时间") || $0.contains("考场")
-                    || $0.contains("考试日期") || $0.contains("考试地点")
+                    || $0.contains("考试日期") || $0.contains("考试地点") || $0.contains("考试安排")
             }
         }) {
             let header = table[headerIndex]
@@ -1259,17 +1379,26 @@ struct EamsService {
             // 表头里「课程名称」和「课程序号」都带"课程"，得分开认
             let codeColumn = header.firstIndex { $0.contains("课程序号") || $0.contains("课程号") }
             let courseColumn = header.firstIndex { $0.contains("课程名称") }
-                ?? column(["科目", "课程"])
-            let timeColumn = column(["时间", "日期"])
+                ?? header.firstIndex { $0.contains("科目") || ($0.contains("课程") && !$0.contains("序号")) }
+            let dateColumn = header.firstIndex { $0.contains("考试日期") || $0.contains("日期") }
+            let clockColumn = header.firstIndex { head in
+                head.contains("考试安排") || head.contains("考试时间") || (head.contains("时间") && !head.contains("日期"))
+            }
             let roomColumn = header.firstIndex { head in
                 !head.contains("座位") && ["考场", "教室", "地点"].contains { head.contains($0) }
             } ?? column(["考场", "教室", "地点"])
             let seatColumn = column(["座位"])
+            let statusColumn = header.firstIndex { $0.contains("考试情况") || $0.contains("状态") }
             let noteColumn = column(["备注", "说明"])
             let nameColumn = header.firstIndex { $0.contains("考试名称") }
-                ?? column(["考试名称", "名称", "考试"])
+                ?? header.firstIndex { $0.contains("考试类别") || $0.contains("考试类型") }
+                ?? header.indices.first { idx in
+                    guard idx != courseColumn && idx != codeColumn else { return false }
+                    let head = header[idx]
+                    return head.contains("名称") || head == "考试"
+                }
 
-            if timeColumn != nil || roomColumn != nil {
+            if dateColumn != nil || clockColumn != nil || roomColumn != nil {
                 var result: [ExamRecord] = []
                 for (offset, row) in table[(headerIndex + 1)...].enumerated() {
                     guard row.count > 1 else { continue }
@@ -1279,14 +1408,27 @@ struct EamsService {
                         return (value == "-" || value == "—" || value == "--") ? "" : value
                     }
 
-                    var time = cell(timeColumn)
+                    let datePart = cell(dateColumn)
+                    let clockPart = (clockColumn != dateColumn) ? cell(clockColumn) : ""
+                    var time: String
+                    if !datePart.isEmpty && !clockPart.isEmpty {
+                        if !ExamRecord.dateKey(in: clockPart).isEmpty {
+                            time = clockPart
+                        } else if datePart.contains(":") || datePart.contains("：") {
+                            time = datePart
+                        } else {
+                            time = "\(datePart) \(clockPart)"
+                        }
+                    } else {
+                        time = datePart.isEmpty ? clockPart : datePart
+                    }
                     // 有的版本时间不单独成列，整行只有一处带日期，就在整行里找
                     if ExamRecord.dateKey(in: time).isEmpty {
                         if let located = row.first(where: { !ExamRecord.dateKey(in: $0).isEmpty }) {
                             time = located
                         }
                     }
-                    // 日期和时间分两列时，把钟点补上
+                    // 日期和时间分两列且未命中 clockColumn 时，把钟点补上
                     if !time.isEmpty && !time.contains(":") && !time.contains("："),
                        let clock = row.first(where: { $0.range(of: #"\d{1,2}\s*[:：]\s*\d{2}"#, options: .regularExpression) != nil }),
                        clock != time {
@@ -1297,6 +1439,11 @@ struct EamsService {
 
                     let course = cell(courseColumn)
                     let name = cell(nameColumn)
+                    let status = cell(statusColumn)
+                    var note = cell(noteColumn)
+                    if !status.isEmpty && status != "正常" && !note.contains(status) {
+                        note = note.isEmpty ? status : "\(status) · \(note)"
+                    }
 
                     result.append(
                         ExamRecord(
@@ -1307,7 +1454,7 @@ struct EamsService {
                             time: time,
                             room: room,
                             seat: cell(seatColumn),
-                            note: cell(noteColumn)
+                            note: note
                         )
                     )
                 }

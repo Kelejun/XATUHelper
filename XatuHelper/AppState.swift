@@ -99,6 +99,7 @@ final class AppState: ObservableObject {
     @Published var examsFetchedAt: Date?
     @Published var examsLoading = false
     @Published var examsError: String?
+    @Published var examsNotice: String?
 
     @Published var grades: [GradeRecord] = []
     /// 成绩页看的是当前学期还是所有学期
@@ -461,6 +462,7 @@ final class AppState: ObservableObject {
         errorMessage = nil
         planError = nil
         examsError = nil
+        examsNotice = nil
         gradesError = nil
         backgroundElectricityScheduleError = nil
         showsWebLogin = false
@@ -1620,6 +1622,7 @@ final class AppState: ObservableObject {
                     }
                     errorMessage = nil
                     examsError = nil
+                    examsNotice = nil
                     gradesError = nil
                     showsGraduateRelogin = true
                     return "登录已过期，请验证后继续"
@@ -1628,6 +1631,7 @@ final class AppState: ObservableObject {
                 errorMessage = nil
                 planError = nil
                 examsError = nil
+                examsNotice = nil
                 gradesError = nil
                 electricityError = nil
                 showsWebLogin = false
@@ -1652,24 +1656,37 @@ final class AppState: ObservableObject {
         guard !examsLoading else { return }
         examsLoading = true
         examsError = nil
+        examsNotice = nil
         do {
             let fallback = selectedSemesterID.isEmpty ? currentSemesterID : selectedSemesterID
             let target = semesterID ?? fallback
             let previous = examContext == target ? exams : []
-            exams = try await withReloginValue { try await self.eams.fetchExams(semesterID: target) }
-            examsFetchedAt = Date()
-            examContext = target
-            examStore.save(exams, at: examsFetchedAt ?? Date(), account: studentID, context: target)
-            if target == currentSemesterID {
-                currentExams = exams
-                currentExamsFetchedAt = examsFetchedAt
-                currentExamStore.save(exams, at: examsFetchedAt ?? Date(), account: studentID, context: target)
-                publishWidgetSnapshot()
-            }
-            notifyIfNewExams(previous: previous, current: exams, semesterID: target)
-            await rescheduleNotifications()
-            if target == currentSemesterID {
-                await syncCalendarIfNeeded()
+            let result = try await withReloginValue { try await self.eams.fetchExamsResult(semesterID: target) }
+            examsNotice = result.serverErrorNotice
+            if result.exams.isEmpty && result.hasServerError {
+                if !previous.isEmpty {
+                    exams = previous
+                } else {
+                    exams = []
+                }
+                examsFetchedAt = Date()
+                examContext = target
+            } else {
+                exams = result.exams
+                examsFetchedAt = Date()
+                examContext = target
+                examStore.save(exams, at: examsFetchedAt ?? Date(), account: studentID, context: target)
+                if target == currentSemesterID {
+                    currentExams = exams
+                    currentExamsFetchedAt = examsFetchedAt
+                    currentExamStore.save(exams, at: examsFetchedAt ?? Date(), account: studentID, context: target)
+                    publishWidgetSnapshot()
+                }
+                notifyIfNewExams(previous: previous, current: exams, semesterID: target)
+                await rescheduleNotifications()
+                if target == currentSemesterID {
+                    await syncCalendarIfNeeded()
+                }
             }
         } catch {
             examsError = contentErrorDescription(error)

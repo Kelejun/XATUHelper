@@ -125,6 +125,15 @@ struct ExamView: View {
                                 .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
                                 .padding(.horizontal, 16)
                                 .padding(.top, 8)
+                        } else if supportsOfficialExams, let notice = app.examsNotice {
+                            Label(notice, systemImage: "exclamationmark.circle")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(12)
+                                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+                                .padding(.horizontal, 16)
+                                .padding(.top, 8)
                         }
                         if !supportsOfficialExams, let bannerMessage = chaoxingBannerMessage {
                             chaoxingBannerButton(bannerMessage)
@@ -158,6 +167,11 @@ struct ExamView: View {
                     if supportsOfficialExams, let error = app.examsError {
                         Section {
                             Label(error, systemImage: "exclamationmark.circle")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    } else if supportsOfficialExams, let notice = app.examsNotice {
+                        Section {
+                            Label(notice, systemImage: "exclamationmark.circle")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     }
@@ -674,6 +688,7 @@ struct ExamView: View {
                     提交: \(BuildInfo.commit) (\(BuildInfo.builtAt))
                     学期: \(effectiveSemesterID.isEmpty ? "(空)" : effectiveSemesterID)
                     界面错误: \(app.examsError ?? "无")
+                    界面提示: \(app.examsNotice ?? "无")
                     教务最后错误: \(EamsService.lastError.isEmpty ? "无" : EamsService.lastError)
                     CAS 最后错误: \(CASService.lastError.isEmpty ? "无" : CASService.lastError)
                     当前校园 Cookie: \(CASService.cookieSummary)
@@ -842,6 +857,7 @@ struct ExamView: View {
         semesterID = id
         showsCompleted = false
         app.exams = []
+        app.examsNotice = nil
         Task { await app.refreshExams(semesterID: id) }
     }
 

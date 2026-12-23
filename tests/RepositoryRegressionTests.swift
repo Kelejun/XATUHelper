@@ -550,6 +550,118 @@ struct RepositoryRegressionTests {
         let allRealEmpty = try await EamsService().fetchExams(semesterID: "102")
         check(allRealEmpty.isEmpty, "all empty concrete batches return empty array")
 
+        // 真实抓包 HTML：2025-2026学年2学期（batch 1503）9 列结构与缓考状态
+        let capturedBatch1503HTML = """
+        <div class="grid">
+        <table id="grid15429014951" class="gridtable">
+        <thead class="gridhead">
+        <tr>
+        <th width="10%">课程序号</th>
+        <th width="23%">课程名称</th>
+        <th width="8%">考试类别</th>
+        <th width="11%">考试日期</th>
+        <th width="13%">考试安排</th>
+        <th width="8%">考试地点</th>
+        <th width="8%">考场座位号</th>
+        <th width="8%">考试情况</th>
+        <th width="8%">其它说明</th>
+        </tr>
+        </thead>
+        <tbody id="grid15429014951_data">
+        <tr class="griddata-even"><td>0069.07</td><td>复变函数与积分变换</td><td>期末考试</td><td>2026-07-08</td><td>13:40~15:40</td><td><a href="/eams/stdExamTable!downloadExamroomSeat.action?examRoom.id=38160" target="_blank">教1-103</a></td><td>9</td><td>正常</td><td></td></tr>
+        <tr class="griddata-odd"><td>0103.01</td><td>数学建模</td><td>期末考试</td><td>2026-06-29</td><td>10:20~12:20</td><td><a href="/eams/stdExamTable!downloadExamroomSeat.action?examRoom.id=38151" target="_blank">教1-301</a></td><td>91</td><td>缓考</td><td></td></tr>
+        </tbody>
+        </table>
+        </div>
+        """
+        if case .table(let capturedExams) = EamsService.parseExamsStrict(capturedBatch1503HTML) {
+            check(capturedExams.count == 2, "captured 1503 HTML parses 2 rows")
+            let first = capturedExams[0]
+            let second = capturedExams[1]
+            check(first.code == "0069.07", "captured 1503 code parsed")
+            check(first.course == "复变函数与积分变换", "captured 1503 course parsed")
+            check(first.name == "期末考试", "captured 1503 exam category parsed into name")
+            check(first.time == "2026-07-08 13:40~15:40", "captured 1503 date and schedule combined")
+            check(first.dateKey == "2026-07-08", "captured 1503 dateKey extracted")
+            check(first.startMinutes == 820 && first.endMinutes == 940, "captured 1503 start/end minutes parsed")
+            check(first.room == "教1-103", "captured 1503 room strips anchor tag")
+            check(first.seat == "9", "captured 1503 seat parsed")
+            check(first.note == "", "captured 1503 normal status leaves note empty")
+            check(second.note == "缓考", "captured 1503 non-normal status merged into note")
+        } else {
+            check(false, "captured 1503 HTML must parse as table")
+        }
+
+        // 真实抓包：2026-2027学年1学期（102）期末考试课/期末考查课均返回 FreeMarker examActivity.startAt 500
+        let capturedTemplate500 = """
+        <div class="container">
+          <span style="font-size: 40px; font-weight: bolder"> 出错了</span>
+          <span style="font-size: 30px;">Error happened</span>
+        </div>
+        <div id="exceptionStack">
+          <h4>错误原因: class freemarker.core.InvalidReferenceException</h4>
+          <pre>==&gt; examActivity.startAt [in template "com/ekingstar/eams/teach/exam/web/action/stdExamTable/examTable.ftl" at line 15, column 119]</pre>
+        </div>
+        """
+        let capturedContainer500 = """
+        <html><body>
+        <div class="container">
+          <span> 出错了</span>
+          <span>Error happened</span>
+        </div>
+        </body></html>
+        """
+        var sem102Requests: [(query: String, xhr: String?)] = []
+        FixtureProtocol.handler = { req in
+            let url = req.url!
+            let q = url.query ?? ""
+            if url.path == "/eams/stdExamTable.action" {
+                return (200, realXatuShell)
+            }
+            if url.path == "/eams/stdExamTable!examTable.action" {
+                sem102Requests.append((query: q, xhr: req.value(forHTTPHeaderField: "X-Requested-With")))
+                if q.contains("examBatch.id=1583") { return (500, capturedTemplate500) }
+                if q.contains("examBatch.id=1582") { return (500, capturedContainer500) }
+                if q.contains("examBatch.id=1581") { return (200, realXatuEmptyTable) }
+            }
+            return (404, "")
+        }
+        let sem102Result = try await EamsService().fetchExamsResult(semesterID: "102")
+        check(sem102Result.exams.isEmpty, "sem 102 returns empty exams instead of throwing on school template 500")
+        check(sem102Result.serverErrorBatches == ["期末考试课", "期末考查课"], "sem 102 records serverErrorBatches")
+        check(sem102Result.serverErrorNotice == "学校服务器内部错误（期末考试课、期末考查课）", "sem 102 formats serverErrorNotice")
+        check(sem102Requests.count == 3, "sem 102 requests all 3 concrete batches")
+        check(sem102Requests.allSatisfy { $0.xhr == "XMLHttpRequest" }, "examTable requests send X-Requested-With header")
+        check(sem102Requests.allSatisfy { !$0.query.contains("semester.id=") }, "examTable requests omit semester.id query param")
+
+        // 真实抓包混合场景：2025-2026学年2学期（90）batch 1503 正常 + 1502 FreeMarker 500 + 1541/1481 空表
+        let realXatuSem90Shell = """
+        <select name="examBatch.id" id="examBatchId" onchange="bg.form.submit(this.form)">
+          <option value="0" selected>...</option>
+          <option value="1541">补考</option>
+          <option value="1503">期末考试课</option>
+          <option value="1502">期末考查课</option>
+          <option value="1481">期中考试</option>
+        </select>
+        """
+        FixtureProtocol.handler = { req in
+            let url = req.url!
+            let q = url.query ?? ""
+            if url.path == "/eams/stdExamTable.action" {
+                return (200, realXatuSem90Shell)
+            }
+            if url.path == "/eams/stdExamTable!examTable.action" {
+                if q.contains("examBatch.id=1503") { return (200, capturedBatch1503HTML) }
+                if q.contains("examBatch.id=1502") { return (500, capturedTemplate500) }
+                if q.contains("examBatch.id=1541") || q.contains("examBatch.id=1481") { return (200, realXatuEmptyTable) }
+            }
+            return (404, "")
+        }
+        let sem90Result = try await EamsService().fetchExamsResult(semesterID: "90")
+        check(sem90Result.exams.count == 2, "sem 90 returns valid exams alongside server error batch")
+        check(sem90Result.serverErrorBatches == ["期末考查课"], "sem 90 records failed concrete batch name")
+        check(sem90Result.serverErrorNotice == "学校服务器内部错误（期末考查课）", "sem 90 formats partial serverErrorNotice")
+
         // 验证 EamsActionPacer 仅限制同路径间隔，不同路径互不阻塞
         FixtureProtocol.handler = { req in
             switch req.url?.path {
