@@ -16,18 +16,30 @@ struct WhatsNewChangelogSection: Identifiable, Equatable {
     let items: [String]
 }
 
+struct WhatsNewChangelogGroup: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let sections: [WhatsNewChangelogSection]
+}
+
 struct WhatsNewRelease: Equatable {
     let version: String
     let title: String
     let highlights: [WhatsNewHighlight]
     let changelogSections: [WhatsNewChangelogSection]
-    let recentUpdatesTitle: String
-    let recentUpdateSections: [WhatsNewChangelogSection]
+    let previousReleases: [WhatsNewChangelogGroup]
 
     static let current = WhatsNewRelease(
-        version: "1.2.1",
-        title: "XATune 1.2.1 新功能",
+        version: "1.2.2",
+        title: "XATune 1.2.2 新功能",
         highlights: [
+            WhatsNewHighlight(
+                id: "exam-fix-1.2.2",
+                systemImage: "wrench.and.screwdriver.fill",
+                color: .orange,
+                title: "修复",
+                detail: "初步修复 1.2.1 引入的线下考试信息丢失且刷新无法重新拉取，需要重新登录的问题。"
+            ),
             WhatsNewHighlight(
                 id: "schedule-todo",
                 systemImage: "calendar.badge.clock",
@@ -66,62 +78,82 @@ struct WhatsNewRelease: Equatable {
         ],
         changelogSections: [
             WhatsNewChangelogSection(
-                id: "added",
-                title: "新增",
-                badgeColor: .blue,
-                systemImage: "sparkles",
-                items: [
-                    "每日日程时间轴与待办看板并支持将待办写入提醒事项、日程写入系统日历。",
-                    "日程/待办通知提醒与待办桌面小组件。",
-                    "超星学习通同步，支持同步学习通作业、考试、任务点、分组任务及讨论，并自动整合至日程/待办。"
-                ]
-            ),
-            WhatsNewChangelogSection(
-                id: "improved",
-                title: "优化",
-                badgeColor: .green,
-                systemImage: "slider.horizontal.3",
-                items: [
-                    "线上/手动考试管理：支持添加自定义考试与线上考试，并在考试页切换显示线上考试。",
-                    "向独立课表（非本校）用户开放日程、待办及线上/手动考试功能。",
-                    "在校园网页浏览页工具栏关闭按钮旁新增返回按钮。",
-                    "重设计多个页面布局。"
-                ]
-            ),
-            WhatsNewChangelogSection(
-                id: "fixed",
+                id: "1.2.2-fixed",
                 title: "修复",
                 badgeColor: .orange,
                 systemImage: "wrench.and.screwdriver.fill",
                 items: [
-                    "学期隔离与课表显示：首页课表隔离到当前登录学生学期并优化匹配逻辑；“回到现在”自动切回当前学期学生课表。"
+                    "初步修复 1.2.1 引入的线下考试信息丢失且刷新无法重新拉取，需要重新登录的问题。"
                 ]
             )
         ],
-        recentUpdatesTitle: "近期更新（1.2.0）",
-        recentUpdateSections: [
-            WhatsNewChangelogSection(
-                id: "1.2.0-added",
-                title: "新增",
-                badgeColor: .blue,
-                systemImage: "sparkles",
-                items: [
-                    "现已支持研究生登录，并已适配相关功能，部分功能受限于本科生系统已隐藏。",
-                    "外校学生无需 XATU 账号也能使用课表功能，支持通过各校教务系统登录页导入课表，已适配280+高校，未适配的高校亦支持 AI 识别导入。（教务适配基于 shiguang_warehouse 项目改进）",
-                    "「通知公告」，聚合校内各学院与部门官网通知。",
-                    "「图书馆」，可管理图书借阅情况，查图书信息等功能。",
-                    "「西工印迹」，可快速查看二课项目、成绩。",
-                    "「空教室」，可快速查询空闲教室。"
+        previousReleases: [
+            WhatsNewChangelogGroup(
+                id: "1.2.1",
+                title: "1.2.1",
+                sections: [
+                    WhatsNewChangelogSection(
+                        id: "1.2.1-added",
+                        title: "新增",
+                        badgeColor: .blue,
+                        systemImage: "sparkles",
+                        items: [
+                            "每日日程时间轴与待办看板并支持将待办写入提醒事项、日程写入系统日历。",
+                            "日程/待办通知提醒与待办桌面小组件。",
+                            "超星学习通同步，支持同步学习通作业、考试、任务点、分组任务及讨论，并自动整合至日程/待办。"
+                        ]
+                    ),
+                    WhatsNewChangelogSection(
+                        id: "1.2.1-improved",
+                        title: "优化",
+                        badgeColor: .green,
+                        systemImage: "slider.horizontal.3",
+                        items: [
+                            "线上/手动考试管理：支持添加自定义考试与线上考试，并在考试页切换显示线上考试。",
+                            "向独立课表（非本校）用户开放日程、待办及线上/手动考试功能。",
+                            "在校园网页浏览页工具栏关闭按钮旁新增返回按钮。",
+                            "重设计多个页面布局。"
+                        ]
+                    ),
+                    WhatsNewChangelogSection(
+                        id: "1.2.1-fixed",
+                        title: "修复",
+                        badgeColor: .orange,
+                        systemImage: "wrench.and.screwdriver.fill",
+                        items: [
+                            "学期隔离与课表显示：首页课表隔离到当前登录学生学期并优化匹配逻辑；“回到现在”自动切回当前学期学生课表。"
+                        ]
+                    )
                 ]
             ),
-            WhatsNewChangelogSection(
-                id: "1.2.0-improved",
-                title: "优化",
-                badgeColor: .green,
-                systemImage: "slider.horizontal.3",
-                items: [
-                    "课表现在能显示月份。",
-                    "课表二维码的分享逻辑。"
+            WhatsNewChangelogGroup(
+                id: "1.2.0",
+                title: "1.2.0",
+                sections: [
+                    WhatsNewChangelogSection(
+                        id: "1.2.0-added",
+                        title: "新增",
+                        badgeColor: .blue,
+                        systemImage: "sparkles",
+                        items: [
+                            "现已支持研究生登录，并已适配相关功能，部分功能受限于本科生系统已隐藏。",
+                            "外校学生无需 XATU 账号也能使用课表功能，支持通过各校教务系统登录页导入课表，已适配280+高校，未适配的高校亦支持 AI 识别导入。（教务适配基于 shiguang_warehouse 项目改进）",
+                            "「通知公告」，聚合校内各学院与部门官网通知。",
+                            "「图书馆」，可管理图书借阅情况，查图书信息等功能。",
+                            "「西工印迹」，可快速查看二课项目、成绩。",
+                            "「空教室」，可快速查询空闲教室。"
+                        ]
+                    ),
+                    WhatsNewChangelogSection(
+                        id: "1.2.0-improved",
+                        title: "优化",
+                        badgeColor: .green,
+                        systemImage: "slider.horizontal.3",
+                        items: [
+                            "课表现在能显示月份。",
+                            "课表二维码的分享逻辑。"
+                        ]
+                    )
                 ]
             )
         ]
@@ -297,9 +329,9 @@ struct WhatsNewFullChangelogView: View {
                 }
             }
 
-            if !release.recentUpdateSections.isEmpty {
-                Section(release.recentUpdatesTitle) {
-                    ForEach(flatten(release.recentUpdateSections), id: \.id) { entry in
+            ForEach(release.previousReleases) { group in
+                Section(group.title) {
+                    ForEach(flatten(group.sections), id: \.id) { entry in
                         Text("\(Text("\(entry.category)：").fontWeight(.semibold).foregroundStyle(entry.color))\(entry.text)")
                             .font(.subheadline)
                             .foregroundStyle(.primary)
@@ -316,7 +348,7 @@ struct WhatsNewFullChangelogView: View {
     }
 }
 
-#Preview("XATune 1.2.1 新功能") {
+#Preview("XATune 1.2.2 新功能") {
     Color.clear
         .sheet(isPresented: .constant(true)) {
             WhatsNewSheet(onContinue: {})
