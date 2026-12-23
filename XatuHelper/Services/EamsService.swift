@@ -83,7 +83,10 @@ struct EamsService {
         ===== 课表接口 courseTableForStd!courseTable.action =====
         \(lastTableRaw.isEmpty ? "(空)" : String(lastTableRaw.prefix(6000)))
 
-        ===== 考试页 stdExamTable.action =====
+        ===== 考试页外壳 stdExamTable.action =====
+        \(lastExamShellRaw.isEmpty ? "(空)" : String(lastExamShellRaw.prefix(10000)))
+
+        ===== 考试表 stdExamTable!examTable.action =====
         \(lastExamRaw.isEmpty ? "(空)" : String(lastExamRaw.prefix(20000)))
 
         ===== 成绩外壳 teach/grade/course/person.action =====
@@ -243,31 +246,71 @@ struct EamsService {
         return components.url ?? url
     }
 
+    /// 教务 ClickSpeedFilter 限流重试间隔（测试中可覆写为 [0, 0]）
+    static var rateLimitRetryDelays: [UInt64] = [1_200_000_000, 2_200_000_000]
+    /// 考试多批次及 HTTP 500 预热重试之间的节流间隔（测试中可覆写为 0）
+    static var examBatchPaceDelay: UInt64 = 1_100_000_000
+
+    static func isRateLimited(_ html: String) -> Bool {
+        html.contains("请不要过快点击")
+            || html.contains("点击过快")
+            || html.contains("操作过于频繁")
+    }
+
+    static func extractActionError(_ html: String) -> String? {
+        guard html.range(of: #"\bactionError\b"#, options: .regularExpression) != nil else {
+            return nil
+        }
+        if let inner = html.firstMatch(#"(?is)class\s*=\s*["'][^"']*\bui-state-error\b[^"']*["'][^>]*>([\s\S]*?)</div>"#) {
+            let text = inner.strippingTags
+                .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty { return text }
+        }
+        let spans = html.regexGroups(#"(?is)class\s*=\s*["'][^"']*\bactionError\b[^"']*["'][\s\S]{0,600}?<span[^>]*>([^<]+)</span>"#)
+            .compactMap { $0.first?.strippingTags.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return spans.first
+    }
+
     private func fetchHTML(url: URL, label: String) async throws -> (html: String, finalURL: URL) {
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await Net.session.data(from: url)
-        } catch {
-            EamsService.lastError = "\(label)请求失败：\(Net.describe(error))\(Net.redirectTrail)"
-            if EamsService.isRedirectLoop(error) { throw AppError.sessionExpired }
-            throw AppError.network(Net.describe(error))
+        let maxAttempts = Self.rateLimitRetryDelays.count + 1
+        for attempt in 0..<maxAttempts {
+            let data: Data
+            let response: URLResponse
+            do {
+                (data, response) = try await Net.session.data(from: url)
+            } catch {
+                EamsService.lastError = "\(label)请求失败：\(Net.describe(error))\(Net.redirectTrail)"
+                if EamsService.isRedirectLoop(error) { throw AppError.sessionExpired }
+                throw AppError.network(Net.describe(error))
+            }
+            let finalURL = response.url ?? url
+            let host = finalURL.host ?? ""
+            let html = String(data: data, encoding: .utf8) ?? ""
+            if host.contains("authserver") || html.contains("id=\"pwdEncryptSalt\"") {
+                throw AppError.sessionExpired
+            }
+            if html.contains("loginExt.action") || html.contains("name=\"password\"") {
+                EamsService.lastError = "\(label)回到了树维登录页"
+                throw AppError.sessionExpired
+            }
+            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                EamsService.lastError = "\(label)返回异常状态（HTTP \(http.statusCode)）"
+                throw AppError.network("\(label)服务器返回异常状态（HTTP \(http.statusCode)）")
+            }
+            if Self.isRateLimited(html) {
+                if attempt < Self.rateLimitRetryDelays.count {
+                    let delay = Self.rateLimitRetryDelays[attempt]
+                    if delay > 0 { try await Task.sleep(nanoseconds: delay) }
+                    continue
+                }
+                EamsService.lastError = "\(label)触发教务限流（请不要过快点击）"
+                throw AppError.network("教务系统提示操作过快，请稍后再试")
+            }
+            return (html, finalURL)
         }
-        let finalURL = response.url ?? url
-        let host = finalURL.host ?? ""
-        let html = String(data: data, encoding: .utf8) ?? ""
-        if host.contains("authserver") || html.contains("id=\"pwdEncryptSalt\"") {
-            throw AppError.sessionExpired
-        }
-        if html.contains("loginExt.action") || html.contains("name=\"password\"") {
-            EamsService.lastError = "\(label)回到了树维登录页"
-            throw AppError.sessionExpired
-        }
-        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            EamsService.lastError = "\(label)返回异常状态（HTTP \(http.statusCode)）"
-            throw AppError.network("\(label)服务器返回异常状态（HTTP \(http.statusCode)）")
-        }
-        return (html, finalURL)
+        throw AppError.network("教务系统提示操作过快，请稍后再试")
     }
 
     /// 若页面是「本科 / 微专业」等多项目外层壳页，自动切回首选项目（优先本科）并拉取 `!innerIndex.action` 内页。
@@ -449,26 +492,40 @@ struct EamsService {
             ("ids", ids)
         ]).utf8)
 
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await Net.session.data(for: request)
-        } catch {
-            EamsService.lastError = "课表接口请求失败：\(Net.describe(error))"
-            throw AppError.network(Net.describe(error))
-        }
-        let finalHost = response.url?.host ?? ""
-        let table = String(data: data, encoding: .utf8) ?? ""
-        EamsService.lastTableRaw = table
+        let maxAttempts = Self.rateLimitRetryDelays.count + 1
+        var table = ""
+        for attempt in 0..<maxAttempts {
+            let data: Data
+            let response: URLResponse
+            do {
+                (data, response) = try await Net.session.data(for: request)
+            } catch {
+                EamsService.lastError = "课表接口请求失败：\(Net.describe(error))"
+                throw AppError.network(Net.describe(error))
+            }
+            let finalHost = response.url?.host ?? ""
+            table = String(data: data, encoding: .utf8) ?? ""
+            EamsService.lastTableRaw = table
 
-        if finalHost.contains("authserver") || table.contains("id=\"pwdEncryptSalt\"") {
-            throw AppError.sessionExpired
-        }
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw AppError.network("课表服务器返回异常状态")
-        }
-        if table.contains("loginExt.action") || table.contains("name=\"password\"") {
-            throw AppError.sessionExpired
+            if finalHost.contains("authserver") || table.contains("id=\"pwdEncryptSalt\"") {
+                throw AppError.sessionExpired
+            }
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                throw AppError.network("课表服务器返回异常状态")
+            }
+            if table.contains("loginExt.action") || table.contains("name=\"password\"") {
+                throw AppError.sessionExpired
+            }
+            if Self.isRateLimited(table) {
+                if attempt < Self.rateLimitRetryDelays.count {
+                    let delay = Self.rateLimitRetryDelays[attempt]
+                    if delay > 0 { try await Task.sleep(nanoseconds: delay) }
+                    continue
+                }
+                EamsService.lastError = "课表接口触发教务限流（请不要过快点击）"
+                throw AppError.network("教务系统提示操作过快，请稍后再试")
+            }
+            break
         }
         guard table.range(of: #"var\s+unitCount\s*=\s*\d+"#, options: .regularExpression) != nil else {
             throw AppError.parseFailed
@@ -524,6 +581,9 @@ struct EamsService {
                 _ = try? await fetchHTML(url: warmURL, label: "考试会话预热")
             }
             setSemesterCookie(semesterID)
+            if Self.examBatchPaceDelay > 0 {
+                try await Task.sleep(nanoseconds: Self.examBatchPaceDelay)
+            }
             shell = try await examText(
                 path: "/eams/stdExamTable.action",
                 query: semesterQuery,
@@ -532,15 +592,15 @@ struct EamsService {
         }
         EamsService.lastExamShellRaw = shell
 
-        let batches = EamsService.parseExamBatches(shell)
-        // 0 = 全部；整批取不到就逐个批次再试一遍
-        var batchIDs = ["0"]
-        batchIDs += batches.map(\.id).filter { $0 != "0" }
+        let batchIDs = EamsService.orderedExamBatchIDs(from: shell)
 
         var lastTable = ""
         var validEmpty = false
         var lastError: Error?
-        for batch in batchIDs {
+        for (index, batch) in batchIDs.enumerated() {
+            if index > 0 && Self.examBatchPaceDelay > 0 {
+                try await Task.sleep(nanoseconds: Self.examBatchPaceDelay)
+            }
             var query = [URLQueryItem(name: "examBatch.id", value: batch)]
             query += semesterQuery
             let table: String
@@ -571,7 +631,12 @@ struct EamsService {
             case .empty:
                 validEmpty = true
             case .unrecognized:
-                lastError = AppError.parseFailed
+                if let actionMsg = EamsService.extractActionError(table) {
+                    EamsService.lastError = "考试表返回提示：\(actionMsg)"
+                    lastError = AppError.network("教务系统提示：\(actionMsg)")
+                } else {
+                    lastError = AppError.parseFailed
+                }
             }
         }
 
@@ -814,15 +879,48 @@ struct EamsService {
 
     /// 外壳页里的考试批次下拉
     static func parseExamBatches(_ html: String) -> [(id: String, name: String)] {
-        guard let block = html.firstMatch(#"<select[^>]*name="examBatch\.id"[^>]*>([\s\S]*?)</select>"#) else {
+        guard let block = html.firstMatch(#"(?is)<select[^>]*name\s*=\s*["']examBatch\.id["'][^>]*>([\s\S]*?)</select>"#) else {
             return []
         }
-        return block.regexGroups(#"<option[^>]*value="([0-9]+)"[^>]*>([^<]*)</option>"#)
+        return block.regexGroups(#"(?is)<option[^>]*value\s*=\s*["']([0-9]+)["'][^>]*>([^<]*)</option>"#)
             .compactMap { groups in
                 guard let id = groups.first, !id.isEmpty else { return nil }
                 let name = groups.count > 1 ? groups[1].strippingTags : ""
                 return (id: id, name: name)
             }
+    }
+
+    /// 计算请求批次顺序：下拉框含 "0" 时优先 "0"，否则优先 selected，绝不盲目强加不存在的 "0"。
+    static func orderedExamBatchIDs(from shell: String) -> [String] {
+        guard let block = shell.firstMatch(#"(?is)<select[^>]*name\s*=\s*["']examBatch\.id["'][^>]*>([\s\S]*?)</select>"#) else {
+            return ["0"]
+        }
+        let parsed: [(id: String, selected: Bool)] = block.regexGroups(#"(?is)<option\b([^>]*)>[^<]*</option>"#)
+            .compactMap { groups in
+                guard let attrs = groups.first,
+                      let id = attrs.firstMatch(#"(?i)\bvalue\s*=\s*["']([0-9]+)["']"#),
+                      !id.isEmpty else {
+                    return nil
+                }
+                let selected = attrs.range(of: #"(?i)\bselected\b"#, options: .regularExpression) != nil
+                return (id: id, selected: selected)
+            }
+        guard !parsed.isEmpty else { return ["0"] }
+
+        var ordered: [String] = []
+        func appendUnique(_ id: String) {
+            if !ordered.contains(id) { ordered.append(id) }
+        }
+        if parsed.contains(where: { $0.id == "0" }) {
+            appendUnique("0")
+        }
+        for item in parsed where item.selected {
+            appendUnique(item.id)
+        }
+        for item in parsed {
+            appendUnique(item.id)
+        }
+        return ordered
     }
 
     enum ExamParseResult: Equatable {

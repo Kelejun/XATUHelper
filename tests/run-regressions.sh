@@ -107,6 +107,14 @@ swiftc -module-cache-path "$build_dir/modules" \
   -o "$build_dir/graduate-parser"
 "$build_dir/graduate-parser"
 swiftc -module-cache-path "$build_dir/modules" \
+  XatuHelper/Models/Course.swift \
+  XatuHelper/Services/CookieVault.swift \
+  XatuHelper/Services/Crypto.swift \
+  XatuHelper/Services/CASService.swift \
+  tests/CookieAndAuthTests.swift \
+  -o "$build_dir/cookie-and-auth"
+"$build_dir/cookie-and-auth"
+swiftc -module-cache-path "$build_dir/modules" \
   XatuHelper/Models/Course.swift XatuHelper/Models/Exam.swift \
   XatuHelper/Models/TimetableEdit.swift XatuHelper/Models/PeriodSchedule.swift \
   XatuHelper/Models/ScheduleItem.swift XatuHelper/Services/ScheduleStore.swift \

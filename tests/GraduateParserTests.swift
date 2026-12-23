@@ -2,6 +2,7 @@ import Foundation
 
 // Stubs required by EamsService.swift when compiled standalone in regression tests.
 enum AppError: Error { case badURL, parseFailed, sessionExpired, network(String) }
+enum CASService { static var diagnosticDump: String { "" } }
 enum Net {
     static let session = URLSession(configuration: .ephemeral)
     static func describe(_ error: Error) -> String { error.localizedDescription }

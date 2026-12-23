@@ -2,6 +2,7 @@ import Foundation
 
 // Standalone parser tests: no campus requests are made.
 enum AppError: Error { case badURL, parseFailed, sessionExpired, network(String) }
+enum CASService { static var diagnosticDump: String { "" } }
 enum Net {
     static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
@@ -261,6 +262,8 @@ struct RepositoryRegressionTests {
         FixtureProtocol.handler = nil
 
         // 考试表异常页 / HTTP 500 必须抛错，不能静默返回空数组覆盖本地缓存
+        EamsService.rateLimitRetryDelays = [0, 0]
+        EamsService.examBatchPaceDelay = 0
         FixtureProtocol.handler = { req in
             switch req.url?.path {
             case "/eams/stdExamTable.action":
@@ -320,6 +323,134 @@ struct RepositoryRegressionTests {
         }
         let knownEmptyExams = try await EamsService().fetchExams(semesterID: "102")
         check(knownEmptyExams.isEmpty, "fetchExams accepts known empty exam notice")
+
+        // 下拉框不含 "0" 时不得强行请求 examBatch.id=0
+        var requestedExamQueries: [String] = []
+        FixtureProtocol.handler = { req in
+            let url = req.url!
+            if let q = url.query { requestedExamQueries.append("\(url.path)?\(q)") }
+            switch url.path {
+            case "/eams/stdExamTable.action":
+                return (200, #"<select name="examBatch.id"><option value="601">期末考试</option></select>"#)
+            case "/eams/stdExamTable!examTable.action":
+                return (200, "<tr><th>课程名称</th><th>考试时间</th><th>考场</th></tr><tr><td>操作系统</td><td>2027-01-10 09:00-11:00</td><td>教3-206</td></tr>")
+            default:
+                return (404, "")
+            }
+        }
+        let explicitBatchExams = try await EamsService().fetchExams(semesterID: "102")
+        check(explicitBatchExams.count == 1 && explicitBatchExams[0].course == "操作系统", "fetchExams fetches explicit batch without 0")
+        check(!requestedExamQueries.contains { $0.contains("examBatch.id=0") }, "fetchExams does not prepend missing batch 0")
+        check(requestedExamQueries.contains { $0.contains("examBatch.id=601") }, "fetchExams requests batch 601 directly")
+
+        // 下拉框不含 "0" 且存在 selected 时优先请求 selected
+        let selectedOrder = EamsService.orderedExamBatchIDs(
+            from: #"<select name='examBatch.id'><option value='601'>期中</option><option value='602' selected='selected'>期末</option></select>"#
+        )
+        check(selectedOrder == ["602", "601"], "orderedExamBatchIDs prefers selected option when 0 is absent")
+
+        // "0" 返回 500 且下一批次先触发真实限频 HTML 再返回表格时，自动退避重试成功
+        let rateLimitHTML = """
+        <div class="ui-widget" id="messages16848928631">
+        <div class="actionError">
+          <div class="ui-state-error ui-corner-all" style="padding: 0.3em 0.7em;">
+            <span class="ui-icon ui-icon-alert" style="float: left; margin-right: 0.3em;"></span>
+            <span>请不要过快点击</span>
+          </div>
+        </div>
+        </div>
+        """
+        check(EamsService.extractActionError(rateLimitHTML) == "请不要过快点击", "extractActionError extracts nested ui-state-error text")
+        var batch601Attempts = 0
+        FixtureProtocol.handler = { req in
+            let url = req.url!
+            let query = url.query ?? ""
+            switch url.path {
+            case "/eams/stdExamTable.action":
+                return (200, #"<select name="examBatch.id"><option value="0">全部</option><option value="601">期末</option></select>"#)
+            case "/eams/stdExamTable!examTable.action":
+                if query.contains("examBatch.id=0") {
+                    return (500, "<html>error</html>")
+                }
+                batch601Attempts += 1
+                if batch601Attempts == 1 {
+                    return (200, rateLimitHTML)
+                }
+                return (200, "<tr><th>课程名称</th><th>考试时间</th><th>考场</th></tr><tr><td>计算机网络</td><td>2027-01-11 14:00-16:00</td><td>教2-101</td></tr>")
+            default:
+                return (404, "")
+            }
+        }
+        let retriedExams = try await EamsService().fetchExams(semesterID: "102")
+        check(retriedExams.count == 1 && retriedExams[0].course == "计算机网络" && batch601Attempts == 2,
+              "fetchExams recovers after batch 0 HTTP 500 and single rate-limit response")
+
+        // 持续限频应抛出 AppError.network 而非 AppError.parseFailed
+        FixtureProtocol.handler = { req in
+            switch req.url?.path {
+            case "/eams/stdExamTable.action":
+                return (200, #"<select name="examBatch.id"><option value="601">期末</option></select>"#)
+            case "/eams/stdExamTable!examTable.action":
+                return (200, rateLimitHTML)
+            default:
+                return (404, "")
+            }
+        }
+        do {
+            _ = try await EamsService().fetchExams(semesterID: "102")
+            check(false, "fetchExams must fail on persistent rate limit")
+        } catch AppError.network(let message) {
+            check(message.contains("过快"), "persistent rate limit throws network error, not parseFailed")
+        } catch {
+            check(false, "persistent rate limit should throw AppError.network, got \(error)")
+        }
+
+        // 非限频的 actionError 应抛出 AppError.network 而非 AppError.parseFailed
+        let actionErrorHTML = """
+        <div class="actionError">
+          <div class="ui-state-error ui-corner-all">
+            <span class="ui-icon ui-icon-alert"></span>
+            <span>当前不在查询时间内</span>
+          </div>
+        </div>
+        """
+        FixtureProtocol.handler = { req in
+            switch req.url?.path {
+            case "/eams/stdExamTable.action":
+                return (200, #"<select name="examBatch.id"><option value="601">期末</option></select>"#)
+            case "/eams/stdExamTable!examTable.action":
+                return (200, actionErrorHTML)
+            default:
+                return (404, "")
+            }
+        }
+        do {
+            _ = try await EamsService().fetchExams(semesterID: "102")
+            check(false, "fetchExams must fail on actionError HTML")
+        } catch AppError.network(let message) {
+            check(message.contains("当前不在查询时间内"), "actionError surfaces server message as network error")
+        } catch {
+            check(false, "actionError should throw AppError.network, got \(error)")
+        }
+
+        // 考试页外壳触发一次限频时自动重试成功
+        var shellAttempts = 0
+        FixtureProtocol.handler = { req in
+            switch req.url?.path {
+            case "/eams/stdExamTable.action":
+                shellAttempts += 1
+                if shellAttempts == 1 { return (200, rateLimitHTML) }
+                return (200, #"<select name="examBatch.id"><option value="601">期末</option></select>"#)
+            case "/eams/stdExamTable!examTable.action":
+                return (200, "<tr><th>课程名称</th><th>考试时间</th><th>考场</th></tr><tr><td>数据库</td><td>2027-01-13 09:00-11:00</td><td>教1-202</td></tr>")
+            default:
+                return (404, "")
+            }
+        }
+        let shellRetriedExams = try await EamsService().fetchExams(semesterID: "102")
+        check(shellRetriedExams.count == 1 && shellAttempts == 2, "stdExamTable shell retries after single rate-limit page")
+        EamsService.rateLimitRetryDelays = [1_200_000_000, 2_200_000_000]
+        EamsService.examBatchPaceDelay = 1_100_000_000
         FixtureProtocol.handler = nil
 
         // 线上教室与实践占位课解析保留，由隐藏开关控制课表显示

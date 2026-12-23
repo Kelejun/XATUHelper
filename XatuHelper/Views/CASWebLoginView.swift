@@ -75,11 +75,14 @@ struct CASWebLoginView: UIViewRepresentable {
         webView.allowsBackForwardNavigationGestures = true
 
         CASService.recordDiagnostic("CASWebLoginView 打开 start=\(startURL.host ?? "?")\(startURL.path)")
+        CookieVault.sanitizePlainHTTPCookies()
 
-        // 先把陈旧的校园 cookie 清掉，免得带着过期会话反复弹回登录页
+        // 先把陈旧的校园会话 cookie 清掉（保留设备信任与语言 cookie），免得带着过期会话反复弹回登录页
         let store = webView.configuration.websiteDataStore.httpCookieStore
         store.getAllCookies { cookies in
-            let stale = cookies.filter { $0.domain.contains("xatu.edu.cn") }
+            let stale = cookies.filter {
+                $0.domain.contains("xatu.edu.cn") && !CASService.isPreservedDeviceCookie($0)
+            }
             guard !stale.isEmpty else {
                 DispatchQueue.main.async { webView.load(URLRequest(url: startURL)) }
                 return
@@ -154,10 +157,12 @@ struct CASWebLoginView: UIViewRepresentable {
             }
             let hasCapturedPass = !(creds?.password ?? "").isEmpty
             webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies in
+                CookieVault.sanitizePlainHTTPCookies()
                 let shared = cookies.filter { $0.domain.contains("xatu.edu.cn") }
                 for cookie in shared {
                     HTTPCookieStorage.shared.setCookie(cookie)
                 }
+                CookieVault.sanitizePlainHTTPCookies()
                 CASService.recordDiagnostic("CASWebLoginView 登录完成 cookies=\(shared.count) hasWebPassword=\(hasCapturedPass)")
                 DispatchQueue.main.async {
                     self.parent.onFinished(!shared.isEmpty, creds)

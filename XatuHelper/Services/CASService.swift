@@ -142,13 +142,100 @@ struct CASService {
         diagnosticLock.unlock()
     }
 
+    private static let sessionCookieNames: Set<String> = [
+        "CASTGC", "TGC", "JSESSIONID", "GSESSIONID", "SERVERNAME",
+        "SESSION", "ROUTE", "MOD_AUTH_CAS", "HAPPYVOYAGE",
+        "DATALOOK_REIMBURSEMENT_TOKEN"
+    ]
+
+    static func isPreservedDeviceCookie(_ cookie: HTTPCookie) -> Bool {
+        let domain = cookie.domain.lowercased()
+        guard domain.contains("authserver.xatu.edu.cn") || domain.contains(".xatu.edu.cn") else {
+            return false
+        }
+        let name = cookie.name.uppercased()
+        return name == "MULTIFACTOR_BROWSER_FINGERPRINT"
+            || name.contains("FINGERPRINT")
+            || name.contains("LOCALE")
+    }
+
+    private static func isCampusCookie(_ cookie: HTTPCookie) -> Bool {
+        let domain = cookie.domain.lowercased()
+        return domain.contains("xatu.edu.cn") || domain.contains("222.25.2.89")
+    }
+
+    private static func cookieMatchesHost(_ cookie: HTTPCookie, host: String) -> Bool {
+        let domain = cookie.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
+        let target = host.lowercased()
+        return target == domain || target.hasSuffix("." + domain)
+    }
+
+    static func clearTargetServiceSessionCookies(
+        for serviceURLString: String,
+        in storage: HTTPCookieStorage = .shared
+    ) {
+        CookieVault.sanitizePlainHTTPCookies(in: storage)
+        guard let targetHost = URL(string: serviceURLString)?.host?.lowercased(), !targetHost.isEmpty else {
+            return
+        }
+        for cookie in storage.cookies ?? []
+        where cookieMatchesHost(cookie, host: targetHost)
+            && !isPreservedDeviceCookie(cookie)
+            && cookie.name != "semester.id"
+            && sessionCookieNames.contains(cookie.name.uppercased()) {
+            storage.deleteCookie(cookie)
+        }
+    }
+
+    static func clearAuthSessionCookies(
+        service: String,
+        preserveGraduateCookies: Bool,
+        in storage: HTTPCookieStorage = .shared
+    ) {
+        CookieVault.sanitizePlainHTTPCookies(in: storage)
+        let targetHost = URL(string: service)?.host?.lowercased()
+        for cookie in storage.cookies ?? [] where isCampusCookie(cookie) {
+            let domain = cookie.domain.lowercased()
+            if preserveGraduateCookies && (domain.contains("yjsy.xatu.edu.cn") || domain == "222.25.2.89") {
+                continue
+            }
+            if isPreservedDeviceCookie(cookie) || cookie.name == "semester.id" {
+                continue
+            }
+            guard sessionCookieNames.contains(cookie.name.uppercased()) else { continue }
+            let isAuthCookie = cookieMatchesHost(cookie, host: "authserver.xatu.edu.cn")
+            let isTargetCookie = targetHost.map { cookieMatchesHost(cookie, host: $0) } ?? false
+            let isEamsCookie = !preserveGraduateCookies && cookieMatchesHost(cookie, host: "jwgl2018.xatu.edu.cn")
+            if isAuthCookie || isTargetCookie || isEamsCookie {
+                storage.deleteCookie(cookie)
+            }
+        }
+    }
+
+    static func clearAllCampusCookies(
+        preserveGraduateCookies: Bool,
+        preserveDeviceCookies: Bool = false,
+        in storage: HTTPCookieStorage = .shared
+    ) {
+        for cookie in storage.cookies ?? [] where isCampusCookie(cookie) {
+            let domain = cookie.domain.lowercased()
+            if preserveGraduateCookies && (domain.contains("yjsy.xatu.edu.cn") || domain == "222.25.2.89") {
+                continue
+            }
+            if preserveDeviceCookies && isPreservedDeviceCookie(cookie) {
+                continue
+            }
+            storage.deleteCookie(cookie)
+        }
+    }
+
     static var cookieSummary: String {
         let cookies = (HTTPCookieStorage.shared.cookies ?? [])
             .filter { $0.domain.contains("xatu.edu.cn") || $0.domain.contains("222.25.2.89") }
         guard !cookies.isEmpty else { return "(无)" }
         let items = cookies.map { cookie -> String in
             let exp = cookie.expiresDate.map { ISO8601DateFormatter().string(from: $0) } ?? "session"
-            return "\(cookie.domain):\(cookie.name)(exp=\(exp))"
+            return "\(cookie.domain)\(cookie.path):\(cookie.name)(exp=\(exp)\(cookie.isSecure ? ",secure" : ""))"
         }
         return items.joined(separator: ", ")
     }
@@ -185,6 +272,7 @@ struct CASService {
     /// 只拿现有的统一认证票据换一次票，不填密码。
     /// 浏览器就是这么做的：cookie 还在，CAS 直接 302 带 ticket 回来。
     static func silentRenew(service: String = service) async -> Bool {
+        clearTargetServiceSessionCookies(for: service)
         guard var components = URLComponents(string: loginPage) else { return false }
         components.queryItems = [URLQueryItem(name: "service", value: service)]
         guard let url = components.url else { return false }
@@ -212,13 +300,13 @@ struct CASService {
         service: String = Self.service,
         preserveGraduateCookies: Bool = false
     ) async throws {
-        _ = preserveGraduateCookies
+        Self.clearAuthSessionCookies(service: service, preserveGraduateCookies: preserveGraduateCookies)
         guard var components = URLComponents(string: Self.loginPage) else { throw AppError.badURL }
         components.queryItems = [URLQueryItem(name: "service", value: service)]
         guard let url = components.url else { throw AppError.badURL }
 
         Self.recordDiagnostic("cas.login 开始 GET service=\(service) cookies=[\(Self.cookieSummary)]")
-        let (pageData, pageResponse) = try await fetch(url)
+        let (pageData, pageResponse) = try await fetchWithRedirectRecovery(url, preserveGraduateCookies: preserveGraduateCookies)
         guard let html = String(data: pageData, encoding: .utf8) else {
             Self.recordDiagnostic("cas.login GET 响应不是 UTF-8 文本", isError: true)
             throw AppError.parseFailed
@@ -294,6 +382,20 @@ struct CASService {
             throw AppError.loginFailed(message)
         }
         Self.recordDiagnostic("cas.login POST 成功 status=\(postStatus) landed=\(Self.urlSummary(response.url))")
+    }
+
+    private func fetchWithRedirectRecovery(_ url: URL, preserveGraduateCookies: Bool) async throws -> (Data, URLResponse) {
+        do {
+            return try await Net.session.data(from: url)
+        } catch let error as NSError where error.domain == NSURLErrorDomain && error.code == NSURLErrorHTTPTooManyRedirects {
+            Self.recordDiagnostic("cas.login GET 触发重定向循环，清理校园 Cookie 后重试\(Net.redirectTrail)", isError: false)
+            Self.clearAllCampusCookies(preserveGraduateCookies: preserveGraduateCookies, preserveDeviceCookies: false)
+            return try await fetch(url)
+        } catch {
+            let desc = Net.describe(error)
+            Self.recordDiagnostic("cas.login GET 网络错误: \(desc)\(Net.redirectTrail)", isError: true)
+            throw AppError.network(desc)
+        }
     }
 
     private func fetch(_ url: URL) async throws -> (Data, URLResponse) {

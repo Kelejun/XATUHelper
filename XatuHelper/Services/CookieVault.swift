@@ -14,10 +14,20 @@ enum CookieVault {
     private static let service = "com.cell.XatuHelper.cookies"
     private static let account = "xatu"
     private static let domainKeyword = "xatu.edu.cn"
+    private static let plainHTTPDomains = ["jwgl2018.xatu.edu.cn", "yjsy.xatu.edu.cn", "222.25.2.89"]
     /// 给会话 cookie 补的过期时间，够长就行，服务端该失效还是会失效
     private static let pinLifetime: TimeInterval = 30 * 24 * 3600
 
-    private struct StoredCookie: Codable {
+    static func isPlainHTTPDomain(_ domain: String) -> Bool {
+        let normalized = domain.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            .lowercased()
+        return plainHTTPDomains.contains { host in
+            normalized == host || normalized.hasSuffix("." + host)
+        }
+    }
+
+    struct StoredCookie: Codable {
         var name: String
         var value: String
         var domain: String
@@ -25,6 +35,51 @@ enum CookieVault {
         var expires: Date?
         var isSecure: Bool
         var isHTTPOnly: Bool
+    }
+
+    static func makeRestoredCookie(from stored: StoredCookie, now: Date = Date()) -> (cookie: HTTPCookie, sanitizedSecure: Bool)? {
+        if let expires = stored.expires, expires <= now { return nil }
+        let plainHTTP = isPlainHTTPDomain(stored.domain)
+        var properties: [HTTPCookiePropertyKey: Any] = [
+            .name: stored.name,
+            .value: stored.value,
+            .domain: stored.domain,
+            .path: stored.path,
+            .expires: stored.expires ?? now.addingTimeInterval(pinLifetime),
+        ]
+        // Apple Foundation 中 .secure 只要传了非 nil 值（包括 "FALSE"）都会变成 isSecure = true，
+        // 明文 HTTP 域名绝不能设置 .secure，否则请求不带 Cookie 且 HTTP Set-Cookie 无法覆盖它。
+        if stored.isSecure && !plainHTTP {
+            properties[.secure] = "TRUE"
+        }
+        if stored.isHTTPOnly {
+            properties[.init("HttpOnly")] = "TRUE"
+        }
+        guard let cookie = HTTPCookie(properties: properties) else { return nil }
+        return (cookie, stored.isSecure && plainHTTP)
+    }
+
+    /// 清洗已被错误标成 Secure 的明文 HTTP 校园 Cookie，避免 HTTP 请求丢 Cookie 和重定向死循环。
+    static func sanitizePlainHTTPCookies(in storage: HTTPCookieStorage = .shared) {
+        let poisoned = (storage.cookies ?? []).filter { isPlainHTTPDomain($0.domain) && $0.isSecure }
+        for cookie in poisoned {
+            storage.deleteCookie(cookie)
+            var properties: [HTTPCookiePropertyKey: Any] = [
+                .name: cookie.name,
+                .value: cookie.value,
+                .domain: cookie.domain,
+                .path: cookie.path,
+            ]
+            if let expires = cookie.expiresDate {
+                properties[.expires] = expires
+            }
+            if cookie.isHTTPOnly {
+                properties[.init("HttpOnly")] = "TRUE"
+            }
+            if let fixed = HTTPCookie(properties: properties) {
+                storage.setCookie(fixed)
+            }
+        }
     }
 
     // MARK: - 对外
@@ -37,31 +92,26 @@ enum CookieVault {
 
     /// 冷启动时调一次，把上次存的 cookie 塞回去
     static func restore() {
+        sanitizePlainHTTPCookies()
         guard let data = load(), let cookies = try? JSONDecoder().decode([StoredCookie].self, from: data) else {
             return
         }
         let now = Date()
+        var migratedPoisonedCookie = false
         for stored in cookies {
-            // 自己记的过期时间都过了就别塞了，省得每次都拿死 cookie 去撞墙
-            if let expires = stored.expires, expires <= now { continue }
-            var properties: [HTTPCookiePropertyKey: Any] = [
-                .name: stored.name,
-                .value: stored.value,
-                .domain: stored.domain,
-                .path: stored.path,
-                .secure: stored.isSecure ? "TRUE" : "FALSE",
-            ]
-            if stored.isHTTPOnly {
-                properties[.init("HttpOnly")] = "TRUE"
+            guard let restored = makeRestoredCookie(from: stored, now: now) else { continue }
+            if restored.sanitizedSecure {
+                migratedPoisonedCookie = true
             }
-            properties[.expires] = stored.expires ?? now.addingTimeInterval(pinLifetime)
-            if let cookie = HTTPCookie(properties: properties) {
-                HTTPCookieStorage.shared.setCookie(cookie)
-            }
+            HTTPCookieStorage.shared.setCookie(restored.cookie)
+        }
+        if migratedPoisonedCookie {
+            save()
         }
     }
 
     static func save() {
+        sanitizePlainHTTPCookies()
         let cookies = liveCookies()
         guard !cookies.isEmpty else { return }
         let stored = cookies.map { cookie in
@@ -71,7 +121,7 @@ enum CookieVault {
                 domain: cookie.domain,
                 path: cookie.path,
                 expires: cookie.expiresDate ?? Date().addingTimeInterval(pinLifetime),
-                isSecure: cookie.isSecure,
+                isSecure: isPlainHTTPDomain(cookie.domain) ? false : cookie.isSecure,
                 isHTTPOnly: cookie.isHTTPOnly
             )
         }
@@ -91,20 +141,26 @@ enum CookieVault {
     // MARK: - 内部
 
     /// 把没有过期时间的会话 cookie 重设成有 Expires 的，系统才会持久化
-    private static func pin() {
+    static func pin(in storage: HTTPCookieStorage = .shared) {
+        sanitizePlainHTTPCookies(in: storage)
         let expiry = Date().addingTimeInterval(pinLifetime)
-        for cookie in liveCookies() where cookie.expiresDate == nil {
+        for cookie in liveCookies(in: storage) where cookie.expiresDate == nil {
             var properties = cookie.properties ?? [:]
+            // 必须移除 .discard，否则 HTTPCookie 会忽略 .expires 并保持 isSessionOnly = true
+            properties.removeValue(forKey: .discard)
+            if !cookie.isSecure || isPlainHTTPDomain(cookie.domain) {
+                properties.removeValue(forKey: .secure)
+            }
             properties[.expires] = expiry
             if let pinned = HTTPCookie(properties: properties) {
-                HTTPCookieStorage.shared.setCookie(pinned)
+                storage.setCookie(pinned)
             }
         }
     }
 
-    private static func liveCookies() -> [HTTPCookie] {
-        (HTTPCookieStorage.shared.cookies ?? [])
-            .filter { $0.domain.contains(domainKeyword) }
+    private static func liveCookies(in storage: HTTPCookieStorage = .shared) -> [HTTPCookie] {
+        (storage.cookies ?? [])
+            .filter { $0.domain.contains(domainKeyword) || $0.domain == "222.25.2.89" }
     }
 
     private static func write(_ data: Data) {
