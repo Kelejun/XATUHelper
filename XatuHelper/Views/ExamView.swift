@@ -107,22 +107,25 @@ struct ExamView: View {
         return leftStart == rightStart ? lhs.exam.time < rhs.exam.time : leftStart < rightStart
     }
 
-    private var isLoadingEmptyState: Bool {
-        (supportsOfficialExams && app.examsLoading) || (!supportsOfficialExams && app.chaoxingSyncing)
-    }
-
     private var showsStandaloneEmptyState: Bool {
-        mergedItems.isEmpty
-            && !isLoadingEmptyState
-            && (!supportsOfficialExams || app.examsError == nil)
-            && !(supportsOfficialExams && showDiagnostics)
+        mergedItems.isEmpty && !(supportsOfficialExams && showDiagnostics)
     }
 
     var body: some View {
         Group {
             if showsStandaloneEmptyState {
                 ScrollView {
-                    VStack(spacing: 0) {
+                    VStack(spacing: 12) {
+                        if supportsOfficialExams, let error = app.examsError {
+                            Label(error, systemImage: "exclamationmark.circle")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(12)
+                                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+                                .padding(.horizontal, 16)
+                                .padding(.top, 8)
+                        }
                         if !supportsOfficialExams, let bannerMessage = chaoxingBannerMessage {
                             chaoxingBannerButton(bannerMessage)
                                 .padding(12)
@@ -130,8 +133,22 @@ struct ExamView: View {
                                 .padding(.horizontal, 16)
                                 .padding(.top, 8)
                         }
-                        examEmptyStateView
-                            .padding(.top, 56)
+                        if supportsOfficialExams && app.examsLoading {
+                            HStack(spacing: 10) {
+                                ProgressView()
+                                Text("正在查考试安排…").foregroundStyle(.secondary)
+                            }
+                            .padding(.top, 64)
+                        } else if !supportsOfficialExams && app.chaoxingSyncing {
+                            HStack(spacing: 10) {
+                                ProgressView()
+                                Text(app.chaoxingSyncProgress ?? "正在同步学习通…").foregroundStyle(.secondary)
+                            }
+                            .padding(.top, 64)
+                        } else if !supportsOfficialExams || app.examsError == nil {
+                            examEmptyStateView
+                                .padding(.top, 56)
+                        }
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -287,7 +304,7 @@ struct ExamView: View {
         }
         .task {
             if supportsOfficialExams {
-                if !app.hasExamContext(effectiveSemesterID) || app.isStale(.exams) {
+                if app.exams.isEmpty || !app.hasExamContext(effectiveSemesterID) || app.isStale(.exams) {
                     await app.refreshExams(semesterID: effectiveSemesterID)
                 }
             } else if !app.isDemoMode && app.isChaoxingConnected {

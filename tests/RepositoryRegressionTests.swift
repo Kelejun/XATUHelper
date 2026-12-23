@@ -260,6 +260,68 @@ struct RepositoryRegressionTests {
         check(catalog.count == 1 && catalog[0].name == "编译原理", "fetchPlanCatalog resolves multi-project wrapper")
         FixtureProtocol.handler = nil
 
+        // 考试表异常页 / HTTP 500 必须抛错，不能静默返回空数组覆盖本地缓存
+        FixtureProtocol.handler = { req in
+            switch req.url?.path {
+            case "/eams/stdExamTable.action":
+                return (500, "<html>Internal Server Error</html>")
+            case "/eams/courseTableForStd.action":
+                return (200, "<html>warmed</html>")
+            default:
+                return (404, "")
+            }
+        }
+        do {
+            _ = try await EamsService().fetchExams(semesterID: "102")
+            check(false, "fetchExams must fail on HTTP 500 shell")
+        } catch {
+            check(true, "fetchExams rejects HTTP 500 shell")
+        }
+
+        FixtureProtocol.handler = { req in
+            switch req.url?.path {
+            case "/eams/stdExamTable.action":
+                return (200, #"<select name="examBatch.id"><option value="0">全部</option></select>"#)
+            case "/eams/stdExamTable!examTable.action":
+                return (200, "<html><body>系统维护中</body></html>")
+            default:
+                return (404, "")
+            }
+        }
+        do {
+            _ = try await EamsService().fetchExams(semesterID: "102")
+            check(false, "fetchExams must fail on unrecognized non-table HTML")
+        } catch {
+            check(true, "fetchExams rejects unrecognized HTML instead of returning empty")
+        }
+
+        FixtureProtocol.handler = { req in
+            switch req.url?.path {
+            case "/eams/stdExamTable.action":
+                return (200, #"<select name="examBatch.id"><option value="0">全部</option></select>"#)
+            case "/eams/stdExamTable!examTable.action":
+                return (200, "<table><tr><th>课程名称</th><th>考试时间</th><th>考场</th></tr></table>")
+            default:
+                return (404, "")
+            }
+        }
+        let validEmptyExams = try await EamsService().fetchExams(semesterID: "102")
+        check(validEmptyExams.isEmpty, "fetchExams accepts valid empty exam table")
+
+        FixtureProtocol.handler = { req in
+            switch req.url?.path {
+            case "/eams/stdExamTable.action":
+                return (200, #"<select name="examBatch.id"><option value="0">全部</option></select>"#)
+            case "/eams/stdExamTable!examTable.action":
+                return (200, "<div>本学期没有考试安排</div>")
+            default:
+                return (404, "")
+            }
+        }
+        let knownEmptyExams = try await EamsService().fetchExams(semesterID: "102")
+        check(knownEmptyExams.isEmpty, "fetchExams accepts known empty exam notice")
+        FixtureProtocol.handler = nil
+
         // 线上教室与实践占位课解析保留，由隐藏开关控制课表显示
         let mixedTimetableHTML = """
         <script>

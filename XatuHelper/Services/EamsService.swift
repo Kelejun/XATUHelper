@@ -261,6 +261,10 @@ struct EamsService {
             EamsService.lastError = "\(label)回到了树维登录页"
             throw AppError.sessionExpired
         }
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            EamsService.lastError = "\(label)返回异常状态（HTTP \(http.statusCode)）"
+            throw AppError.network("\(label)服务器返回异常状态（HTTP \(http.statusCode)）")
+        }
         return (html, finalURL)
     }
 
@@ -310,6 +314,20 @@ struct EamsService {
         for cookie in HTTPCookieStorage.shared.cookies ?? []
         where cookie.domain.contains("jwgl2018.xatu.edu.cn") && cookie.name == "semester.id" {
             HTTPCookieStorage.shared.deleteCookie(cookie)
+        }
+    }
+
+    private func setSemesterCookie(_ semesterID: String) {
+        let trimmed = semesterID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        clearSemesterCookie()
+        if let cookie = HTTPCookie(properties: [
+            .domain: "jwgl2018.xatu.edu.cn",
+            .path: "/eams",
+            .name: "semester.id",
+            .value: trimmed
+        ]) {
+            HTTPCookieStorage.shared.setCookie(cookie)
         }
     }
 
@@ -413,6 +431,7 @@ struct EamsService {
     /// 拉指定学期、指定类型的课表
     func fetchTable(kind: TableKind, ids: String, semesterID: String,
                     projectID: String = "") async throws -> TimetableParser.Parsed {
+        setSemesterCookie(semesterID)
         guard let url = URL(string: base + "/eams/courseTableForStd!courseTable.action") else {
             throw AppError.badURL
         }
@@ -485,15 +504,30 @@ struct EamsService {
     /// 这页是两层的：stdExamTable.action 只出外壳（批次下拉 + 学期表单 + 空的 contentDiv），
     /// 真正的表格由 bg.Go 再请求 stdExamTable!examTable.action?examBatch.id=0 填进去。
     func fetchExams(semesterID: String) async throws -> [ExamRecord] {
+        setSemesterCookie(semesterID)
         let semesterQuery = semesterID.isEmpty
             ? []
             : [URLQueryItem(name: "semester.id", value: semesterID)]
 
-        let shell = try await examText(
-            path: "/eams/stdExamTable.action",
-            query: semesterQuery,
-            label: "考试页外壳"
-        )
+        let shell: String
+        do {
+            shell = try await examText(
+                path: "/eams/stdExamTable.action",
+                query: semesterQuery,
+                label: "考试页外壳"
+            )
+        } catch AppError.network(let message) where message.contains("HTTP 500") {
+            // 冷启动或清空 semester.id Cookie 后，先预热课表会话再补设学期 Cookie 重试一次
+            if let warmURL = URL(string: base + "/eams/courseTableForStd.action") {
+                _ = try? await fetchHTML(url: warmURL, label: "考试会话预热")
+            }
+            setSemesterCookie(semesterID)
+            shell = try await examText(
+                path: "/eams/stdExamTable.action",
+                query: semesterQuery,
+                label: "考试页外壳"
+            )
+        }
         EamsService.lastExamShellRaw = shell
 
         let batches = EamsService.parseExamBatches(shell)
@@ -501,26 +535,47 @@ struct EamsService {
         var batchIDs = ["0"]
         batchIDs += batches.map(\.id).filter { $0 != "0" }
 
-        var collected: [ExamRecord] = []
         var lastTable = ""
+        var validEmpty = false
+        var lastError: Error?
         for batch in batchIDs {
             var query = [URLQueryItem(name: "examBatch.id", value: batch)]
             query += semesterQuery
-            let table = try await examText(
-                path: "/eams/stdExamTable!examTable.action",
-                query: query,
-                label: "考试表"
-            )
+            let table: String
+            do {
+                table = try await examText(
+                    path: "/eams/stdExamTable!examTable.action",
+                    query: query,
+                    label: "考试表"
+                )
+            } catch let error as AppError {
+                if case .sessionExpired = error { throw error }
+                lastError = error
+                continue
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                lastError = error
+                continue
+            }
             if !table.isEmpty { lastTable = table }
-            let parsed = EamsService.parseExams(table)
-            if !parsed.isEmpty {
-                collected += parsed
-                break
+            switch EamsService.parseExamsStrict(table) {
+            case .table(let parsed):
+                if !parsed.isEmpty {
+                    EamsService.lastExamRaw = lastTable
+                    return parsed
+                }
+                validEmpty = true
+            case .empty:
+                validEmpty = true
+            case .unrecognized:
+                lastError = AppError.parseFailed
             }
         }
 
         EamsService.lastExamRaw = lastTable
-        return collected
+        if validEmpty { return [] }
+        throw lastError ?? AppError.parseFailed
     }
 
     /// 统一的文字请求，顺便判掉登录页与多项目外层切换页
@@ -768,81 +823,105 @@ struct EamsService {
             }
     }
 
-    /// 「我的考试」是服务端直出的表格，按表头找列，认不出来就当没数据
-    static func parseExams(_ html: String) -> [ExamRecord] {
-        let rows = html.regexGroups(#"<tr[^>]*>([\s\S]*?)</tr>"#).compactMap { $0.first }
-        guard !rows.isEmpty else { return [] }
+    enum ExamParseResult: Equatable {
+        case table([ExamRecord])
+        case empty
+        case unrecognized
+    }
 
+    private static let knownEmptyExamMarkers = [
+        "没有考试安排", "暂无考试", "没有查询到", "未查询到",
+        "没有符合条件", "无符合条件", "暂无数据", "没有数据", "无数据"
+    ]
+
+    /// 严格解析考试表：区分「确认无考试」与「非预期异常页」，避免异常响应覆盖本地缓存
+    static func parseExamsStrict(_ html: String) -> ExamParseResult {
+        let rows = html.regexGroups(#"<tr[^>]*>([\s\S]*?)</tr>"#).compactMap { $0.first }
         let table = rows.map { row -> [String] in
             row.regexGroups(#"<t[dh][^>]*>([\s\S]*?)</t[dh]>"#)
                 .compactMap { $0.first }
                 .map { $0.strippingTags }
         }
 
-        guard let headerIndex = table.firstIndex(where: { row in
+        if let headerIndex = table.firstIndex(where: { row in
             row.contains { $0.contains("时间") || $0.contains("考场") }
-        }) else { return [] }
-
-        let header = table[headerIndex]
-        func column(_ keywords: [String]) -> Int? {
-            header.firstIndex { head in keywords.contains { head.contains($0) } }
-        }
-
-        // 表头里「课程名称」和「课程序号」都带"课程"，得分开认
-        let codeColumn = header.firstIndex { $0.contains("课程序号") || $0.contains("课程号") }
-        let courseColumn = header.firstIndex { $0.contains("课程名称") }
-            ?? column(["科目", "课程"])
-        let timeColumn = column(["时间", "日期"])
-        let roomColumn = column(["考场", "教室", "地点"])
-        let seatColumn = column(["座位"])
-        let noteColumn = column(["备注", "说明"])
-        let nameColumn = header.firstIndex { $0.contains("考试名称") }
-            ?? column(["考试名称", "名称", "考试"])
-
-        guard timeColumn != nil || roomColumn != nil else { return [] }
-
-        var result: [ExamRecord] = []
-        for (offset, row) in table[(headerIndex + 1)...].enumerated() {
-            guard row.count > 1 else { continue }
-            func cell(_ index: Int?) -> String {
-                guard let index, index < row.count else { return "" }
-                let value = row[index]
-                return (value == "-" || value == "—" || value == "--") ? "" : value
+        }) {
+            let header = table[headerIndex]
+            func column(_ keywords: [String]) -> Int? {
+                header.firstIndex { head in keywords.contains { head.contains($0) } }
             }
 
-            var time = cell(timeColumn)
-            // 有的版本时间不单独成列，整行只有一处带日期，就在整行里找
-            if ExamRecord.dateKey(in: time).isEmpty {
-                if let located = row.first(where: { !ExamRecord.dateKey(in: $0).isEmpty }) {
-                    time = located
+            // 表头里「课程名称」和「课程序号」都带"课程"，得分开认
+            let codeColumn = header.firstIndex { $0.contains("课程序号") || $0.contains("课程号") }
+            let courseColumn = header.firstIndex { $0.contains("课程名称") }
+                ?? column(["科目", "课程"])
+            let timeColumn = column(["时间", "日期"])
+            let roomColumn = column(["考场", "教室", "地点"])
+            let seatColumn = column(["座位"])
+            let noteColumn = column(["备注", "说明"])
+            let nameColumn = header.firstIndex { $0.contains("考试名称") }
+                ?? column(["考试名称", "名称", "考试"])
+
+            if timeColumn != nil || roomColumn != nil {
+                var result: [ExamRecord] = []
+                for (offset, row) in table[(headerIndex + 1)...].enumerated() {
+                    guard row.count > 1 else { continue }
+                    func cell(_ index: Int?) -> String {
+                        guard let index, index < row.count else { return "" }
+                        let value = row[index]
+                        return (value == "-" || value == "—" || value == "--") ? "" : value
+                    }
+
+                    var time = cell(timeColumn)
+                    // 有的版本时间不单独成列，整行只有一处带日期，就在整行里找
+                    if ExamRecord.dateKey(in: time).isEmpty {
+                        if let located = row.first(where: { !ExamRecord.dateKey(in: $0).isEmpty }) {
+                            time = located
+                        }
+                    }
+                    // 日期和时间分两列时，把钟点补上
+                    if !time.isEmpty && !time.contains(":") && !time.contains("："),
+                       let clock = row.first(where: { $0.range(of: #"\d{1,2}\s*[:：]\s*\d{2}"#, options: .regularExpression) != nil }),
+                       clock != time {
+                        time += " " + clock
+                    }
+                    let room = cell(roomColumn)
+                    if time.isEmpty && room.isEmpty { continue }
+
+                    let course = cell(courseColumn)
+                    let name = cell(nameColumn)
+
+                    result.append(
+                        ExamRecord(
+                            id: "\(offset)-\(course)-\(time)-\(room)",
+                            course: course,
+                            code: cell(codeColumn),
+                            name: name == course ? "" : name,
+                            time: time,
+                            room: room,
+                            seat: cell(seatColumn),
+                            note: cell(noteColumn)
+                        )
+                    )
                 }
+                return .table(result)
             }
-            // 日期和时间分两列时，把钟点补上
-            if !time.isEmpty && !time.contains(":") && !time.contains("："),
-               let clock = row.first(where: { $0.range(of: #"\d{1,2}\s*[:：]\s*\d{2}"#, options: .regularExpression) != nil }),
-               clock != time {
-                time += " " + clock
-            }
-            let room = cell(roomColumn)
-            if time.isEmpty && room.isEmpty { continue }
-
-            let course = cell(courseColumn)
-            let name = cell(nameColumn)
-
-            result.append(
-                ExamRecord(
-                    id: "\(offset)-\(course)-\(time)-\(room)",
-                    course: course,
-                    code: cell(codeColumn),
-                    name: name == course ? "" : name,
-                    time: time,
-                    room: room,
-                    seat: cell(seatColumn),
-                    note: cell(noteColumn)
-                )
-            )
         }
-        return result
+
+        let plain = html.strippingTags
+        if knownEmptyExamMarkers.contains(where: { plain.contains($0) })
+            || (plain.contains("没有") && plain.contains("考试")) {
+            return .empty
+        }
+        return .unrecognized
+    }
+
+    /// 「我的考试」是服务端直出的表格，按表头找列，认不出来就当没数据
+    static func parseExams(_ html: String) -> [ExamRecord] {
+        switch parseExamsStrict(html) {
+        case .table(let records): return records
+        case .empty, .unrecognized: return []
+        }
     }
 
     /// 拉指定学期的成绩。
@@ -851,6 +930,7 @@ struct EamsService {
     /// 外壳里的 semesterId 是教务自己的编号，可能和我们学期列表里的 id 不是一个体系，
     /// 所以先用外壳给的默认值，换学期时再用调用方传进来的 id。
     func fetchGrades(semesterID: String) async throws -> [GradeRecord] {
+        setSemesterCookie(semesterID)
         // 把学期带给外壳，外壳会把它的选择回显在 value:"…" 里，
         // 顺便完成一次"我们的学期编号 → 教务内部编号"的翻译
         let query = semesterID.isEmpty
