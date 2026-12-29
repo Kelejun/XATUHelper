@@ -562,8 +562,21 @@ struct DualSlotDetailSheet: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    summaryCard
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
                 participantSection(selection.first, blocks: selection.firstBlocks)
                 participantSection(selection.second, blocks: selection.secondBlocks)
+            }
+            .scrollContentBackground(.hidden)
+            .background {
+                ZStack(alignment: .top) {
+                    Color(.systemGroupedBackground)
+                        .ignoresSafeArea()
+                    XAmbientTopGlow(height: 150)
+                }
             }
             .navigationTitle("周\(selection.weekdayLabel) \(selection.periodText)")
             .navigationBarTitleDisplayMode(.inline)
@@ -573,6 +586,41 @@ struct DualSlotDetailSheet: View {
                 }
             }
         }
+    }
+
+    private var summaryCard: some View {
+        HStack(spacing: 12) {
+            summaryBadge(for: selection.first, isFree: selection.firstBlocks.isEmpty)
+            Divider()
+                .frame(height: 28)
+            summaryBadge(for: selection.second, isFree: selection.secondBlocks.isEmpty)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity)
+        .xCard(cornerRadius: XRadius.card)
+    }
+
+    private func summaryBadge(for participant: TimetableParticipant, isFree: Bool) -> some View {
+        let color = PeerPalette.color(for: participant.colorIndex)
+        let statusTint: Color = isFree ? Color(red: 0.12, green: 0.56, blue: 0.34) : color
+        return HStack(spacing: 8) {
+            Circle()
+                .fill(color)
+                .frame(width: 9, height: 9)
+            Text(participant.name)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Text(isFree ? "空闲" : "有课")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(statusTint)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(statusTint.opacity(0.14), in: Capsule())
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -630,6 +678,12 @@ struct GroupSlotDetailSheet: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    groupSummaryCard
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
+
                 if !run.freeParticipants.isEmpty {
                     Section("此时空闲（\(run.freeParticipants.count) 人）") {
                         ForEach(run.freeParticipants) { participant in
@@ -680,6 +734,14 @@ struct GroupSlotDetailSheet: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background {
+                ZStack(alignment: .top) {
+                    Color(.systemGroupedBackground)
+                        .ignoresSafeArea()
+                    XAmbientTopGlow(color: run.isAllFree ? .green : Color.accentColor, height: 150)
+                }
+            }
             .navigationTitle("周\(run.weekdayLabel) \(run.periodText)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -688,6 +750,49 @@ struct GroupSlotDetailSheet: View {
                 }
             }
         }
+    }
+
+    private var groupSummaryCard: some View {
+        let freeCount = run.freeParticipants.count
+        let busyCount = run.busyEntries.count
+        let tint: Color = run.isAllFree ? .green : Color.accentColor
+
+        return HStack(spacing: 12) {
+            XIconBadge(
+                systemName: run.isAllFree ? "checkmark.circle.fill" : "person.2.fill",
+                tint: tint,
+                size: 38
+            )
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(run.isAllFree ? "全员空闲" : "\(freeCount) 人空闲 · \(busyCount) 人有课")
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+
+                HStack(spacing: 5) {
+                    ForEach(run.freeParticipants.prefix(5)) { participant in
+                        Circle()
+                            .fill(PeerPalette.color(for: participant.colorIndex))
+                            .frame(width: 7, height: 7)
+                    }
+                    if !run.freeParticipants.isEmpty && !run.busyEntries.isEmpty {
+                        Text("/")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                    ForEach(run.busyEntries.prefix(5)) { entry in
+                        Circle()
+                            .fill(PeerPalette.color(for: entry.participant.colorIndex).opacity(0.45))
+                            .frame(width: 7, height: 7)
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .xCard(tint: run.isAllFree ? .green : nil, tintStrength: 0.08, cornerRadius: XRadius.card)
     }
 }
 

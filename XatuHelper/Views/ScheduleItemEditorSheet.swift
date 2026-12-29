@@ -653,8 +653,19 @@ struct ScheduleItemEditorSheet: View {
                                         .padding(.vertical, 7)
                                         .foregroundStyle(selected ? .white : .primary)
                                         .background(
-                                            selected ? optionColor : Color(.tertiarySystemFill),
+                                            selected ? optionColor : Color(.secondarySystemGroupedBackground),
                                             in: Capsule()
+                                        )
+                                        .overlay {
+                                            if !selected {
+                                                Capsule().strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
+                                            }
+                                        }
+                                        .shadow(
+                                            color: selected ? optionColor.opacity(0.24) : .clear,
+                                            radius: 5,
+                                            x: 0,
+                                            y: 2
                                         )
                                     }
                                     .buttonStyle(.plain)
@@ -667,7 +678,7 @@ struct ScheduleItemEditorSheet: View {
                     }
                 }
 
-                editorCard {
+                editorCard(tint: accent) {
                     HStack(spacing: 12) {
                         Image(systemName: kind.systemImage)
                             .font(.body.weight(.semibold))
@@ -828,18 +839,24 @@ struct ScheduleItemEditorSheet: View {
             .padding(.top, 12)
             .padding(.bottom, 28)
         }
-        .background(Color(.systemGroupedBackground))
+        .background {
+            ZStack(alignment: .top) {
+                Color(.systemGroupedBackground)
+                    .ignoresSafeArea()
+                XAmbientTopGlow(color: accent, secondaryColor: accent.opacity(0.45), height: 150)
+            }
+        }
         .scrollDismissesKeyboard(.interactively)
     }
 
-    private func editorCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+    private func editorCard<Content: View>(tint: Color? = nil, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .xCard(tint: tint, tintStrength: 0.08, cornerRadius: XRadius.card)
         .padding(.horizontal, 16)
     }
 
@@ -999,8 +1016,19 @@ struct ScheduleItemEditorSheet: View {
                         .padding(.vertical, 5)
                         .foregroundStyle(isSelected ? .white : .secondary)
                         .background(
-                            isSelected ? accent : Color(.tertiarySystemFill),
+                            isSelected ? accent : Color(.secondarySystemGroupedBackground),
                             in: Capsule()
+                        )
+                        .overlay {
+                            if !isSelected {
+                                Capsule().strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
+                            }
+                        }
+                        .shadow(
+                            color: isSelected ? accent.opacity(0.24) : .clear,
+                            radius: 5,
+                            x: 0,
+                            y: 2
                         )
                 }
                 .buttonStyle(.plain)

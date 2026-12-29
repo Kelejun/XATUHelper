@@ -285,10 +285,11 @@ struct TimetableView: View {
                 .frame(width: width)
                 .overlay(alignment: .top) {
                     if first.blocks.isEmpty && second.blocks.isEmpty {
-                        ContentUnavailableView(
-                            "这一周都没有课",
-                            systemImage: "calendar",
-                            description: Text("\(first.name)和\(second.name)在本周暂无课程安排")
+                        timetableEmptyState(
+                            icon: "calendar",
+                            tint: Color.accentColor,
+                            title: "这一周都没有课",
+                            message: "\(first.name)和\(second.name)在本周暂无课程安排"
                         )
                         .frame(height: visibleHeight)
                     }
@@ -320,30 +321,32 @@ struct TimetableView: View {
                             if single.isSelf && app.isLoading {
                                 ProgressView()
                             } else if single.isSelf && app.isStandaloneMode && app.occurrences.isEmpty {
-                                ContentUnavailableView {
-                                    Label("还没有课程", systemImage: "calendar.badge.plus")
-                                } description: {
-                                    Text("从教务系统一键导入，或点击右上角 + 手动添加课程")
-                                } actions: {
-                                    Button("从教务系统导入") {
-                                        showUniversalImport = true
-                                    }
-                                    .buttonStyle(.borderedProminent)
+                                timetableEmptyState(
+                                    icon: "calendar.badge.plus",
+                                    tint: Color.accentColor,
+                                    title: "还没有课程",
+                                    message: "从教务系统一键导入，或点击右上角 + 手动添加课程"
+                                ) {
+                                    VStack(spacing: 10) {
+                                        Button("从教务系统导入") {
+                                            showUniversalImport = true
+                                        }
+                                        .buttonStyle(.borderedProminent)
 
-                                    Button("手动添加课程") {
-                                        showAddCourse = true
+                                        Button("手动添加课程") {
+                                            showAddCourse = true
+                                        }
+                                        .buttonStyle(.bordered)
                                     }
-                                    .buttonStyle(.bordered)
                                 }
                             } else {
-                                ContentUnavailableView(
-                                    single.isSelf ? "这一周没有课" : "\(single.name)这一周没有课",
-                                    systemImage: "calendar",
-                                    description: Text(
-                                        single.isSelf
-                                            ? "翻到别的周看看，或者在设置里校正周次"
-                                            : (manualPeer != nil ? "点右上角 + 为\(single.name)添加课程，或翻到别的周看看" : "翻到别的周看看")
-                                    )
+                                timetableEmptyState(
+                                    icon: "calendar",
+                                    tint: Color.accentColor,
+                                    title: single.isSelf ? "这一周没有课" : "\(single.name)这一周没有课",
+                                    message: single.isSelf
+                                        ? "翻到别的周看看，或者在设置里校正周次"
+                                        : (manualPeer != nil ? "点右上角 + 为\(single.name)添加课程，或翻到别的周看看" : "翻到别的周看看")
                                 )
                             }
                         }
@@ -792,6 +795,40 @@ struct TimetableView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
+    }
+
+    private func timetableEmptyState(
+        icon: String,
+        tint: Color,
+        title: String,
+        message: String
+    ) -> some View {
+        timetableEmptyState(icon: icon, tint: tint, title: title, message: message) { EmptyView() }
+    }
+
+    private func timetableEmptyState<Actions: View>(
+        icon: String,
+        tint: Color,
+        title: String,
+        message: String,
+        @ViewBuilder actions: () -> Actions
+    ) -> some View {
+        VStack(spacing: 12) {
+            XIconBadge(systemName: icon, tint: tint, size: 52)
+            VStack(spacing: 5) {
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                Text(message)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 28)
+            }
+            actions()
+                .padding(.top, 4)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

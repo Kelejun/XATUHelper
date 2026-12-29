@@ -66,6 +66,7 @@ struct WeekGrid: View {
                         ZStack(alignment: .topLeading) {
                             gridLines(dayWidth: dayWidth, rowHeight: rowHeight, height: gridHeight, count: drawnPeriods)
                             blockLayer(dayWidth: dayWidth, rowHeight: rowHeight)
+                            currentTimeIndicator(dayWidth: dayWidth, rowHeight: rowHeight, count: drawnPeriods)
                         }
                         .frame(width: gridWidth, height: gridHeight, alignment: .topLeading)
                         .clipped()
@@ -291,6 +292,59 @@ struct WeekGrid: View {
             }
         }
         .buttonStyle(XCardPressStyle())
+    }
+
+    private func currentTimeIndicator(dayWidth: CGFloat, rowHeight: CGFloat, count: Int) -> some View {
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            if let todayIndex = (0..<dayCount).first(where: { index in
+                date(at: index).map { Calendar.current.isDate($0, inSameDayAs: context.date) } ?? false
+            }),
+               let yOffset = currentTimeYOffset(for: context.date, rowHeight: rowHeight, maxPeriod: count) {
+                HStack(spacing: 0) {
+                    Circle()
+                        .fill(Color.accentColor)
+                        .frame(width: 6, height: 6)
+                        .overlay {
+                            Circle().stroke(Color(.systemBackground), lineWidth: 1)
+                        }
+                    Rectangle()
+                        .fill(Color.accentColor)
+                        .frame(height: 1.5)
+                }
+                .frame(width: dayWidth, alignment: .leading)
+                .offset(x: CGFloat(todayIndex) * dayWidth, y: yOffset - 3)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private func currentTimeYOffset(for now: Date, rowHeight: CGFloat, maxPeriod: Int) -> CGFloat? {
+        let slots = periodSchedule.slots.prefix(maxPeriod)
+        guard let firstSlot = slots.first,
+              let firstStart = PeriodScheduleConfig.parseMinutes(firstSlot.start) else {
+            return nil
+        }
+
+        let comps = Calendar.current.dateComponents([.hour, .minute], from: now)
+        let nowMinutes = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
+        guard nowMinutes >= firstStart else { return nil }
+
+        for (index, slot) in slots.enumerated() {
+            guard let startMin = PeriodScheduleConfig.parseMinutes(slot.start),
+                  let endMin = PeriodScheduleConfig.parseMinutes(slot.end),
+                  endMin > startMin else {
+                continue
+            }
+            if nowMinutes < startMin {
+                return CGFloat(index) * rowHeight
+            }
+            if nowMinutes <= endMin {
+                let progress = CGFloat(nowMinutes - startMin) / CGFloat(endMin - startMin)
+                return (CGFloat(index) + progress) * rowHeight
+            }
+        }
+        return nil
     }
 
     @ViewBuilder

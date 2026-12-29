@@ -437,11 +437,12 @@ struct ScheduleView: View {
     private var dayStreamContent: some View {
         if dataIndex.activeDays.isEmpty {
             ScrollView {
-                ContentUnavailableView {
-                    Label("暂无日程安排", systemImage: "calendar")
-                } description: {
-                    Text("有课、考试、日程或截止任务时会自动展示在这里")
-                } actions: {
+                scheduleEmptyState(
+                    icon: "calendar",
+                    tint: Color.accentColor,
+                    title: "暂无日程安排",
+                    message: "有课、考试、日程或截止任务时会自动展示在这里"
+                ) {
                     Button {
                         editingItem = nil
                         editorInitialDate = selectedDate
@@ -455,7 +456,7 @@ struct ScheduleView: View {
                     }
                     .buttonStyle(.borderedProminent)
                 }
-                .padding(.top, 56)
+                .padding(.top, 64)
             }
             .refreshable {
                 if app.isChaoxingConnected {
@@ -546,11 +547,12 @@ struct ScheduleView: View {
                             .padding(.horizontal, 16)
                             .padding(.top, 8)
                     }
-                    ContentUnavailableView {
-                        Label("暂无待办", systemImage: "checkmark.seal")
-                    } description: {
-                        Text("点击右上角 + 添加作业、线上考试或线上学习截止提醒")
-                    } actions: {
+                    scheduleEmptyState(
+                        icon: "checkmark.seal.fill",
+                        tint: .green,
+                        title: "暂无待办",
+                        message: "点击右上角 + 添加作业、线上考试或线上学习截止提醒"
+                    ) {
                         VStack(spacing: 10) {
                             Button {
                                 editingItem = nil
@@ -579,7 +581,7 @@ struct ScheduleView: View {
                             }
                         }
                     }
-                    .padding(.top, 56)
+                    .padding(.top, 64)
                 }
             } else {
                 ScrollView {
@@ -627,8 +629,22 @@ struct ScheduleView: View {
                         Divider()
                             .padding(.leading, 34)
                     }
-                    deadlineRow(item)
-                        .padding(.vertical, 6)
+                    DeadlineSwipeRow(
+                        showsPostpone: !isDisplayCompleted(item),
+                        onPostpone: {
+                            withAnimation(.spring(response: 0.34, dampingFraction: 0.85)) {
+                                app.postponeScheduleItemDeadline(id: item.id, byDays: 1)
+                            }
+                        },
+                        onDelete: {
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
+                                app.deleteScheduleItem(id: item.id)
+                            }
+                        }
+                    ) {
+                        deadlineRow(item)
+                            .padding(.vertical, 6)
+                    }
                 }
             }
         }
@@ -677,8 +693,18 @@ struct ScheduleView: View {
                             Divider()
                                 .padding(.leading, 34)
                         }
-                        deadlineRow(item)
-                            .padding(.vertical, 6)
+                        DeadlineSwipeRow(
+                            showsPostpone: false,
+                            onPostpone: {},
+                            onDelete: {
+                                withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
+                                    app.deleteScheduleItem(id: item.id)
+                                }
+                            }
+                        ) {
+                            deadlineRow(item)
+                                .padding(.vertical, 6)
+                        }
                     }
                 }
                 .transition(.opacity.combined(with: .move(edge: .top)))
@@ -688,6 +714,31 @@ struct ScheduleView: View {
         .padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .xCard(cornerRadius: XRadius.card)
+    }
+
+    private func scheduleEmptyState<Actions: View>(
+        icon: String,
+        tint: Color,
+        title: String,
+        message: String,
+        @ViewBuilder actions: () -> Actions
+    ) -> some View {
+        VStack(spacing: 12) {
+            XIconBadge(systemName: icon, tint: tint, size: 52)
+            VStack(spacing: 5) {
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                Text(message)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 28)
+            }
+            actions()
+                .padding(.top, 4)
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private func urgencyIconName(for urgency: ScheduleAggregator.DeadlineUrgency) -> String {
@@ -1845,6 +1896,104 @@ private struct ScheduleBadgePill: View {
             .padding(.horizontal, 7)
             .padding(.vertical, 2.5)
             .background(tint.opacity(0.14), in: Capsule())
+    }
+}
+
+private struct DeadlineSwipeRow<Content: View>: View {
+    let showsPostpone: Bool
+    let onPostpone: () -> Void
+    let onDelete: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    @State private var offsetX: CGFloat = 0
+    @State private var isOpen = false
+
+    private var revealWidth: CGFloat {
+        showsPostpone ? 116 : 62
+    }
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            if offsetX < -4 {
+                HStack(spacing: 6) {
+                    if showsPostpone {
+                        Button {
+                            closeRow()
+                            onPostpone()
+                        } label: {
+                            VStack(spacing: 2) {
+                                Image(systemName: "calendar.badge.plus")
+                                    .font(.system(size: 13, weight: .semibold))
+                                Text("+1天")
+                                    .font(.system(size: 10, weight: .medium))
+                            }
+                            .foregroundStyle(.white)
+                            .frame(width: 50, height: 44)
+                            .background(Color.orange, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    Button {
+                        closeRow()
+                        onDelete()
+                    } label: {
+                        Image(systemName: "trash.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 50, height: 44)
+                            .background(Color.red, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.trailing, 2)
+                .transition(.opacity)
+            }
+
+            content()
+                .background(offsetX < -1 ? Color(.secondarySystemGroupedBackground) : Color.clear)
+                .offset(x: offsetX)
+                .simultaneousGesture(
+                    TapGesture().onEnded {
+                        if isOpen { closeRow() }
+                    }
+                )
+                .gesture(
+                    DragGesture(minimumDistance: 18, coordinateSpace: .local)
+                        .onChanged { value in
+                            let dx = value.translation.width
+                            let dy = value.translation.height
+                            guard abs(dx) > abs(dy) * 1.4 else { return }
+                            let base = isOpen ? -revealWidth : 0
+                            offsetX = min(0, max(-revealWidth - 18, base + dx))
+                        }
+                        .onEnded { value in
+                            let dx = value.translation.width
+                            let dy = value.translation.height
+                            guard abs(dx) > abs(dy) * 1.4 else {
+                                if isOpen { closeRow() }
+                                return
+                            }
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                                if offsetX < -revealWidth * 0.45 {
+                                    offsetX = -revealWidth
+                                    isOpen = true
+                                } else {
+                                    offsetX = 0
+                                    isOpen = false
+                                }
+                            }
+                        }
+                )
+        }
+        .clipped()
+    }
+
+    private func closeRow() {
+        withAnimation(.spring(response: 0.26, dampingFraction: 0.85)) {
+            offsetX = 0
+            isOpen = false
+        }
     }
 }
 
