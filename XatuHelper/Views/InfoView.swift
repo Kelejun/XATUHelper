@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// 校园服务入口：手机使用「常用置顶 + 分组大卡四列宫格 + 底部网页胶囊」，iPad 使用分组服务列表。
 struct InfoView: View {
@@ -173,6 +174,9 @@ struct InfoView: View {
     }
 
     @AppStorage("campus_pinned_entries_v1") private var pinnedRaw: String = ""
+    @State private var pinnedList: [Entry] = []
+    @State private var didLoadPinned = false
+    @State private var draggingEntry: Entry?
     @State private var isEditingPins = false
     @State private var searchText = ""
 
@@ -216,6 +220,10 @@ struct InfoView: View {
     }
 
     private var pinnedEntries: [Entry] {
+        didLoadPinned ? pinnedList : computePinnedEntries()
+    }
+
+    private func computePinnedEntries() -> [Entry] {
         if pinnedRaw.isEmpty {
             return defaultPinnedEntries
         }
@@ -235,26 +243,48 @@ struct InfoView: View {
         return result
     }
 
+    private func loadPinnedEntries(force: Bool = false) {
+        if didLoadPinned && !force { return }
+        pinnedList = computePinnedEntries()
+        didLoadPinned = true
+    }
+
+    private func persistPinnedEntries() {
+        pinnedRaw = pinnedList.isEmpty
+            ? Self.nonePinnedToken
+            : pinnedList.map(\.rawValue).joined(separator: ",")
+    }
+
     private func isPinned(_ entry: Entry) -> Bool {
         pinnedEntries.contains(entry)
     }
 
     private func togglePin(_ entry: Entry) {
-        var current = pinnedEntries
+        if !didLoadPinned { loadPinnedEntries() }
         let generator = UIImpactFeedbackGenerator(style: .light)
         generator.impactOccurred()
 
-        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-            if let index = current.firstIndex(of: entry) {
-                current.remove(at: index)
-                pinnedRaw = current.isEmpty
-                    ? Self.nonePinnedToken
-                    : current.map(\.rawValue).joined(separator: ",")
-            } else if current.count < Self.maxPinnedCount {
-                current.append(entry)
-                pinnedRaw = current.map(\.rawValue).joined(separator: ",")
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+            if let index = pinnedList.firstIndex(of: entry) {
+                pinnedList.remove(at: index)
+            } else if pinnedList.count < Self.maxPinnedCount {
+                pinnedList.append(entry)
             }
         }
+        persistPinnedEntries()
+    }
+
+    private func movePinnedToFront(_ entry: Entry) {
+        if !didLoadPinned { loadPinnedEntries() }
+        guard let index = pinnedList.firstIndex(of: entry), index > 0 else { return }
+        let generator = UISelectionFeedbackGenerator()
+        generator.selectionChanged()
+
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+            let item = pinnedList.remove(at: index)
+            pinnedList.insert(item, at: 0)
+        }
+        persistPinnedEntries()
     }
 
     private var trimmedQuery: String {
@@ -352,6 +382,17 @@ struct InfoView: View {
                     dismissButton: .default(Text("好"))
                 )
             }
+            .onAppear {
+                loadPinnedEntries()
+            }
+            .onChange(of: app.isGraduateMode) { _, _ in
+                loadPinnedEntries(force: true)
+            }
+            .onChange(of: isEditingPins) { _, editing in
+                if !editing {
+                    draggingEntry = nil
+                }
+            }
         }
     }
 
@@ -391,6 +432,12 @@ struct InfoView: View {
         .padding(.bottom, 28)
         .frame(maxWidth: 1080)
         .frame(maxWidth: .infinity)
+        .animation(.spring(response: 0.34, dampingFraction: 0.82), value: pinnedList)
+        .animation(.spring(response: 0.28, dampingFraction: 0.85), value: isEditingPins)
+        .onDrop(of: [.text], isTargeted: nil) { _ in
+            draggingEntry = nil
+            return false
+        }
     }
 
     private var pinnedSection: some View {
@@ -419,18 +466,22 @@ struct InfoView: View {
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.vertical, 16)
                     .xCard(cornerRadius: XRadius.card)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else {
                 LazyVGrid(columns: pinnedColumns, spacing: 14) {
                     ForEach(pinnedEntries) { entry in
                         pinnedCard(entry)
                     }
                 }
+                .animation(.spring(response: 0.34, dampingFraction: 0.82), value: pinnedList)
+                .animation(.spring(response: 0.28, dampingFraction: 0.85), value: isEditingPins)
 
                 if isEditingPins {
-                    Text("点击下方图标可加入或移出常用（最多 \(Self.maxPinnedCount) 项）")
+                    Text("拖动常用卡片可排序，点击下方图标可增减（最多 \(Self.maxPinnedCount) 项）")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .padding(.leading, 4)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
         }
@@ -456,29 +507,59 @@ struct InfoView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+
+            if isEditingPins {
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 13)
         .frame(maxWidth: .infinity, alignment: .leading)
         .xCard(tint: entry.tint, tintStrength: 0.08, cornerRadius: XRadius.card)
+        .opacity(draggingEntry == entry ? 0.55 : 1)
         .overlay(alignment: .topTrailing) {
             if isEditingPins {
-                Image(systemName: "minus.circle.fill")
-                    .font(.system(size: 18))
-                    .foregroundStyle(.white, .red)
-                    .offset(x: 4, y: -4)
-                    .transition(.scale.combined(with: .opacity))
+                Button {
+                    togglePin(entry)
+                } label: {
+                    Image(systemName: "minus.circle.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(.white, .red)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .offset(x: 7, y: -7)
+                .accessibilityLabel("移出常用 \(entry.title)")
+                .transition(.scale.combined(with: .opacity))
             }
         }
 
         if isEditingPins {
-            Button {
-                togglePin(entry)
-            } label: {
-                content
-            }
-            .buttonStyle(XCardPressStyle())
-            .accessibilityLabel("移出常用 \(entry.title)")
+            content
+                .onDrag {
+                    draggingEntry = entry
+                    return NSItemProvider(object: entry.rawValue as NSString)
+                }
+                .onDrop(
+                    of: [.text],
+                    delegate: PinnedEntryDropDelegate(
+                        target: entry,
+                        items: $pinnedList,
+                        dragging: $draggingEntry,
+                        onReorder: persistPinnedEntries
+                    )
+                )
+                .transition(
+                    .asymmetric(
+                        insertion: .scale(scale: 0.86).combined(with: .opacity),
+                        removal: .scale(scale: 0.82).combined(with: .opacity)
+                    )
+                )
         } else {
             entryControl(entry) {
                 content
@@ -487,6 +568,12 @@ struct InfoView: View {
             .contextMenu {
                 pinContextMenu(for: entry)
             }
+            .transition(
+                .asymmetric(
+                    insertion: .scale(scale: 0.86).combined(with: .opacity),
+                    removal: .scale(scale: 0.82).combined(with: .opacity)
+                )
+            )
         }
     }
 
@@ -543,6 +630,8 @@ struct InfoView: View {
         }
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
+        .animation(.spring(response: 0.28, dampingFraction: 0.82), value: pinnedList)
+        .animation(.spring(response: 0.28, dampingFraction: 0.82), value: isEditingPins)
 
         if isEditingPins {
             Button {
@@ -676,7 +765,21 @@ struct InfoView: View {
 
     @ViewBuilder
     private func pinContextMenu(for entry: Entry) -> some View {
-        if isPinned(entry) {
+        if let index = pinnedEntries.firstIndex(of: entry) {
+            if index > 0 {
+                Button {
+                    movePinnedToFront(entry)
+                } label: {
+                    Label("移到最前", systemImage: "arrow.up.to.line")
+                }
+            }
+            Button {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                    isEditingPins = true
+                }
+            } label: {
+                Label("管理常用与排序", systemImage: "arrow.up.arrow.down")
+            }
             Button(role: .destructive) {
                 togglePin(entry)
             } label: {
@@ -688,6 +791,42 @@ struct InfoView: View {
             } label: {
                 Label("置顶到常用", systemImage: "star")
             }
+        }
+    }
+
+    private struct PinnedEntryDropDelegate: DropDelegate {
+        let target: Entry
+        @Binding var items: [Entry]
+        @Binding var dragging: Entry?
+        let onReorder: () -> Void
+
+        func dropEntered(info: DropInfo) {
+            guard let dragging,
+                  dragging != target,
+                  let fromIndex = items.firstIndex(of: dragging),
+                  let toIndex = items.firstIndex(of: target) else {
+                return
+            }
+
+            let generator = UISelectionFeedbackGenerator()
+            generator.selectionChanged()
+
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) {
+                items.move(
+                    fromOffsets: IndexSet(integer: fromIndex),
+                    toOffset: toIndex > fromIndex ? toIndex + 1 : toIndex
+                )
+            }
+            onReorder()
+        }
+
+        func dropUpdated(info: DropInfo) -> DropProposal? {
+            DropProposal(operation: .move)
+        }
+
+        func performDrop(info: DropInfo) -> Bool {
+            dragging = nil
+            return true
         }
     }
 
