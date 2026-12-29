@@ -28,13 +28,14 @@ struct XCardModifier: ViewModifier {
 
                     if let tint {
                         shape.fill(
-                            LinearGradient(
+                            RadialGradient(
                                 stops: [
-                                    .init(color: tint.opacity(isDark ? tintStrength * 1.15 : tintStrength), location: 0),
-                                    .init(color: tint.opacity(0), location: 0.62)
+                                    .init(color: tint.opacity(isDark ? tintStrength * 1.1 : tintStrength * 0.52), location: 0),
+                                    .init(color: tint.opacity(0), location: 1)
                                 ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
+                                center: .topLeading,
+                                startRadius: 0,
+                                endRadius: 150
                             )
                         )
                     }
@@ -46,10 +47,10 @@ struct XCardModifier: ViewModifier {
                         LinearGradient(
                             stops: [
                                 .init(
-                                    color: (tint ?? .white).opacity(tint == nil ? 0.14 : 0.28),
+                                    color: (tint ?? .white).opacity(tint == nil ? 0.15 : 0.24),
                                     location: 0
                                 ),
-                                .init(color: Color.white.opacity(0.03), location: 1)
+                                .init(color: Color.white.opacity(0.04), location: 1)
                             ],
                             startPoint: .top,
                             endPoint: .bottom
@@ -60,8 +61,9 @@ struct XCardModifier: ViewModifier {
                     shape.strokeBorder(
                         LinearGradient(
                             stops: [
-                                .init(color: Color.white.opacity(0.8), location: 0),
-                                .init(color: Color.clear, location: 0.35)
+                                .init(color: Color.white.opacity(0.95), location: 0),
+                                .init(color: Color.black.opacity(0.02), location: 0.45),
+                                .init(color: Color.black.opacity(0.055), location: 1)
                             ],
                             startPoint: .top,
                             endPoint: .bottom
@@ -71,14 +73,14 @@ struct XCardModifier: ViewModifier {
                 }
             }
             .shadow(
-                color: isDark ? .clear : (tint ?? .black).opacity(tint == nil ? 0.05 : 0.08),
-                radius: 14,
+                color: isDark ? .clear : .black.opacity(0.04),
+                radius: 12,
                 x: 0,
-                y: 6
+                y: 4
             )
             .shadow(
-                color: isDark ? .clear : .black.opacity(0.03),
-                radius: 2,
+                color: isDark ? .clear : .black.opacity(0.025),
+                radius: 1.5,
                 x: 0,
                 y: 1
             )
@@ -107,26 +109,25 @@ struct XCardPressStyle: ButtonStyle {
     }
 }
 
-/// 实心渐变圆角方形图标徽章（贴近系统「设置」的原生质感）
+/// 轻盈的语义色浅底圆角方形 SF Symbol 徽章
 struct XIconBadge: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let systemName: String
     let tint: Color
     var size: CGFloat = 26
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: size * 0.30, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: size * 0.32, style: .continuous)
+        let isDark = colorScheme == .dark
         Image(systemName: systemName)
-            .font(.system(size: size * 0.50, weight: .semibold))
-            .foregroundStyle(.white)
+            .font(.system(size: size * 0.52, weight: .semibold))
+            .foregroundStyle(tint)
             .frame(width: size, height: size)
-            .background(
-                LinearGradient(
-                    colors: [tint.opacity(0.82), tint],
-                    startPoint: .top,
-                    endPoint: .bottom
-                ),
-                in: shape
-            )
+            .background(tint.opacity(isDark ? 0.22 : 0.12), in: shape)
+            .overlay {
+                shape.strokeBorder(tint.opacity(isDark ? 0.24 : 0.14), lineWidth: 0.5)
+            }
             .accessibilityHidden(true)
     }
 }
