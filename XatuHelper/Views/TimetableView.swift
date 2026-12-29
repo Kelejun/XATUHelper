@@ -5,6 +5,7 @@ struct TimetableView: View {
 
     @EnvironmentObject var app: AppState
     @Environment(\.campusNavigation) private var navigate
+    @Environment(\.colorScheme) private var colorScheme
     @State private var showSettings = false
     @Environment(\.notificationReviewPending) private var reviewPending
     @Environment(\.courseReminderSuppressed) private var courseReminderSuppressed
@@ -612,65 +613,97 @@ struct TimetableView: View {
     }
 
     private var weekBar: some View {
-        HStack(spacing: 2) {
-            Button {
-                jump(to: week - 1)
-            } label: {
-                Image(systemName: "chevron.left")
-                    .frame(width: 34, height: 36)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
-            .disabled(week <= Self.weekRange.lowerBound)
-            .accessibilityLabel("上一周")
+        let isDark = colorScheme == .dark
+        let capsuleStroke = Color.primary.opacity(isDark ? 0.12 : 0.06)
+        let capsuleShadow = isDark ? Color.clear : Color.black.opacity(0.04)
 
-            Menu {
-                ForEach(Self.weekRange, id: \.self) { value in
-                    Toggle("第 \(value) 周", isOn: Binding(
-                        get: { value == week },
-                        set: { on in
-                            if on, value != week { jump(to: value) }
-                        }
-                    ))
+        return HStack(spacing: 8) {
+            HStack(spacing: 0) {
+                Button {
+                    jump(to: week - 1)
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 13, weight: .semibold))
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
                 }
-            } label: {
-                HStack(spacing: 3) {
-                    Text("第 \(week) 周")
-                        .font(.subheadline.weight(.semibold))
-                        .fixedSize(horizontal: true, vertical: false)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 8, weight: .bold))
+                .buttonStyle(.borderless)
+                .disabled(week <= Self.weekRange.lowerBound)
+                .accessibilityLabel("上一周")
+
+                Menu {
+                    ForEach(Self.weekRange, id: \.self) { value in
+                        Toggle("第 \(value) 周", isOn: Binding(
+                            get: { value == week },
+                            set: { on in
+                                if on, value != week { jump(to: value) }
+                            }
+                        ))
+                    }
+                } label: {
+                    HStack(spacing: 3) {
+                        Text("第 \(week) 周")
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
+                            .fixedSize(horizontal: true, vertical: false)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .foregroundStyle(.primary)
+                    .frame(minWidth: 68, minHeight: 32)
                 }
-                .frame(minWidth: 70)
+
+                Button {
+                    jump(to: week + 1)
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .disabled(week >= Self.weekRange.upperBound)
+                .accessibilityLabel("下一周")
             }
-
-            Button {
-                jump(to: week + 1)
-            } label: {
-                Image(systemName: "chevron.right")
-                    .frame(width: 34, height: 36)
-                    .contentShape(Rectangle())
+            .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(capsuleStroke, lineWidth: 0.5)
             }
-            .buttonStyle(.borderless)
-            .disabled(week >= Self.weekRange.upperBound)
-            .accessibilityLabel("下一周")
+            .shadow(color: capsuleShadow, radius: 6, x: 0, y: 2)
 
-            Spacer(minLength: 6)
+            Spacer(minLength: 4)
 
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 if isViewingCurrentStudent, week != app.currentWeek {
-                    Button(app.peerTimetables.isEmpty ? "回到本周" : "本周") { jump(to: app.currentWeek) }
-                        .font(.footnote)
-                        .fixedSize(horizontal: true, vertical: false)
+                    Button {
+                        jump(to: app.currentWeek)
+                    } label: {
+                        Text(app.peerTimetables.isEmpty ? "回到本周" : "本周")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Color.accentColor.opacity(0.12), in: Capsule())
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .buttonStyle(.plain)
                 } else if !isViewingCurrentStudent && (!app.currentSemesterID.isEmpty || (!app.isStandaloneMode && !app.isGraduateMode && app.kind != .student)) {
-                    Button(app.peerTimetables.isEmpty ? "回到现在" : "现在") {
+                    Button {
                         Task {
                             await app.returnToCurrentStudentTimetable()
                             jump(to: app.currentWeek, animated: false)
                         }
+                    } label: {
+                        Text(app.peerTimetables.isEmpty ? "回到现在" : "现在")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Color.accentColor.opacity(0.12), in: Capsule())
+                            .fixedSize(horizontal: true, vertical: false)
                     }
-                    .font(.footnote)
-                    .fixedSize(horizontal: true, vertical: false)
+                    .buttonStyle(.plain)
                 }
 
                 HStack(spacing: 6) {
@@ -681,9 +714,12 @@ struct TimetableView: View {
                             Image(systemName: "calendar.badge.checkmark")
                                 .font(.subheadline.weight(.medium))
                                 .foregroundStyle(Color(red: 0.12, green: 0.56, blue: 0.34))
-                                .padding(.horizontal, 8)
+                                .padding(.horizontal, 9)
                                 .padding(.vertical, 6)
                                 .background(Color.green.opacity(0.14), in: Capsule())
+                                .overlay {
+                                    Capsule().strokeBorder(Color.green.opacity(0.2), lineWidth: 0.5)
+                                }
                         }
                         .buttonStyle(.plain)
                         .fixedSize()
@@ -698,7 +734,11 @@ struct TimetableView: View {
                                 .font(.subheadline.weight(.medium))
                                 .foregroundStyle(.secondary)
                                 .frame(width: 34, height: 32)
-                                .background(Color(.tertiarySystemFill), in: Capsule())
+                                .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+                                .overlay {
+                                    Capsule().strokeBorder(capsuleStroke, lineWidth: 0.5)
+                                }
+                                .shadow(color: capsuleShadow, radius: 6, x: 0, y: 2)
                         } else {
                             HStack(spacing: 5) {
                                 HStack(spacing: -3) {
@@ -707,7 +747,7 @@ struct TimetableView: View {
                                             .fill(PeerPalette.color(for: colorIndex))
                                             .frame(width: 8, height: 8)
                                             .overlay(
-                                                Circle().stroke(Color(.systemBackground), lineWidth: 1)
+                                                Circle().stroke(Color(.secondarySystemGroupedBackground), lineWidth: 1)
                                             )
                                     }
                                 }
@@ -720,9 +760,13 @@ struct TimetableView: View {
                                     .foregroundStyle(.secondary)
                             }
                             .foregroundStyle(.primary)
-                            .padding(.horizontal, 9)
+                            .padding(.horizontal, 10)
                             .padding(.vertical, 6)
-                            .background(Color(.tertiarySystemFill), in: Capsule())
+                            .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+                            .overlay {
+                                Capsule().strokeBorder(capsuleStroke, lineWidth: 0.5)
+                            }
+                            .shadow(color: capsuleShadow, radius: 6, x: 0, y: 2)
                         }
                     }
                     .buttonStyle(.plain)
@@ -733,7 +777,7 @@ struct TimetableView: View {
             .layoutPriority(1)
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .padding(.vertical, 7)
     }
 }
 

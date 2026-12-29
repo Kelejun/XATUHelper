@@ -159,7 +159,13 @@ struct ScheduleView: View {
                     }
             }
         }
-        .background(Color(.systemGroupedBackground))
+        .background {
+            ZStack(alignment: .top) {
+                Color(.systemGroupedBackground)
+                    .ignoresSafeArea()
+                XAmbientTopGlow(height: 180)
+            }
+        }
         .modifier(ScheduleNavigationTitleModifier(enabled: !embeddedInTimetableTab, title: "日程"))
         .toolbar {
             if showsToolbar {
@@ -393,7 +399,7 @@ struct ScheduleView: View {
         .frame(height: 66)
         .clipped()
         .padding(.bottom, 8)
-        .background(Color(.systemGroupedBackground))
+        .background(Color.clear)
     }
 
     private func shiftWeek(by delta: Int) {
@@ -510,8 +516,8 @@ struct ScheduleView: View {
                 .frame(maxWidth: 760)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 16)
+                .padding(.top, 6)
+                .padding(.bottom, 14)
             }
             .ignoresSafeArea(.container, edges: .bottom)
         }
@@ -629,6 +635,7 @@ struct ScheduleView: View {
                     }
                 }
                 .listStyle(.insetGrouped)
+                .scrollContentBackground(.hidden)
                 .contentMargins(.top, 8, for: .scrollContent)
                 .refreshable {
                     if app.isChaoxingConnected {
@@ -667,6 +674,7 @@ struct ScheduleView: View {
     private func filterChip(title: String, kind: ScheduleItemKind?) -> some View {
         let selected = deadlineFilter == kind
         let count = pendingDeadlineCount(for: kind)
+        let activeTint: Color = kind.map(Self.color(for:)) ?? Color.accentColor
         return Button {
             UISelectionFeedbackGenerator().selectionChanged()
             withAnimation(.easeInOut(duration: 0.15)) {
@@ -686,8 +694,19 @@ struct ScheduleView: View {
             .padding(.vertical, 7)
             .foregroundStyle(selected ? .white : .primary)
             .background(
-                selected ? Color.accentColor : Color(.secondarySystemGroupedBackground),
+                selected ? activeTint : Color(.secondarySystemGroupedBackground),
                 in: Capsule()
+            )
+            .overlay {
+                if !selected {
+                    Capsule().strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
+                }
+            }
+            .shadow(
+                color: selected ? activeTint.opacity(0.24) : .clear,
+                radius: 5,
+                x: 0,
+                y: 2
             )
         }
         .buttonStyle(.plain)
@@ -908,6 +927,11 @@ struct ScheduleView: View {
                     Capsule().fill(tint.opacity(0.12))
                 }
             }
+            .overlay {
+                if urgentPill {
+                    Capsule().strokeBorder(tint.opacity(0.22), lineWidth: 0.5)
+                }
+            }
     }
 
     static func color(for kind: ScheduleItemKind) -> Color {
@@ -964,16 +988,11 @@ struct ScheduleView: View {
             chaoxingStatusBannerRow(message)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)
-                .background(
-                    Color(.secondarySystemGroupedBackground),
-                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .xCard(
+                    tint: app.chaoxingAuthExpired ? .orange : .blue,
+                    tintStrength: 0.08,
+                    cornerRadius: XRadius.callout
                 )
-                .overlay {
-                    if app.chaoxingAuthExpired {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(Color.orange.opacity(0.08))
-                    }
-                }
         }
         .buttonStyle(.plain)
     }
@@ -1047,7 +1066,7 @@ private enum ScheduleLayout {
     static let markerSize: CGFloat = 8
     static let markerSpacing: CGFloat = 10
     static let cardHorizontalPadding: CGFloat = 16
-    static let cardCornerRadius: CGFloat = 16
+    static let cardCornerRadius: CGFloat = XRadius.card
     static func dividerLeadingInset(timeColumnWidth: CGFloat) -> CGFloat {
         cardHorizontalPadding + timeColumnWidth + markerSpacing * 2 + markerSize
     }
@@ -1094,6 +1113,9 @@ private struct ScheduleModeToggle: View {
                 if isSelected {
                     Capsule()
                         .fill(Color(.secondarySystemGroupedBackground))
+                        .overlay {
+                            Capsule().strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
+                        }
                         .shadow(color: Color.black.opacity(0.06), radius: 2, y: 1)
                         .matchedGeometryEffect(id: "scheduleModeThumb", in: namespace)
                 }
@@ -1180,9 +1202,10 @@ private struct ScheduleDaySectionView: View {
                 }
             }
             .padding(.vertical, 4)
-            .background(
-                Color(.secondarySystemGroupedBackground),
-                in: RoundedRectangle(cornerRadius: ScheduleLayout.cardCornerRadius, style: .continuous)
+            .xCard(
+                tint: isToday ? Color.accentColor : nil,
+                tintStrength: 0.06,
+                cornerRadius: XRadius.card
             )
         }
     }

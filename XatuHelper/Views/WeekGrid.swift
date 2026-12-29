@@ -13,6 +13,7 @@ struct WeekGrid: View {
     var onSelect: ([CourseBlock]) -> Void
 
     @Environment(\.campusNavigation) private var navigate
+    @Environment(\.colorScheme) private var colorScheme
     @ScaledMetric(relativeTo: .caption) private var minimumRowHeight: CGFloat = 52
 
     private var headerHeight: CGFloat { navigate == nil ? 40 : 56 }
@@ -95,7 +96,12 @@ struct WeekGrid: View {
         }
         .frame(height: height, alignment: .top)
         .clipped()
-        .background(Color(.secondarySystemBackground).opacity(0.55))
+        .background(Color(.secondarySystemBackground).opacity(0.45))
+        .overlay(alignment: .trailing) {
+            Rectangle()
+                .fill(Color(.separator).opacity(0.3))
+                .frame(width: 0.5)
+        }
     }
 
     // MARK: - 表头
@@ -133,23 +139,24 @@ struct WeekGrid: View {
     // MARK: - 网格
 
     private func gridLines(dayWidth: CGFloat, rowHeight: CGFloat, height: CGFloat, count: Int) -> some View {
-        ZStack(alignment: .topLeading) {
+        let isDark = colorScheme == .dark
+        return ZStack(alignment: .topLeading) {
             ForEach(0..<dayCount, id: \.self) { index in
                 let today = date(at: index).map { Calendar.current.isDateInToday($0) } ?? false
                 Rectangle()
-                    .fill(today ? Color.accentColor.opacity(0.04) : (index >= 5 ? Color(.secondarySystemBackground).opacity(0.4) : Color.clear))
+                    .fill(today ? Color.accentColor.opacity(isDark ? 0.06 : 0.035) : (index >= 5 ? Color(.secondarySystemBackground).opacity(isDark ? 0.35 : 0.42) : Color.clear))
                     .frame(width: dayWidth, height: height)
                     .offset(x: CGFloat(index) * dayWidth)
             }
             ForEach(0...count, id: \.self) { row in
                 Rectangle()
-                    .fill(Color(.separator).opacity(0.5))
+                    .fill(Color(.separator).opacity(isDark ? 0.36 : 0.28))
                     .frame(width: dayWidth * CGFloat(dayCount), height: 0.5)
                     .offset(y: CGFloat(row) * rowHeight)
             }
             ForEach(1..<dayCount, id: \.self) { column in
                 Rectangle()
-                    .fill(Color(.separator).opacity(0.5))
+                    .fill(Color(.separator).opacity(isDark ? 0.28 : 0.20))
                     .frame(width: 0.5, height: height)
                     .offset(x: CGFloat(column) * dayWidth)
             }
@@ -208,7 +215,9 @@ struct WeekGrid: View {
 
     private func blockView(_ block: CourseBlock, dayWidth: CGFloat, rowHeight: CGFloat) -> some View {
         let tint = color(for: block)
+        let isDark = colorScheme == .dark
         let height = rowHeight * CGFloat(block.span) - 2
+        let shape = RoundedRectangle(cornerRadius: navigate == nil ? 8 : 11, style: .continuous)
 
         return Button {
             onSelect([block])
@@ -248,9 +257,23 @@ struct WeekGrid: View {
             .padding(.trailing, 4)
             .foregroundStyle(tint)
             .frame(width: dayWidth - 3, height: height, alignment: .topLeading)
-            .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: navigate == nil ? 6 : 10))
+            .background {
+                shape.fill(
+                    LinearGradient(
+                        colors: [
+                            tint.opacity(isDark ? 0.26 : 0.17),
+                            tint.opacity(isDark ? 0.16 : 0.10)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+            }
+            .overlay {
+                shape.strokeBorder(tint.opacity(isDark ? 0.32 : 0.22), lineWidth: 0.5)
+            }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(XCardPressStyle())
     }
 
     @ViewBuilder
@@ -315,16 +338,25 @@ struct TimetableHeaderDateText: View {
         let dayNumber = Calendar.current.component(.day, from: day)
         let month = Calendar.current.component(.month, from: day)
         let isCrossMonthFirstDay = dayNumber == 1 && mondayMonth != nil && month != mondayMonth
-
-        Text(isCrossMonthFirstDay ? "\(month)月" : "\(dayNumber)")
+        let label = Text(isCrossMonthFirstDay ? "\(month)月" : "\(dayNumber)")
             .font(.system(
-                size: isCrossMonthFirstDay ? (isPadLayout ? 16 : 12) : (isPadLayout ? 20 : 15),
+                size: isCrossMonthFirstDay ? (isPadLayout ? 14 : 11) : (isPadLayout ? 18 : 13),
                 weight: isToday ? .bold : (isCrossMonthFirstDay ? .semibold : .regular)
             ))
             .monospacedDigit()
             .lineLimit(1)
             .minimumScaleFactor(0.8)
-            .foregroundStyle(isToday ? Color.accentColor : Color.primary)
             .accessibilityLabel(isCrossMonthFirstDay ? "\(month)月1日" : "\(dayNumber)日")
+
+        if isToday {
+            label
+                .foregroundStyle(.white)
+                .padding(.horizontal, isCrossMonthFirstDay ? 5 : 0)
+                .frame(minWidth: isPadLayout ? 28 : 22, minHeight: isPadLayout ? 28 : 22)
+                .background(Color.accentColor, in: Capsule())
+        } else {
+            label
+                .foregroundStyle(Color.primary)
+        }
     }
 }
