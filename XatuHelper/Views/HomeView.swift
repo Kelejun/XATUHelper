@@ -257,9 +257,6 @@ struct HomeView: View {
         let nextHoliday = computeNextHoliday(referenceNow: referenceNow)
 
         var parts: [String] = []
-        if key.hasHomeTimetable, key.homeWeek > 0 {
-            parts.append("第 \(key.homeWeek) 周")
-        }
         if todayCoursesCount == 0 {
             parts.append("今天没课了")
         } else {
@@ -372,15 +369,27 @@ struct HomeView: View {
     }
 
     private func holidayCard(_ event: HolidayEvent) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("\(event.title)还有")
-                .font(.headline)
-                .lineLimit(1)
-            Text(event.days == 0 ? "今天" : "\(event.days) 天")
-                .font(.system(size: 28, weight: .semibold, design: .rounded))
-                .foregroundStyle(.teal)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                XIconBadge(systemName: "sun.max.fill", tint: .teal, size: 24)
+                Text(event.title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(event.days == 0 ? "今天" : "\(event.days)")
+                    .font(.system(size: 30, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.teal)
+                    .contentTransition(.numericText())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                if event.days != 0 {
+                    Text("天")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.teal.opacity(0.85))
+                }
+            }
             Text(event.dateText)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
@@ -472,26 +481,176 @@ struct HomeView: View {
 
     // MARK: - 首页
 
+    private func heroCourseEntry(_ snapshot: HomeCachedSnapshot) -> (entry: ScheduleAggregator.DayEntry, block: CourseBlock, start: Date, end: Date, isActive: Bool)? {
+        guard !snapshot.showingTomorrow,
+              let targetID = snapshot.currentCourseID ?? snapshot.nextCourseID,
+              let entry = snapshot.displayedTimeline.first(where: { $0.id == targetID }),
+              case .course(let block, let start, let end) = entry else {
+            return nil
+        }
+        return (entry, block, start, end, snapshot.currentCourseID == entry.id)
+    }
+
+    private func homeHeader(_ snapshot: HomeCachedSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 8) {
+                Text(snapshot.dateHeaderText)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                HStack(spacing: 8) {
+                    if app.hasHomeTimetable && app.homeWeek > 0 {
+                        Button(action: openTimetableTab) {
+                            XGlassCapsule {
+                                Text("第 \(app.homeWeek) 周")
+                                    .font(.caption.weight(.semibold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.primary)
+                                    .padding(.horizontal, 12)
+                                    .frame(height: 34)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("当前第 \(app.homeWeek) 周，打开课程表")
+                    }
+
+                    Menu {
+                        Button {
+                            addingScheduleKind = .homework
+                            showsAddScheduleItem = true
+                        } label: {
+                            Label("添加作业 / 待办", systemImage: "checklist")
+                        }
+                        Button {
+                            addingScheduleKind = .event
+                            showsAddScheduleItem = true
+                        } label: {
+                            Label("添加日程", systemImage: "calendar.badge.plus")
+                        }
+                        Button {
+                            showsAddCourse = true
+                        } label: {
+                            Label("手动添加课程", systemImage: "book.closed")
+                        }
+                    } label: {
+                        XGlassCircle {
+                            Image(systemName: "plus")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(.primary)
+                                .frame(width: 34, height: 34)
+                        }
+                    }
+                    .accessibilityLabel("快捷添加")
+                }
+            }
+            Text(snapshot.greeting)
+                .font(.largeTitle.bold())
+                .tracking(-0.3)
+            if !snapshot.statusLine.isEmpty {
+                Text(snapshot.statusLine)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func focusCourseCard(
+        block: CourseBlock,
+        start: Date,
+        end: Date,
+        isActive: Bool,
+        referenceNow: Date
+    ) -> some View {
+        let tint = CoursePalette.color(for: block)
+        let total = max(1, end.timeIntervalSince(start))
+        let progress = isActive ? min(1, max(0, referenceNow.timeIntervalSince(start) / total)) : 0
+        let remainingMinutes = max(1, Int(ceil(end.timeIntervalSince(referenceNow) / 60)))
+        let waitMinutes = max(1, Int(ceil(start.timeIntervalSince(referenceNow) / 60)))
+        let relativeText: String = {
+            if isActive { return "还剩 \(remainingMinutes) 分钟" }
+            if waitMinutes >= 60 {
+                let hours = waitMinutes / 60
+                let mins = waitMinutes % 60
+                return mins == 0 ? "\(hours) 小时后" : "\(hours) 小时 \(mins) 分钟后"
+            }
+            return "\(waitMinutes) 分钟后"
+        }()
+
+        return Button(action: openTimetableTab) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .center, spacing: 8) {
+                    Text(isActive ? "正在上课" : "下一节课")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(tint)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(tint.opacity(0.15), in: Capsule())
+                    Spacer(minLength: 8)
+                    Text(relativeText)
+                        .font(.caption.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(tint)
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(block.name)
+                        .font(.title2.bold())
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+
+                    HStack(spacing: 12) {
+                        Text("\(hmText(start)) – \(hmText(end))")
+                            .monospacedDigit()
+                        if !block.room.isEmpty {
+                            Label(block.shortRoom, systemImage: "location.fill")
+                                .lineLimit(1)
+                        }
+                        if !block.teacher.isEmpty {
+                            Label(block.teacher, systemImage: "person.fill")
+                                .lineLimit(1)
+                        }
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .labelStyle(.titleAndIcon)
+                }
+
+                if isActive {
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule()
+                                .fill(tint.opacity(0.14))
+                            Capsule()
+                                .fill(tint)
+                                .frame(width: max(6, geo.size.width * progress))
+                        }
+                    }
+                    .frame(height: 4)
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .xCard(tint: tint, tintStrength: 0.14)
+            .contentShape(.interaction, RoundedRectangle(cornerRadius: XRadius.card, style: .continuous))
+        }
+        .buttonStyle(XCardPressStyle())
+        .foregroundStyle(.primary)
+    }
+
     private func homeOverview(width: CGFloat, height: CGFloat) -> some View {
         let snapshot = cachedSnapshot ?? computeSnapshot(for: currentSnapshotKey, at: now)
         let isStandaloneEmpty = app.isStandaloneMode && app.reminderOccurrences.isEmpty && app.scheduleItems.isEmpty
         let hasSupporting = !isStandaloneEmpty
         let wide = hasSupporting && width >= 740 && !dynamicTypeSize.isAccessibilitySize
+        let hero = heroCourseEntry(snapshot)
+        let remainingTimeline = hero.map { h in snapshot.displayedTimeline.filter { $0.id != h.entry.id } } ?? snapshot.displayedTimeline
+        let hasRemainingSchedule = !snapshot.displayedPinned.isEmpty || !remainingTimeline.isEmpty
 
         return ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 if showsGreeting {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(snapshot.dateHeaderText)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        Text(snapshot.greeting)
-                            .font(.largeTitle.bold())
-                        Text(snapshot.statusLine)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    .transition(.offset(y: 40).combined(with: .opacity))
+                    homeHeader(snapshot)
+                        .transition(.offset(y: 40).combined(with: .opacity))
                 }
 
                 if showsContent {
@@ -504,8 +663,19 @@ struct HomeView: View {
                     } else if wide {
                         AlignedHomeColumns {
                             VStack(alignment: .leading, spacing: 20) {
-                                overviewButton(action: openTimetableTab, fillHeight: snapshot.upcomingDeadlines.isEmpty) {
-                                    scheduleOverview(snapshot)
+                                if let hero {
+                                    focusCourseCard(
+                                        block: hero.block,
+                                        start: hero.start,
+                                        end: hero.end,
+                                        isActive: hero.isActive,
+                                        referenceNow: snapshot.referenceNow
+                                    )
+                                }
+                                if hero == nil || hasRemainingSchedule {
+                                    overviewButton(action: openTimetableTab, fillHeight: snapshot.upcomingDeadlines.isEmpty) {
+                                        scheduleOverview(snapshot, excludingID: hero?.entry.id)
+                                    }
                                 }
                                 if !snapshot.upcomingDeadlines.isEmpty {
                                     upcomingDDLCard(snapshot)
@@ -521,13 +691,22 @@ struct HomeView: View {
                         .transition(.offset(y: 40).combined(with: .opacity))
                     } else {
                         VStack(alignment: .leading, spacing: 20) {
-                            VStack(alignment: .leading, spacing: 20) {
+                            if let hero {
+                                focusCourseCard(
+                                    block: hero.block,
+                                    start: hero.start,
+                                    end: hero.end,
+                                    isActive: hero.isActive,
+                                    referenceNow: snapshot.referenceNow
+                                )
+                            }
+                            if hero == nil || hasRemainingSchedule {
                                 overviewButton(action: openTimetableTab, fillHeight: false) {
-                                    scheduleOverview(snapshot)
+                                    scheduleOverview(snapshot, excludingID: hero?.entry.id)
                                 }
-                                if !snapshot.upcomingDeadlines.isEmpty {
-                                    upcomingDDLCard(snapshot)
-                                }
+                            }
+                            if !snapshot.upcomingDeadlines.isEmpty {
+                                upcomingDDLCard(snapshot)
                             }
 
                             if app.isStandaloneMode {
@@ -555,7 +734,6 @@ struct HomeView: View {
 
     @ViewBuilder
     private var standaloneOverviewCard: some View {
-        let shape = RoundedRectangle(cornerRadius: 20)
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("还没有课程")
@@ -601,7 +779,11 @@ struct HomeView: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground), in: shape)
+        .xCard()
+    }
+
+    private var electricityCardTint: Color {
+        app.isLowBalance ? .orange : Color(red: 0.92, green: 0.56, blue: 0.10)
     }
 
     private func supportingCards(_ snapshot: HomeCachedSnapshot, fillHeight: Bool) -> some View {
@@ -609,9 +791,9 @@ struct HomeView: View {
             if app.isGraduateMode {
                 if !usesWorkspace && !dynamicTypeSize.isAccessibilitySize {
                     HStack(alignment: .top, spacing: 12) {
-                        overviewButton(.electricity, fillHeight: true) { electricityCard }
+                        overviewButton(.electricity, fillHeight: true, tint: electricityCardTint) { electricityCard }
                         if let holiday = snapshot.nextHoliday {
-                            overviewButton(.calendar, fillHeight: true) { holidayCard(holiday) }
+                            overviewButton(.calendar, fillHeight: true, tint: .teal) { holidayCard(holiday) }
                         }
                     }
                     .fixedSize(horizontal: false, vertical: true)
@@ -619,44 +801,47 @@ struct HomeView: View {
                         examOverview(snapshot, fillHeight: false)
                     }
                 } else {
-                    overviewButton(.electricity, fillHeight: fillHeight) { electricityCard }
+                    overviewButton(.electricity, fillHeight: fillHeight, tint: electricityCardTint) { electricityCard }
                     if snapshot.nextExamItem != nil {
                         examOverview(snapshot, fillHeight: fillHeight)
                     }
                     if let holiday = snapshot.nextHoliday {
-                        overviewButton(.calendar, fillHeight: fillHeight) { holidayCard(holiday) }
+                        overviewButton(.calendar, fillHeight: fillHeight, tint: .teal) { holidayCard(holiday) }
                     }
                 }
             } else if !usesWorkspace && !dynamicTypeSize.isAccessibilitySize {
                 HStack(alignment: .top, spacing: 12) {
-                    overviewButton(.electricity, fillHeight: true) { electricityCard }
+                    overviewButton(.electricity, fillHeight: true, tint: electricityCardTint) { electricityCard }
                     if let holiday = snapshot.nextHoliday {
-                        overviewButton(.calendar, fillHeight: true) { holidayCard(holiday) }
+                        overviewButton(.calendar, fillHeight: true, tint: .teal) { holidayCard(holiday) }
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 examOverview(snapshot, fillHeight: false)
             } else {
-                overviewButton(.electricity, fillHeight: fillHeight) { electricityCard }
+                overviewButton(.electricity, fillHeight: fillHeight, tint: electricityCardTint) { electricityCard }
                 examOverview(snapshot, fillHeight: fillHeight)
                 if let holiday = snapshot.nextHoliday {
-                    overviewButton(.calendar, fillHeight: fillHeight) { holidayCard(holiday) }
+                    overviewButton(.calendar, fillHeight: fillHeight, tint: .teal) { holidayCard(holiday) }
                 }
             }
         }
     }
 
     private func examOverview(_ snapshot: HomeCachedSnapshot, fillHeight: Bool) -> some View {
-        overviewButton(.exam, fillHeight: fillHeight) {
+        overviewButton(.exam, fillHeight: fillHeight, tint: CampusFeatureColors.exam, tintStrength: 0.10) {
             if let exam = snapshot.nextExamItem {
                 examCard(exam, referenceNow: snapshot.referenceNow)
             } else {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("考试安排").font(.headline)
+                    HStack(spacing: 8) {
+                        XIconBadge(systemName: "doc.text.fill", tint: CampusFeatureColors.exam, size: 24)
+                        Text("考试安排").font(.headline)
+                    }
                     Text("暂无待考科目").font(.subheadline).foregroundStyle(.secondary)
                     Text("查看或添加考试")
-                        .font(.subheadline)
-                        .foregroundStyle(Color.accentColor)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(CampusFeatureColors.exam)
                 }
             }
         }
@@ -665,32 +850,41 @@ struct HomeView: View {
     private func overviewButton<Content: View>(
         _ page: CampusPage,
         fillHeight: Bool,
+        tint: Color? = nil,
+        tintStrength: Double = 0.09,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        overviewButton(action: { openHomePage(page) }, fillHeight: fillHeight, content: content)
+        overviewButton(
+            action: { openHomePage(page) },
+            fillHeight: fillHeight,
+            tint: tint,
+            tintStrength: tintStrength,
+            content: content
+        )
     }
 
     private func overviewButton<Content: View>(
         action: @escaping () -> Void,
         fillHeight: Bool,
+        tint: Color? = nil,
+        tintStrength: Double = 0.09,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 20)
+        let shape = RoundedRectangle(cornerRadius: XRadius.card, style: .continuous)
         return Button(action: action) {
             content()
                 .padding(20)
                 .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
-                .background(Color(.secondarySystemGroupedBackground), in: shape)
+                .xCard(tint: tint, tintStrength: tintStrength)
                 .contentShape(.interaction, shape)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(XCardPressStyle())
         .foregroundStyle(.primary)
     }
 
     // MARK: - 近期 DDL 卡片（独立交互按钮，避免按钮嵌套）
 
     private func upcomingDDLCard(_ snapshot: HomeCachedSnapshot) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 20)
         let summary = snapshot.urgentSummary
         let badgeCount = summary.overdue + summary.urgent
         let deadlines = snapshot.upcomingDeadlines
@@ -702,6 +896,11 @@ struct HomeView: View {
                     openSchedule(.deadlines)
                 } label: {
                     HStack(spacing: 8) {
+                        XIconBadge(
+                            systemName: "checklist",
+                            tint: summary.overdue > 0 ? .red : .orange,
+                            size: 26
+                        )
                         Text("近期待办")
                             .font(.headline)
                         if badgeCount > 0 {
@@ -734,7 +933,7 @@ struct HomeView: View {
                 .accessibilityLabel("添加作业或待办")
             }
 
-            Divider()
+            Divider().opacity(0.45)
 
             ForEach(deadlines) { item in
                 let displayCompleted = pendingToggleIDs.contains(item.id) ? !item.isCompleted : item.isCompleted
@@ -789,13 +988,13 @@ struct HomeView: View {
                     }
                 }
                 if item.id != lastID {
-                    Divider()
+                    Divider().opacity(0.45)
                 }
             }
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground), in: shape)
+        .xCard(tint: summary.overdue > 0 ? .red : nil, tintStrength: 0.06)
     }
 
     private func handleHomeToggleCompleted(_ item: ScheduleItem) {
@@ -857,21 +1056,38 @@ struct HomeView: View {
 
     // MARK: - 今日日程卡片
 
-    private func scheduleOverview(_ snapshot: HomeCachedSnapshot) -> some View {
-        let lastPinnedID = snapshot.displayedPinned.last?.id
-        let lastTimelineID = snapshot.displayedTimeline.last?.id
-
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(snapshot.scheduleTitle)
-                    .font(.title3.weight(.semibold))
-                Spacer()
-                Text(snapshot.weekdayLabel)
-                    .font(.subheadline).foregroundStyle(.secondary)
+    private func scheduleOverview(_ snapshot: HomeCachedSnapshot, excludingID: String? = nil) -> some View {
+        let timeline = excludingID.map { id in
+            snapshot.displayedTimeline.filter { $0.id != id }
+        } ?? snapshot.displayedTimeline
+        let headerTitle: String = {
+            if excludingID != nil {
+                let onlyCourses = snapshot.displayedPinned.isEmpty && timeline.allSatisfy {
+                    if case .course = $0 { return true }
+                    return false
+                }
+                return onlyCourses ? "今天还有这些课" : "今日其余安排"
             }
-            Divider()
+            return snapshot.scheduleTitle
+        }()
 
-            if snapshot.displayedPinned.isEmpty && snapshot.displayedTimeline.isEmpty {
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 8) {
+                XIconBadge(systemName: "calendar", tint: .blue, size: 26)
+                Text(headerTitle)
+                    .font(.headline)
+                Spacer(minLength: 8)
+                HStack(spacing: 4) {
+                    Text(snapshot.weekdayLabel)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+
+            if snapshot.displayedPinned.isEmpty && timeline.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "sun.horizon.fill")
                         .font(.system(size: 32, weight: .light))
@@ -886,16 +1102,16 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
             } else {
-                ForEach(snapshot.displayedPinned) { item in
-                    pinnedOverviewRow(item, referenceNow: snapshot.referenceNow)
-                    if item.id != lastPinnedID || !snapshot.displayedTimeline.isEmpty {
-                        Divider()
+                VStack(spacing: 8) {
+                    ForEach(snapshot.displayedPinned) { item in
+                        pinnedOverviewRow(item, referenceNow: snapshot.referenceNow)
                     }
-                }
-                ForEach(snapshot.displayedTimeline) { entry in
-                    dayEntryOverviewRow(entry, snapshot: snapshot)
-                    if entry.id != lastTimelineID {
-                        Divider()
+                    if !snapshot.displayedPinned.isEmpty && !timeline.isEmpty {
+                        Divider().opacity(0.45)
+                            .padding(.vertical, 2)
+                    }
+                    ForEach(timeline) { entry in
+                        dayEntryOverviewRow(entry, snapshot: snapshot)
                     }
                 }
             }
@@ -1055,7 +1271,7 @@ struct HomeView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(highlighted ? tint.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 12))
+        .background(highlighted ? tint.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
     }
 
     private func courseOverviewRow(
@@ -1110,75 +1326,87 @@ struct HomeView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background((active || next) ? tint.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 12))
+        .background((active || next) ? tint.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
     }
 
-    /// 顶部那片浅蓝渐变，往下化到页面底色，跟健康 App 的摘要页一个意思
+    /// 顶部氛围光，往下自然溶入页面底色
     private var homeBackground: some View {
-        LinearGradient(
-            stops: [
-                .init(color: Color(red: 0.16, green: 0.44, blue: 0.94).opacity(0.34), location: 0),
-                .init(color: Color(red: 0.40, green: 0.66, blue: 0.98).opacity(0.16), location: 0.55),
-                .init(color: Color(.systemGroupedBackground).opacity(0), location: 1)
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-        .frame(height: 300)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .ignoresSafeArea()
+        XAmbientTopGlow()
     }
 
     private func examCard(_ item: ExamDisplayItem, referenceNow: Date) -> some View {
         let exam = item.exam
         let days = item.daysUntil(from: referenceNow, in: campusCalendar)
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("下一场考试")
-                    .font(.headline)
-                if item.isOnline {
-                    Text("线上")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.teal)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.teal.opacity(0.14), in: Capsule())
-                }
-                Spacer(minLength: 8)
-                if let days {
-                    Text(days <= 0 ? "今天" : "还有 \(days) 天")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Color.orange)
-                }
-            }
-
-            Text(exam.course)
-                .font(.title3.weight(.semibold))
-                .fixedSize(horizontal: false, vertical: true)
-
-            VStack(alignment: .leading, spacing: 3) {
-                if !exam.time.isEmpty {
-                    Text(exam.time)
-                }
-                HStack(spacing: 6) {
-                    if !exam.room.isEmpty { Text(exam.room) }
-                    if !exam.seat.isEmpty {
-                        if !exam.room.isEmpty { Text("·") }
-                        Text("座位 \(exam.seat)")
+        return HStack(alignment: .center, spacing: 14) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .center, spacing: 8) {
+                    XIconBadge(systemName: "doc.text.fill", tint: CampusFeatureColors.exam, size: 24)
+                    Text("下一场考试")
+                        .font(.subheadline.weight(.semibold))
+                    if item.isOnline {
+                        Text("线上")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.teal)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.teal.opacity(0.14), in: Capsule())
                     }
                 }
+
+                Text(exam.course)
+                    .font(.title3.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    if !exam.time.isEmpty {
+                        Text(exam.time)
+                    }
+                    HStack(spacing: 6) {
+                        if !exam.room.isEmpty { Text(exam.room) }
+                        if !exam.seat.isEmpty {
+                            if !exam.room.isEmpty { Text("·") }
+                            Text("座位 \(exam.seat)")
+                        }
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+
+            Spacer(minLength: 4)
+
+            if let days {
+                VStack(spacing: 2) {
+                    Text(days <= 0 ? "今天" : "\(days)")
+                        .font(.system(size: 28, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(CampusFeatureColors.exam)
+                        .contentTransition(.numericText())
+                    if days > 0 {
+                        Text("天后")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(CampusFeatureColors.exam.opacity(0.8))
+                    }
+                }
+                .frame(minWidth: 62)
+                .padding(.vertical, 12)
+                .padding(.horizontal, 10)
+                .background(
+                    CampusFeatureColors.exam.opacity(0.10),
+                    in: RoundedRectangle(cornerRadius: XRadius.callout, style: .continuous)
+                )
+            }
         }
     }
 
-    /// 电费卡片：余额低于 10 度变黄
+    /// 电费卡片：余额低于 10 度变橙
     private var electricityCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                XIconBadge(systemName: "bolt.fill", tint: .orange, size: 24)
                 Text(app.electricityBalanceLabel)
-                    .font(.headline)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
                 if app.electricityLoading {
                     ProgressView().controlSize(.mini)
                 }
@@ -1190,14 +1418,16 @@ struct HomeView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             } else if let balance = app.electricityBalance {
-                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
                     Text(balance)
-                        .font(.system(size: 28, weight: .semibold, design: .rounded))
+                        .font(.system(size: 30, weight: .bold, design: .rounded))
+                        .monospacedDigit()
                         .foregroundStyle(app.isLowBalance ? Color.orange : Color.primary)
+                        .contentTransition(.numericText())
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
                     Text(app.electricityUnit)
-                        .font(.caption)
+                        .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
                 Text(electricityCaption)
