@@ -1,11 +1,15 @@
 import SwiftUI
+import UIKit
 
-/// 校园服务入口：手机使用卡片，iPad 使用分组服务列表。
+/// 校园服务入口：手机使用「常用置顶 + 分组大卡四列宫格 + 底部网页胶囊」，iPad 使用分组服务列表。
 struct InfoView: View {
     @EnvironmentObject var app: AppState
     @Environment(\.campusNavigation) private var navigate
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private static let maxPinnedCount = 4
+    private static let nonePinnedToken = "__none__"
 
     private var usesWorkspace: Bool {
         UIDevice.current.userInterfaceIdiom == .pad || horizontalSizeClass == .regular
@@ -49,6 +53,42 @@ struct InfoView: View {
             case .notices: return "通知公告"
             case .freeClassroom: return "空教室"
             case .settings: return "设置"
+            }
+        }
+
+        var shortTitle: String {
+            switch self {
+            case .plan: return "学业进度"
+            case .netfee: return "校园网"
+            default: return title
+            }
+        }
+
+        var searchKeywords: String {
+            switch self {
+            case .exam: return "考场 座位 四级 六级 考试时间"
+            case .grade: return "绩点 gpa 分数 挂科 课程成绩"
+            case .plan: return "学分 毕业 培养方案 必修 选修"
+            case .bill: return "电 宿舍 余额 缴费 用电"
+            case .netfee: return "网费 wifi 流量 套餐 上网 宽带"
+            case .checkin: return "打卡 查寝 签到"
+            case .leave: return "假条 审批 外出 请假 销假"
+            case .calendar: return "寒假 暑假 放假 节假日 校历"
+            case .jwgl: return "教务 jwgl 网页 门户 本科"
+            case .yjsy: return "研究生 yjsy 网页 门户"
+            case .ehall: return "办事 大厅 网页 服务大厅 ehall"
+            case .xgyj: return "二课 第二课堂 活动 讲座 学分"
+            case .library: return "借书 馆藏 续借 检索 图书"
+            case .notices: return "公告 新闻 文件 教务处 学院"
+            case .freeClassroom: return "自习 空闲 学习 教室 教二 教三"
+            case .settings: return "账号 偏好 通知"
+            }
+        }
+
+        var isWeb: Bool {
+            switch self {
+            case .ehall, .jwgl, .yjsy: return true
+            default: return false
             }
         }
 
@@ -132,6 +172,10 @@ struct InfoView: View {
         }
     }
 
+    @AppStorage("campus_pinned_entries_v1") private var pinnedRaw: String = ""
+    @State private var isEditingPins = false
+    @State private var searchText = ""
+
     @State private var pending: Entry?
     @State private var showsCheckin = false
     @State private var showsSettings = false
@@ -145,45 +189,134 @@ struct InfoView: View {
         let urlString: String
     }
 
-    private func columns(for width: CGFloat) -> [GridItem] {
-        let available = max(0, min(width, 1080) - 40)
-        let minimum: CGFloat = dynamicTypeSize.isAccessibilitySize ? 280 : 150
-        let count = min(4, max(1, Int((available + 12) / (minimum + 12))))
-        return Array(repeating: GridItem(.flexible(), spacing: 12), count: count)
+    private var academicEntries: [Entry] {
+        app.isGraduateMode ? [.exam, .grade, .calendar] : [.exam, .grade, .plan, .calendar]
+    }
+
+    private var lifeEntries: [Entry] {
+        app.isGraduateMode ? [.bill, .netfee, .leave] : [.bill, .netfee, .checkin, .leave]
+    }
+
+    private var campusEntries: [Entry] {
+        app.isGraduateMode ? [.library, .notices] : [.library, .xgyj, .notices, .freeClassroom]
+    }
+
+    private var webEntries: [Entry] {
+        app.isGraduateMode ? [.ehall, .yjsy] : [.ehall, .jwgl]
+    }
+
+    private var availableEntries: [Entry] {
+        academicEntries + lifeEntries + campusEntries + webEntries
+    }
+
+    private var defaultPinnedEntries: [Entry] {
+        app.isGraduateMode
+            ? [.bill, .exam, .grade, .library]
+            : [.bill, .freeClassroom, .exam, .grade]
+    }
+
+    private var pinnedEntries: [Entry] {
+        if pinnedRaw.isEmpty {
+            return defaultPinnedEntries
+        }
+        if pinnedRaw == Self.nonePinnedToken {
+            return []
+        }
+        let validSet = Set(availableEntries)
+        var result: [Entry] = []
+        for raw in pinnedRaw.split(separator: ",") {
+            if let entry = Entry(rawValue: String(raw)),
+               validSet.contains(entry),
+               !result.contains(entry) {
+                result.append(entry)
+                if result.count >= Self.maxPinnedCount { break }
+            }
+        }
+        return result
+    }
+
+    private func isPinned(_ entry: Entry) -> Bool {
+        pinnedEntries.contains(entry)
+    }
+
+    private func togglePin(_ entry: Entry) {
+        var current = pinnedEntries
+        let generator = UIImpactFeedbackGenerator(style: .light)
+        generator.impactOccurred()
+
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+            if let index = current.firstIndex(of: entry) {
+                current.remove(at: index)
+                pinnedRaw = current.isEmpty
+                    ? Self.nonePinnedToken
+                    : current.map(\.rawValue).joined(separator: ",")
+            } else if current.count < Self.maxPinnedCount {
+                current.append(entry)
+                pinnedRaw = current.map(\.rawValue).joined(separator: ",")
+            }
+        }
+    }
+
+    private var trimmedQuery: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var isSearching: Bool {
+        !trimmedQuery.isEmpty
+    }
+
+    private var filteredEntries: [Entry] {
+        let query = trimmedQuery.lowercased()
+        guard !query.isEmpty else { return availableEntries }
+        return availableEntries.filter { entry in
+            entry.title.lowercased().contains(query)
+                || entry.shortTitle.lowercased().contains(query)
+                || entry.subtitle.lowercased().contains(query)
+                || entry.searchKeywords.lowercased().contains(query)
+        }
+    }
+
+    private var pinnedColumns: [GridItem] {
+        let count = dynamicTypeSize.isAccessibilitySize ? 1 : 2
+        return Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: count)
+    }
+
+    private var iconGridColumns: [GridItem] {
+        let count = dynamicTypeSize.isAccessibilitySize ? 2 : 4
+        return Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: count)
     }
 
     var body: some View {
         NavigationStack {
             GeometryReader { proxy in
-                ScrollView {
-                    if usesWorkspace {
-                        tabletServices(width: proxy.size.width)
-                    } else {
-                        VStack(alignment: .leading, spacing: 26) {
-                            if app.isGraduateMode {
-                                group("教务", entries: [.exam, .grade, .calendar], columns: columns(for: proxy.size.width))
-                                group("生活", entries: [.bill, .netfee, .leave], columns: columns(for: proxy.size.width))
-                                group("课外", entries: [.library, .notices], columns: columns(for: proxy.size.width))
-                                group("杂项", entries: [.ehall, .yjsy], columns: columns(for: proxy.size.width))
-                            } else {
-                                group("教务", entries: [.exam, .grade, .plan, .calendar], columns: columns(for: proxy.size.width))
-                                group("生活", entries: [.bill, .netfee, .checkin, .leave], columns: columns(for: proxy.size.width))
-                                group("课外", entries: [.library, .xgyj, .notices, .freeClassroom], columns: columns(for: proxy.size.width))
-                                group("杂项", entries: [.ehall, .jwgl], columns: columns(for: proxy.size.width))
-                            }
-                        }
-                        .padding(.horizontal, 20)
-                        .padding(.top, 4)
-                        .padding(.bottom, 24)
-                        .frame(maxWidth: 1080)
-                        .frame(maxWidth: .infinity)
+                ZStack(alignment: .top) {
+                    Color(.systemGroupedBackground)
+                        .ignoresSafeArea()
+
+                    if !usesWorkspace {
+                        XAmbientTopGlow(height: 220)
                     }
+
+                    ScrollView {
+                        if usesWorkspace {
+                            tabletServices(width: proxy.size.width)
+                        } else if isSearching {
+                            searchResultsView
+                        } else {
+                            phoneServices
+                        }
+                    }
+                    .scrollDismissesKeyboard(.interactively)
                 }
             }
-            .background(Color(.systemGroupedBackground))
             .campusSidebarToolbar()
             .navigationTitle(!usesWorkspace ? "校园" : "校园服务")
             .navigationBarTitleDisplayMode(!usesWorkspace ? .large : .inline)
+            .searchable(
+                text: $searchText,
+                placement: .navigationBarDrawer(displayMode: .automatic),
+                prompt: "搜索校园服务"
+            )
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -222,8 +355,347 @@ struct InfoView: View {
         }
     }
 
+    // MARK: - 手机端（方案 A）
+
+    private var phoneServices: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if !pinnedEntries.isEmpty || isEditingPins {
+                pinnedSection
+            }
+
+            iconGroupCard(
+                title: "教务",
+                systemName: "graduationcap.fill",
+                tint: CampusFeatureColors.exam,
+                entries: academicEntries
+            )
+
+            iconGroupCard(
+                title: "生活",
+                systemName: "house.fill",
+                tint: .orange,
+                entries: lifeEntries
+            )
+
+            iconGroupCard(
+                title: "课外",
+                systemName: "sparkles",
+                tint: .blue,
+                entries: campusEntries
+            )
+
+            webLinksSection
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 4)
+        .padding(.bottom, 28)
+        .frame(maxWidth: 1080)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var pinnedSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center) {
+                Text("常用")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 4)
+
+                Spacer()
+
+                Button(isEditingPins ? "完成" : "管理") {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                        isEditingPins.toggle()
+                    }
+                }
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.tint)
+            }
+
+            if pinnedEntries.isEmpty {
+                Text("点击下方图标添加到常用（最多 \(Self.maxPinnedCount) 项）")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 16)
+                    .xCard(cornerRadius: XRadius.card)
+            } else {
+                LazyVGrid(columns: pinnedColumns, spacing: 14) {
+                    ForEach(pinnedEntries) { entry in
+                        pinnedCard(entry)
+                    }
+                }
+
+                if isEditingPins {
+                    Text("点击下方图标可加入或移出常用（最多 \(Self.maxPinnedCount) 项）")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 4)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func pinnedCard(_ entry: Entry) -> some View {
+        let content = HStack(spacing: 10) {
+            XIconBadge(systemName: entry.icon, tint: entry.tint, size: 34)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.shortTitle)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+
+                let sub = compactSubtitle(for: entry)
+                if !sub.isEmpty {
+                    Text(sub)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 13)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .xCard(tint: entry.tint, tintStrength: 0.08, cornerRadius: XRadius.card)
+        .overlay(alignment: .topTrailing) {
+            if isEditingPins {
+                Image(systemName: "minus.circle.fill")
+                    .font(.system(size: 18))
+                    .foregroundStyle(.white, .red)
+                    .offset(x: 4, y: -4)
+                    .transition(.scale.combined(with: .opacity))
+            }
+        }
+
+        if isEditingPins {
+            Button {
+                togglePin(entry)
+            } label: {
+                content
+            }
+            .buttonStyle(XCardPressStyle())
+            .accessibilityLabel("移出常用 \(entry.title)")
+        } else {
+            entryControl(entry) {
+                content
+            }
+            .buttonStyle(XCardPressStyle())
+            .contextMenu {
+                pinContextMenu(for: entry)
+            }
+        }
+    }
+
+    private func iconGroupCard(
+        title: String,
+        systemName: String,
+        tint: Color,
+        entries: [Entry]
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            XCardHeader(
+                systemName: systemName,
+                tint: tint,
+                title: title,
+                showsChevron: false
+            )
+
+            LazyVGrid(columns: iconGridColumns, spacing: 16) {
+                ForEach(entries) { entry in
+                    iconGridItem(entry)
+                }
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .xCard(tint: tint, tintStrength: 0.07, cornerRadius: XRadius.card)
+    }
+
+    @ViewBuilder
+    private func iconGridItem(_ entry: Entry) -> some View {
+        let pinned = isPinned(entry)
+        let canAddMore = pinnedEntries.count < Self.maxPinnedCount
+
+        let itemContent = VStack(spacing: 7) {
+            ZStack(alignment: .topTrailing) {
+                XIconBadge(systemName: entry.icon, tint: entry.tint, size: 42)
+                    .opacity(isEditingPins && !pinned && !canAddMore ? 0.45 : 1)
+
+                if isEditingPins {
+                    Image(systemName: pinned ? "minus.circle.fill" : "plus.circle.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(.white, pinned ? .red : (canAddMore ? Color.accentColor : .secondary))
+                        .offset(x: 5, y: -5)
+                        .transition(.scale.combined(with: .opacity))
+                }
+            }
+
+            Text(entry.shortTitle)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+        }
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+
+        if isEditingPins {
+            Button {
+                if pinned || canAddMore {
+                    togglePin(entry)
+                }
+            } label: {
+                itemContent
+            }
+            .buttonStyle(XCardPressStyle())
+            .accessibilityLabel(pinned ? "移出常用 \(entry.title)" : "加入常用 \(entry.title)")
+        } else {
+            entryControl(entry) {
+                itemContent
+            }
+            .buttonStyle(XCardPressStyle())
+            .contextMenu {
+                pinContextMenu(for: entry)
+            }
+        }
+    }
+
+    private var webLinksSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("常用网站")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 4)
+
+                Spacer()
+
+                if pinnedEntries.isEmpty && !isEditingPins {
+                    Button("管理常用") {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                            isEditingPins = true
+                        }
+                    }
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.tint)
+                }
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(webEntries) { entry in
+                        entryControl(entry) {
+                            XGlassCapsule {
+                                HStack(spacing: 7) {
+                                    Image(systemName: entry.icon)
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(entry.tint)
+                                    Text(entry.title)
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(.primary)
+                                    Image(systemName: "arrow.up.right")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(.tertiary)
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 10)
+                            }
+                        }
+                        .buttonStyle(XCardPressStyle())
+                        .contextMenu {
+                            pinContextMenu(for: entry)
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+        .padding(.top, 2)
+    }
+
+    @ViewBuilder
+    private var searchResultsView: some View {
+        if filteredEntries.isEmpty {
+            ContentUnavailableView.search(text: searchText)
+                .padding(.top, 48)
+        } else {
+            VStack(spacing: 0) {
+                ForEach(Array(filteredEntries.enumerated()), id: \.element.id) { index, entry in
+                    entryControl(entry) {
+                        HStack(spacing: 12) {
+                            XIconBadge(systemName: entry.icon, tint: entry.tint, size: 32)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(entry.title)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                let sub = subtitle(for: entry)
+                                if !sub.isEmpty {
+                                    Text(sub)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                            Image(systemName: entry.isWeb ? "arrow.up.right" : "chevron.right")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 11)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .overlay(alignment: .bottom) {
+                            if index < filteredEntries.count - 1 {
+                                Rectangle()
+                                    .fill(Color(.separator).opacity(0.4))
+                                    .frame(height: 0.5)
+                                    .padding(.leading, 60)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        pinContextMenu(for: entry)
+                    }
+                }
+            }
+            .xCard(cornerRadius: XRadius.card)
+            .padding(.horizontal, 20)
+            .padding(.top, 4)
+            .padding(.bottom, 28)
+        }
+    }
+
+    @ViewBuilder
+    private func pinContextMenu(for entry: Entry) -> some View {
+        if isPinned(entry) {
+            Button(role: .destructive) {
+                togglePin(entry)
+            } label: {
+                Label("移出常用", systemImage: "star.slash")
+            }
+        } else if pinnedEntries.count < Self.maxPinnedCount {
+            Button {
+                togglePin(entry)
+            } label: {
+                Label("置顶到常用", systemImage: "star")
+            }
+        }
+    }
+
+    // MARK: - iPad 工作区
+
     private func tabletServices(width: CGFloat) -> some View {
         let twoColumns = width >= 680 && !dynamicTypeSize.isAccessibilitySize
+        let list = isSearching ? filteredEntries : availableEntries
         return VStack(alignment: .leading, spacing: 28) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("校园服务").font(.largeTitle.bold())
@@ -231,17 +703,17 @@ struct InfoView: View {
                     .font(.subheadline).foregroundStyle(.secondary)
             }
 
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 24, alignment: .top), count: twoColumns ? 2 : 1), alignment: .leading, spacing: 28) {
-                if app.isGraduateMode {
-                    group("教务查询", entries: [.exam, .grade, .calendar], columns: [GridItem(.flexible())])
-                    group("生活服务", entries: [.bill, .netfee, .leave], columns: [GridItem(.flexible())])
-                    group("课外拓展", entries: [.library, .notices], columns: [GridItem(.flexible())])
-                    group("常用网站", entries: [.ehall, .yjsy], columns: [GridItem(.flexible())])
-                } else {
-                    group("教务查询", entries: [.exam, .grade, .plan, .calendar], columns: [GridItem(.flexible())])
-                    group("生活服务", entries: [.bill, .netfee, .checkin, .leave], columns: [GridItem(.flexible())])
-                    group("课外拓展", entries: [.library, .xgyj, .notices, .freeClassroom], columns: [GridItem(.flexible())])
-                    group("常用网站", entries: [.ehall, .jwgl], columns: [GridItem(.flexible())])
+            if isSearching && list.isEmpty {
+                ContentUnavailableView.search(text: searchText)
+                    .padding(.top, 24)
+            } else if isSearching {
+                tabletGroup("搜索结果", entries: list)
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 24, alignment: .top), count: twoColumns ? 2 : 1), alignment: .leading, spacing: 28) {
+                    tabletGroup("教务查询", entries: academicEntries)
+                    tabletGroup("生活服务", entries: lifeEntries)
+                    tabletGroup("课外拓展", entries: campusEntries)
+                    tabletGroup("常用网站", entries: webEntries)
                 }
             }
         }
@@ -250,136 +722,128 @@ struct InfoView: View {
         .frame(maxWidth: .infinity, alignment: .top)
     }
 
-    private func group(_ title: String, entries: [Entry], columns: [GridItem]) -> some View {
+    private func tabletGroup(_ title: String, entries: [Entry]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
                 .font(.title3.weight(.semibold))
                 .padding(.leading, 2)
 
-            LazyVGrid(columns: columns, spacing: !usesWorkspace ? 12 : 0) {
-                ForEach(entries) { entry in
-                    if usesWorkspace, let page = entry.page, let navigate {
-                        Button { openWorkspacePage(page) } label: { card(entry) }
-                            .buttonStyle(.plain)
-                    } else if entry == .bill {
-                        Button {
-                            performWithCASIfNeeded { showsElectricity = true }
-                        } label: {
-                            card(entry)
-                        }
-                        .buttonStyle(.plain)
-                    } else if entry == .exam {
-                        NavigationLink {
-                            ExamView()
-                        } label: {
-                            card(entry)
-                        }
-                        .buttonStyle(.plain)
-                    } else if entry == .grade {
-                        NavigationLink {
-                            GradeView()
-                        } label: {
-                            card(entry)
-                        }
-                        .buttonStyle(.plain)
-                    } else if entry == .plan {
-                        NavigationLink {
-                            PlanView()
-                        } label: {
-                            card(entry)
-                        }
-                        .buttonStyle(.plain)
-                    } else if entry == .netfee {
-                        Button {
-                            performWithCASIfNeeded {
-                                webLink = WebLink(
-                                    title: "校园网充值",
-                                    urlString: "https://self.xatu.edu.cn/Self/sso/packageChange"
-                                )
-                            }
-                        } label: {
-                            card(entry)
-                        }
-                        .buttonStyle(.plain)
-                    } else if entry == .checkin {
-                        Button { showsCheckin = true } label: { card(entry) }
-                            .buttonStyle(.plain)
-                    } else if entry == .leave {
-                        Button {
-                            performWithCASIfNeeded {
-                                webLink = WebLink(
-                                    title: "请销假",
-                                    urlString: "https://ehall.xatu.edu.cn/xsfw/sys/swmxsqjapp/*default/index.do?wxType=1"
-                                )
-                            }
-                        } label: {
-                            card(entry)
-                        }
-                        .buttonStyle(.plain)
-                    } else if entry == .calendar {
-                        NavigationLink { SchoolCalendarView() } label: { card(entry) }
-                            .buttonStyle(.plain)
-                    } else if entry == .ehall {
-                        Button {
-                            performWithCASIfNeeded {
-                                webLink = WebLink(title: "一网通办", urlString: "https://ywtb.xatu.edu.cn/")
-                            }
-                        } label: {
-                            card(entry)
-                        }
-                        .buttonStyle(.plain)
-                    } else if entry == .settings {
-                        Button { showsSettings = true } label: { card(entry) }
-                            .buttonStyle(.plain)
-                    } else if entry == .jwgl {
-                        Button {
-                            webLink = WebLink(title: "教务系统", urlString: "http://jwgl2018.xatu.edu.cn/")
-                        } label: {
-                            card(entry)
-                        }
-                        .buttonStyle(.plain)
-                    } else if entry == .yjsy {
-                        Button {
-                            webLink = WebLink(title: "研究生系统", urlString: "http://yjsy.xatu.edu.cn/pyxx/")
-                        } label: {
-                            card(entry)
-                        }
-                        .buttonStyle(.plain)
-                    } else if entry == .xgyj {
-                        NavigationLink {
-                            XgYjView()
-                        } label: {
-                            card(entry)
-                        }
-                        .buttonStyle(.plain)
-                    } else if entry == .library {
-                        Button {
-                            performWithCASIfNeeded { showsLibrary = true }
-                        } label: {
-                            card(entry)
-                        }
-                        .buttonStyle(.plain)
-                    } else if entry == .notices {
-                        NavigationLink {
-                            CampusNoticesView()
-                        } label: {
-                            card(entry)
-                        }
-                        .buttonStyle(.plain)
-                    } else if entry == .freeClassroom {
-                        NavigationLink {
-                            FreeClassroomView()
-                        } label: {
-                            card(entry)
-                        }
-                        .buttonStyle(.plain)
-                    } else {
-                        Button { pending = entry } label: { card(entry) }
-                            .buttonStyle(.plain)
+            VStack(spacing: 0) {
+                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                    entryControl(entry) {
+                        serviceRow(entry, showsDivider: index < entries.count - 1)
                     }
+                    .buttonStyle(.plain)
                 }
             }
-            .background(!usesWorkspace ? Color.clear : Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+            .xCard(cornerRadius: XRadius.card)
+        }
+    }
+
+    // MARK: - 统一路由与辅助
+
+    @ViewBuilder
+    private func entryControl<Label: View>(_ entry: Entry, @ViewBuilder label: () -> Label) -> some View {
+        if usesWorkspace, let page = entry.page, let navigate {
+            Button { openWorkspacePage(page) } label: { label() }
+        } else if entry == .bill {
+            Button {
+                performWithCASIfNeeded { showsElectricity = true }
+            } label: {
+                label()
+            }
+        } else if entry == .exam {
+            NavigationLink {
+                ExamView()
+            } label: {
+                label()
+            }
+        } else if entry == .grade {
+            NavigationLink {
+                GradeView()
+            } label: {
+                label()
+            }
+        } else if entry == .plan {
+            NavigationLink {
+                PlanView()
+            } label: {
+                label()
+            }
+        } else if entry == .netfee {
+            Button {
+                performWithCASIfNeeded {
+                    webLink = WebLink(
+                        title: "校园网充值",
+                        urlString: "https://self.xatu.edu.cn/Self/sso/packageChange"
+                    )
+                }
+            } label: {
+                label()
+            }
+        } else if entry == .checkin {
+            Button { showsCheckin = true } label: { label() }
+        } else if entry == .leave {
+            Button {
+                performWithCASIfNeeded {
+                    webLink = WebLink(
+                        title: "请销假",
+                        urlString: "https://ehall.xatu.edu.cn/xsfw/sys/swmxsqjapp/*default/index.do?wxType=1"
+                    )
+                }
+            } label: {
+                label()
+            }
+        } else if entry == .calendar {
+            NavigationLink { SchoolCalendarView() } label: { label() }
+        } else if entry == .ehall {
+            Button {
+                performWithCASIfNeeded {
+                    webLink = WebLink(title: "一网通办", urlString: "https://ywtb.xatu.edu.cn/")
+                }
+            } label: {
+                label()
+            }
+        } else if entry == .settings {
+            Button { showsSettings = true } label: { label() }
+        } else if entry == .jwgl {
+            Button {
+                webLink = WebLink(title: "教务系统", urlString: "http://jwgl2018.xatu.edu.cn/")
+            } label: {
+                label()
+            }
+        } else if entry == .yjsy {
+            Button {
+                webLink = WebLink(title: "研究生系统", urlString: "http://yjsy.xatu.edu.cn/pyxx/")
+            } label: {
+                label()
+            }
+        } else if entry == .xgyj {
+            NavigationLink {
+                XgYjView()
+            } label: {
+                label()
+            }
+        } else if entry == .library {
+            Button {
+                performWithCASIfNeeded { showsLibrary = true }
+            } label: {
+                label()
+            }
+        } else if entry == .notices {
+            NavigationLink {
+                CampusNoticesView()
+            } label: {
+                label()
+            }
+        } else if entry == .freeClassroom {
+            NavigationLink {
+                FreeClassroomView()
+            } label: {
+                label()
+            }
+        } else {
+            Button { pending = entry } label: { label() }
         }
     }
 
@@ -414,46 +878,24 @@ struct InfoView: View {
         return entry.subtitle
     }
 
-    @ViewBuilder
-    private func card(_ entry: Entry) -> some View {
-        if usesWorkspace {
-            serviceRow(entry)
-        } else {
-            VStack(alignment: .leading, spacing: 6) {
-                Image(systemName: entry.icon)
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(entry.tint)
-                    .frame(width: 32, height: 32)
-                    .background(entry.tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
-
-                Text(entry.title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-
-                let subtitle = subtitle(for: entry)
-                if !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                }
-
-                Spacer(minLength: 0)
+    private func compactSubtitle(for entry: Entry) -> String {
+        if entry == .bill {
+            if app.isGraduateMode && !app.isGraduateCASBound {
+                return "待绑定"
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+            if let balance = app.electricityBalance {
+                return "剩 \(balance) \(app.electricityUnit)"
+            }
         }
+        if entry.isWeb {
+            return "外部网页"
+        }
+        return entry.subtitle
     }
 
-    private func serviceRow(_ entry: Entry) -> some View {
+    private func serviceRow(_ entry: Entry, showsDivider: Bool) -> some View {
         HStack(spacing: 14) {
-            Image(systemName: entry.icon)
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(entry.tint)
-                .frame(width: 38, height: 38)
-                .background(entry.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
+            XIconBadge(systemName: entry.icon, tint: entry.tint, size: 38)
             VStack(alignment: .leading, spacing: 4) {
                 Text(entry.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
                 let subtitle = subtitle(for: entry)
@@ -464,17 +906,19 @@ struct InfoView: View {
             }
             .multilineTextAlignment(.leading)
             Spacer(minLength: 4)
-            Image(systemName: "chevron.right")
+            Image(systemName: entry.isWeb ? "arrow.up.right" : "chevron.right")
                 .font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
         }
         .padding(16)
         .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
         .contentShape(Rectangle())
         .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Color(.separator).opacity(0.4))
-                .frame(height: 0.5)
-                .padding(.leading, 68)
+            if showsDivider {
+                Rectangle()
+                    .fill(Color(.separator).opacity(0.4))
+                    .frame(height: 0.5)
+                    .padding(.leading, 68)
+            }
         }
     }
 }
