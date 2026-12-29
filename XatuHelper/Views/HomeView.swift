@@ -587,43 +587,38 @@ struct HomeView: View {
             return "\(waitMinutes) 分钟后"
         }()
 
+        let metaParts: [String?] = [
+            "\(hmText(start)) – \(hmText(end))",
+            block.room.isEmpty ? nil : block.shortRoom,
+            block.teacher.isEmpty ? nil : block.teacher
+        ]
+        let meta = metaParts.compactMap { $0 }.joined(separator: " · ")
+
         return Button(action: openTimetableTab) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .center, spacing: 8) {
+                    XIconBadge(systemName: isActive ? "book.fill" : "clock.fill", tint: tint, size: 24)
                     Text(isActive ? "正在上课" : "下一节课")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(tint)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(tint.opacity(0.15), in: Capsule())
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
                     Spacer(minLength: 8)
                     Text(relativeText)
-                        .font(.caption.weight(.semibold))
+                        .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
                         .foregroundStyle(tint)
+                        .lineLimit(1)
                 }
 
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(block.name)
                         .font(.title2.bold())
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
-
-                    HStack(spacing: 12) {
-                        Text("\(hmText(start)) – \(hmText(end))")
-                            .monospacedDigit()
-                        if !block.room.isEmpty {
-                            Label(block.shortRoom, systemImage: "location.fill")
-                                .lineLimit(1)
-                        }
-                        if !block.teacher.isEmpty {
-                            Label(block.teacher, systemImage: "person.fill")
-                                .lineLimit(1)
-                        }
-                    }
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .labelStyle(.titleAndIcon)
+                    Text(meta)
+                        .font(.subheadline)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
 
                 if isActive {
@@ -639,7 +634,7 @@ struct HomeView: View {
                     .frame(height: 4)
                 }
             }
-            .padding(20)
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .xCard(tint: tint, tintStrength: 0.14)
             .contentShape(.interaction, RoundedRectangle(cornerRadius: XRadius.card, style: .continuous))
@@ -666,14 +661,14 @@ struct HomeView: View {
 
                 if showsContent {
                     if isStandaloneEmpty {
-                        VStack(alignment: .leading, spacing: 20) {
+                        VStack(alignment: .leading, spacing: 14) {
                             standaloneOverviewCard
                             examOverview(snapshot, fillHeight: false)
                         }
                         .transition(.offset(y: 40).combined(with: .opacity))
                     } else if wide {
                         AlignedHomeColumns {
-                            VStack(alignment: .leading, spacing: 20) {
+                            VStack(alignment: .leading, spacing: 14) {
                                 if let hero {
                                     focusCourseCard(
                                         block: hero.block,
@@ -701,7 +696,7 @@ struct HomeView: View {
                         }
                         .transition(.offset(y: 40).combined(with: .opacity))
                     } else {
-                        VStack(alignment: .leading, spacing: 20) {
+                        VStack(alignment: .leading, spacing: 14) {
                             if let hero {
                                 focusCourseCard(
                                     block: hero.block,
@@ -788,7 +783,7 @@ struct HomeView: View {
             }
             .buttonStyle(.bordered)
         }
-        .padding(20)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .xCard()
     }
@@ -869,7 +864,7 @@ struct HomeView: View {
         fillHeight: Bool,
         tint: Color? = nil,
         tintStrength: Double = 0.09,
-        padding: CGFloat = 20,
+        padding: CGFloat = 16,
         @ViewBuilder content: () -> Content
     ) -> some View {
         overviewButton(
@@ -887,7 +882,7 @@ struct HomeView: View {
         fillHeight: Bool,
         tint: Color? = nil,
         tintStrength: Double = 0.09,
-        padding: CGFloat = 20,
+        padding: CGFloat = 16,
         @ViewBuilder content: () -> Content
     ) -> some View {
         let shape = RoundedRectangle(cornerRadius: XRadius.card, style: .continuous)
@@ -919,10 +914,11 @@ struct HomeView: View {
                         XIconBadge(
                             systemName: "checklist",
                             tint: summary.overdue > 0 ? .red : .orange,
-                            size: 26
+                            size: 24
                         )
                         Text("近期待办")
-                            .font(.headline)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.secondary)
                         if badgeCount > 0 {
                             Text("\(badgeCount)")
                                 .font(.caption2.weight(.semibold))
@@ -945,9 +941,13 @@ struct HomeView: View {
                     addingScheduleKind = .homework
                     showsAddScheduleItem = true
                 } label: {
-                    Image(systemName: "plus.circle.fill")
-                        .font(.title3)
+                    Image(systemName: "plus")
+                        .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(Color.accentColor)
+                        .frame(width: 26, height: 26)
+                        .background(Color.accentColor.opacity(0.12), in: Circle())
+                        .frame(width: 36, height: 36)
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("添加作业或待办")
@@ -1012,7 +1012,7 @@ struct HomeView: View {
                 }
             }
         }
-        .padding(20)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .xCard(tint: summary.overdue > 0 ? .red : nil, tintStrength: 0.06)
     }
@@ -1091,21 +1091,13 @@ struct HomeView: View {
             return snapshot.scheduleTitle
         }()
 
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 8) {
-                XIconBadge(systemName: "calendar", tint: .blue, size: 26)
-                Text(headerTitle)
-                    .font(.headline)
-                Spacer(minLength: 8)
-                HStack(spacing: 4) {
-                    Text(snapshot.weekdayLabel)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
-            }
+        return VStack(alignment: .leading, spacing: 10) {
+            XCardHeader(
+                systemName: "calendar",
+                tint: .blue,
+                title: headerTitle,
+                trailing: snapshot.weekdayLabel
+            )
 
             if snapshot.displayedPinned.isEmpty && timeline.isEmpty {
                 VStack(spacing: 8) {
@@ -1122,74 +1114,81 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
             } else {
-                VStack(spacing: 8) {
+                VStack(spacing: 2) {
                     ForEach(snapshot.displayedPinned) { item in
                         pinnedOverviewRow(item, referenceNow: snapshot.referenceNow)
                     }
                     if !snapshot.displayedPinned.isEmpty && !timeline.isEmpty {
                         Divider().opacity(0.45)
-                            .padding(.vertical, 2)
+                            .padding(.vertical, 4)
+                            .padding(.horizontal, 10)
                     }
                     ForEach(timeline) { entry in
                         dayEntryOverviewRow(entry, snapshot: snapshot)
                     }
                 }
+                .padding(.horizontal, -10)
             }
         }
     }
 
     private func pinnedOverviewRow(_ item: ScheduleItem, referenceNow: Date) -> some View {
         let tint = deadlineTint(item)
-        return HStack(alignment: .center, spacing: 14) {
-            Text(item.isAllDay ? "全天" : "待办")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(tint)
-                .frame(width: 54, alignment: .leading)
+        let sub = [
+            item.courseName.isEmpty ? nil : item.courseName,
+            item.remainingTaskLabel,
+            item.location.isEmpty ? nil : item.location
+        ].compactMap { $0 }.joined(separator: " · ")
+        let timeText = item.resolvedDeadline.map(hmText) ?? (item.isAllDay ? "全天" : "待办")
+        let overdue = item.resolvedDeadline.map { $0 < referenceNow } ?? false
 
-            HStack(alignment: .center, spacing: 8) {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(item.title)
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Text(item.displayTypeLabel)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(tint)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(tint.opacity(0.14), in: Capsule())
-                    }
-                    let sub = [
-                        item.courseName.isEmpty ? nil : item.courseName,
-                        item.remainingTaskLabel,
-                        item.location.isEmpty ? nil : item.location
-                    ].compactMap { $0 }.joined(separator: " · ")
-                    if !sub.isEmpty {
-                        Text(sub)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-                if let deadline = item.resolvedDeadline {
-                    Text(hmText(deadline))
-                        .font(.caption.weight(.medium))
-                        .monospacedDigit()
-                        .foregroundStyle(deadline < referenceNow ? .red : .secondary)
+        return HStack(alignment: .top, spacing: 10) {
+            Text(timeText)
+                .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(overdue ? Color.red : Color.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(width: 50, alignment: .leading)
+
+            overviewRowMarker(tint)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                if !sub.isEmpty {
+                    Text(sub)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
             }
-            .padding(.leading, 14)
-            .overlay(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(tint)
-                    .frame(width: 3)
-            }
+            Spacer(minLength: 0)
+            overviewRowBadge(item.displayTypeLabel, tint: tint)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func overviewRowMarker(_ tint: Color) -> some View {
+        Circle()
+            .fill(tint)
+            .frame(width: 7, height: 7)
+            .padding(.top, 6.5)
+            .accessibilityHidden(true)
+    }
+
+    private func overviewRowBadge(_ text: String, tint: Color) -> some View {
+        Text(text)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(tint)
+            .lineLimit(1)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(tint.opacity(0.14), in: Capsule())
+            .fixedSize()
     }
 
     @ViewBuilder
@@ -1253,45 +1252,45 @@ struct HomeView: View {
         badge: String?,
         highlighted: Bool
     ) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(startText).font(.headline)
-                if !endText.isEmpty && endText != startText {
-                    Text(endText).font(.caption).foregroundStyle(.secondary)
+        HStack(alignment: .top, spacing: 10) {
+            overviewTimeColumn(startText, endText: endText)
+            overviewRowMarker(tint)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(2)
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
             }
-            .monospacedDigit()
-            .frame(width: 54, alignment: .leading)
-
-            HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(title).font(.headline)
-                    if !subtitle.isEmpty {
-                        Text(subtitle).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer(minLength: 0)
-                if let badge {
-                    Text(badge)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(tint)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(tint.opacity(0.15), in: Capsule())
-                        .fixedSize()
-                }
-            }
-            .padding(.leading, 14)
-            .overlay(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(tint)
-                    .frame(width: 3)
+            Spacer(minLength: 0)
+            if let badge {
+                overviewRowBadge(badge, tint: tint)
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(highlighted ? tint.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
+        .background(highlighted ? tint.opacity(0.09) : Color.clear, in: RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
+    }
+
+    private func overviewTimeColumn(_ startText: String, endText: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(startText)
+                .font(.subheadline.weight(.semibold))
+            if !endText.isEmpty && endText != startText {
+                Text(endText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .monospacedDigit()
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .frame(width: 50, alignment: .leading)
     }
 
     private func courseOverviewRow(
@@ -1304,49 +1303,36 @@ struct HomeView: View {
         let tint = CoursePalette.color(for: block)
         let active = snapshot.currentCourseID == entryID
         let next = snapshot.nextCourseID == entryID
-        let badge = active ? "正在上" : next ? "下一节" : "课程"
+        let badge: String? = active ? "正在上" : next ? "下一节" : nil
+        let metaParts: [String?] = [
+            block.room.isEmpty ? nil : block.shortRoom,
+            block.teacher.isEmpty ? nil : block.teacher
+        ]
+        let meta = metaParts.compactMap { $0 }.joined(separator: " · ")
 
-        return HStack(alignment: .top, spacing: 14) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(hmText(start))
-                    .font(.headline)
-                Text(hmText(end))
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            .monospacedDigit()
-            .frame(width: 54, alignment: .leading)
-
-            HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(block.name).font(.headline)
-                    if !block.room.isEmpty {
-                        Label(block.shortRoom, systemImage: "location.fill")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    if !block.teacher.isEmpty {
-                        Text(block.teacher).font(.caption).foregroundStyle(.secondary)
-                    }
+        return HStack(alignment: .top, spacing: 10) {
+            overviewTimeColumn(hmText(start), endText: hmText(end))
+            overviewRowMarker(tint)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(block.name)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(2)
+                if !meta.isEmpty {
+                    Text(meta)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
-                Spacer(minLength: 0)
-                Text(badge)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(tint)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(tint.opacity(0.15), in: Capsule())
-                    .fixedSize()
             }
-            .padding(.leading, 14)
-            .overlay(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(tint)
-                    .frame(width: 3)
+            Spacer(minLength: 0)
+            if let badge {
+                overviewRowBadge(badge, tint: tint)
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background((active || next) ? tint.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
+        .background((active || next) ? tint.opacity(0.09) : Color.clear, in: RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
     }
 
     /// 顶部氛围光，往下自然溶入页面底色

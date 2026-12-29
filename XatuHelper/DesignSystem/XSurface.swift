@@ -132,6 +132,37 @@ struct XIconBadge: View {
     }
 }
 
+/// 卡片统一标题行：轻徽章 + 次级标题 + 右侧辅助信息与箭头
+struct XCardHeader: View {
+    let systemName: String
+    let tint: Color
+    let title: String
+    var trailing: String? = nil
+    var showsChevron: Bool = true
+
+    var body: some View {
+        HStack(spacing: 8) {
+            XIconBadge(systemName: systemName, tint: tint, size: 24)
+            Text(title)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            if let trailing {
+                Text(trailing)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            if showsChevron {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+    }
+}
+
 /// 悬浮胶囊：iOS 26+ 使用 Liquid Glass，iOS 17–25 回退至系统材质
 struct XGlassCapsule<Content: View>: View {
     @ViewBuilder let content: () -> Content
