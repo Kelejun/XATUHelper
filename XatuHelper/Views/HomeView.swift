@@ -257,6 +257,9 @@ struct HomeView: View {
         let nextHoliday = computeNextHoliday(referenceNow: referenceNow)
 
         var parts: [String] = []
+        if key.hasHomeTimetable, key.homeWeek > 0 {
+            parts.append("第 \(key.homeWeek) 周")
+        }
         if todayCoursesCount == 0 {
             parts.append("今天没课了")
         } else {
@@ -507,56 +510,9 @@ struct HomeView: View {
 
     private func homeHeader(_ snapshot: HomeCachedSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 8) {
-                Text(snapshot.dateHeaderText)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 8)
-                HStack(spacing: 8) {
-                    if app.hasHomeTimetable && app.homeWeek > 0 {
-                        Button(action: openTimetableTab) {
-                            XGlassCapsule {
-                                Text("第 \(app.homeWeek) 周")
-                                    .font(.caption.weight(.semibold))
-                                    .monospacedDigit()
-                                    .foregroundStyle(.primary)
-                                    .padding(.horizontal, 12)
-                                    .frame(height: 34)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("当前第 \(app.homeWeek) 周，打开课程表")
-                    }
-
-                    Menu {
-                        Button {
-                            addingScheduleKind = .homework
-                            showsAddScheduleItem = true
-                        } label: {
-                            Label("添加作业 / 待办", systemImage: "checklist")
-                        }
-                        Button {
-                            addingScheduleKind = .event
-                            showsAddScheduleItem = true
-                        } label: {
-                            Label("添加日程", systemImage: "calendar.badge.plus")
-                        }
-                        Button {
-                            showsAddCourse = true
-                        } label: {
-                            Label("手动添加课程", systemImage: "book.closed")
-                        }
-                    } label: {
-                        XGlassCircle {
-                            Image(systemName: "plus")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(.primary)
-                                .frame(width: 34, height: 34)
-                        }
-                    }
-                    .accessibilityLabel("快捷添加")
-                }
-            }
+            Text(snapshot.dateHeaderText)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
             Text(snapshot.greeting)
                 .font(.largeTitle.bold())
                 .tracking(-0.3)
@@ -945,9 +901,24 @@ struct HomeView: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.primary)
 
-                Button {
-                    addingScheduleKind = .homework
-                    showsAddScheduleItem = true
+                Menu {
+                    Button {
+                        addingScheduleKind = .homework
+                        showsAddScheduleItem = true
+                    } label: {
+                        Label("添加作业 / 待办", systemImage: "checklist")
+                    }
+                    Button {
+                        addingScheduleKind = .event
+                        showsAddScheduleItem = true
+                    } label: {
+                        Label("添加日程", systemImage: "calendar.badge.plus")
+                    }
+                    Button {
+                        showsAddCourse = true
+                    } label: {
+                        Label("手动添加课程", systemImage: "book.closed")
+                    }
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 11, weight: .bold))
@@ -957,8 +928,7 @@ struct HomeView: View {
                         .padding(.vertical, -2)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("添加作业或待办")
+                .accessibilityLabel("快捷添加")
             }
 
             ForEach(deadlines) { item in

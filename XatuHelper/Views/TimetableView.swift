@@ -13,6 +13,8 @@ struct TimetableView: View {
     @State private var dualSelection: DualSlotSelection?
     @State private var groupSelection: GroupGridRun?
     @State private var showAddCourse = false
+    @State private var showsAddScheduleItem = false
+    @State private var addingScheduleKind: ScheduleItemKind = .homework
     @State private var showTimetableEdits = false
     @State private var showSemesterManager = false
     @State private var showUniversalImport = false
@@ -390,6 +392,10 @@ struct TimetableView: View {
             .sheet(isPresented: $showAddCourse) {
                 TimetableEditSheet(operation: .add, week: week)
             }
+            .sheet(isPresented: $showsAddScheduleItem) {
+                ScheduleItemEditorSheet(initialKind: addingScheduleKind)
+                    .presentationDetents([.large])
+            }
             .sheet(isPresented: $showTimetableEdits) {
                 TimetableHistorySheet()
             }
@@ -555,10 +561,26 @@ struct TimetableView: View {
                 }
             }
             if isViewingOnlySelf && app.canEditTimetable {
-                Button {
-                    showAddCourse = true
+                Menu {
+                    Button {
+                        addingScheduleKind = .homework
+                        showsAddScheduleItem = true
+                    } label: {
+                        Label("添加作业 / 待办", systemImage: "checklist")
+                    }
+                    Button {
+                        addingScheduleKind = .event
+                        showsAddScheduleItem = true
+                    } label: {
+                        Label("添加日程", systemImage: "calendar.badge.plus")
+                    }
+                    Button {
+                        showAddCourse = true
+                    } label: {
+                        Label("手动添加课程", systemImage: "book.closed")
+                    }
                 } label: {
-                    Label("添加课程", systemImage: "plus")
+                    Label("添加", systemImage: "plus")
                 }
             } else if let manualPeer = soleSelectedManualPeer {
                 Button {
