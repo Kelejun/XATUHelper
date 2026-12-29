@@ -614,7 +614,7 @@ struct ScheduleView: View {
     }
 
     private func deadlineBucketCard(urgency: ScheduleAggregator.DeadlineUrgency, items: [ScheduleItem]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             XCardHeader(
                 systemName: urgencyIconName(for: urgency),
                 tint: urgencyHeaderColor(for: urgency),
@@ -643,13 +643,13 @@ struct ScheduleView: View {
                         }
                     ) {
                         deadlineRow(item)
-                            .padding(.vertical, 6)
+                            .padding(.vertical, 8)
                     }
                 }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .xCard(
             tint: urgencyCardTint(for: urgency),
@@ -659,7 +659,7 @@ struct ScheduleView: View {
     }
 
     private var completedDeadlinesCard: some View {
-        VStack(alignment: .leading, spacing: showsCompletedDeadlines ? 10 : 0) {
+        VStack(alignment: .leading, spacing: showsCompletedDeadlines ? 12 : 0) {
             Button {
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
                     showsCompletedDeadlines.toggle()
@@ -703,15 +703,15 @@ struct ScheduleView: View {
                             }
                         ) {
                             deadlineRow(item)
-                                .padding(.vertical, 6)
+                                .padding(.vertical, 8)
                         }
                     }
                 }
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .xCard(cornerRadius: XRadius.card)
     }
@@ -1098,8 +1098,8 @@ struct ScheduleView: View {
             showingChaoxingSync = true
         } label: {
             chaoxingStatusBannerRow(message)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
                 .xCard(
                     tint: app.chaoxingAuthExpired ? .orange : .blue,
                     tintStrength: 0.08,
@@ -1177,7 +1177,7 @@ private enum ScheduleLayout {
     static let timeColumnWidth: CGFloat = 52
     static let markerSize: CGFloat = 8
     static let markerSpacing: CGFloat = 10
-    static let cardHorizontalPadding: CGFloat = 16
+    static let cardHorizontalPadding: CGFloat = 20
     static let cardCornerRadius: CGFloat = XRadius.card
     static func dividerLeadingInset(timeColumnWidth: CGFloat) -> CGFloat {
         cardHorizontalPadding + timeColumnWidth + markerSpacing * 2 + markerSize
@@ -1313,7 +1313,7 @@ private struct ScheduleDaySectionView: View {
                     timelineSection
                 }
             }
-            .padding(.vertical, 6)
+            .padding(.vertical, 8)
             .xCard(
                 tint: isToday ? Color.accentColor : nil,
                 tintStrength: 0.06,
@@ -1861,7 +1861,7 @@ private struct ScheduleTimelineCard<Content: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, ScheduleLayout.cardHorizontalPadding)
-        .padding(.vertical, 13)
+        .padding(.vertical, 14)
         .background {
             if highlighted {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -1876,7 +1876,7 @@ private struct ScheduleTimelineCard<Content: View>: View {
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .strokeBorder(accent.opacity(0.22), lineWidth: 0.5)
                     }
-                    .padding(.horizontal, 6)
+                    .padding(.horizontal, 8)
                     .padding(.vertical, 2)
             }
         }

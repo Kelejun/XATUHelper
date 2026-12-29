@@ -228,221 +228,296 @@ struct ScheduleItemEditorSheet: View {
     private func detailView(for item: ScheduleItem) -> some View {
         let accent = ScheduleView.color(for: item.kind)
         let now = Date()
+        let trimmedLocation = item.location.trimmingCharacters(in: .whitespacesAndNewlines)
+        let displaysLocation = !trimmedLocation.isEmpty && !(item.source == .chaoxing && trimmedLocation == "学习通")
+        let canPostpone = item.kind.isDeadlineBased && !item.isCompleted && item.resolvedDeadline != nil
 
-        List {
-            // 头部摘要
-            Section {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 6) {
-                        HStack(spacing: 4) {
-                            Image(systemName: item.kind.systemImage)
-                            Text(item.displayTypeLabel)
-                        }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(accent)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(accent.opacity(0.12), in: Capsule())
+        ZStack(alignment: .top) {
+            Color(.systemGroupedBackground)
+                .ignoresSafeArea()
+            XAmbientTopGlow(color: accent, secondaryColor: accent.opacity(0.45), height: 200)
 
-                        if item.source == .chaoxing {
-                            if let remoteStatus = item.remoteStatusText, !remoteStatus.isEmpty {
-                                let statusColor: Color = remoteStatus == "待批阅" ? .indigo : .secondary
-                                Text(remoteStatus)
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(statusColor)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(statusColor.opacity(0.12), in: Capsule())
-                            } else {
-                                Text("学习通")
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.secondary)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(Color(.tertiarySystemFill), in: Capsule())
-                            }
-                        }
-
-                        if let status = detailStatusBadge(for: item, now: now) {
-                            HStack(spacing: 3) {
-                                if let icon = status.icon {
-                                    Image(systemName: icon)
-                                }
-                                Text(status.text)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    // 卡片 1：Hero 摘要与主操作
+                    VStack(alignment: .leading, spacing: 14) {
+                        ScheduleFlowLayout(horizontalSpacing: 6, verticalSpacing: 6) {
+                            HStack(spacing: 4) {
+                                Image(systemName: item.kind.systemImage)
+                                Text(item.displayTypeLabel)
                             }
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(status.tint)
-                            .padding(.horizontal, 8)
+                            .foregroundStyle(accent)
+                            .padding(.horizontal, 9)
                             .padding(.vertical, 4)
-                            .background(status.tint.opacity(0.12), in: Capsule())
-                        }
-                    }
+                            .background(accent.opacity(0.12), in: Capsule())
 
-                    Text(item.title)
-                        .font(.title2.weight(.bold))
-                        .foregroundStyle(item.isCompleted && item.kind.supportsCompletion ? .secondary : .primary)
-                        .strikethrough(item.isCompleted && item.kind.supportsCompletion)
-                        .textSelection(.enabled)
-
-                    if !item.courseName.isEmpty {
-                        Text(item.courseName)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                    }
-                }
-                .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
-                .listRowBackground(Color.clear)
-            }
-
-            // 主操作区
-            if item.kind.supportsCompletion {
-                Section {
-                    Group {
-                        if item.isCompleted {
-                            Button {
-                                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                                withAnimation(.snappy(duration: 0.25)) {
-                                    app.toggleScheduleItemCompleted(id: item.id)
+                            if item.source == .chaoxing {
+                                if let remoteStatus = item.remoteStatusText, !remoteStatus.isEmpty {
+                                    let statusColor: Color = remoteStatus == "待批阅" ? .indigo : .secondary
+                                    Text(remoteStatus)
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(statusColor)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(statusColor.opacity(0.12), in: Capsule())
+                                } else {
+                                    Text("学习通")
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(.secondary)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(Color(.tertiarySystemFill), in: Capsule())
                                 }
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "checkmark.circle.fill")
-                                    Text("已完成")
+                            }
+
+                            if let status = detailStatusBadge(for: item, now: now) {
+                                HStack(spacing: 3) {
+                                    if let icon = status.icon {
+                                        Image(systemName: icon)
+                                    }
+                                    Text(status.text)
                                 }
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(accent)
-                                .frame(maxWidth: .infinity)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(status.tint)
+                                .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
+                                .background(status.tint.opacity(0.12), in: Capsule())
                             }
-                            .buttonStyle(.bordered)
-                            .tint(accent)
-                        } else {
-                            Button {
-                                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                                withAnimation(.snappy(duration: 0.25)) {
-                                    app.toggleScheduleItemCompleted(id: item.id)
-                                }
-                            } label: {
+                        }
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(item.title)
+                                .font(.title2.weight(.bold))
+                                .foregroundStyle(item.isCompleted && item.kind.supportsCompletion ? .secondary : .primary)
+                                .strikethrough(item.isCompleted && item.kind.supportsCompletion)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+
+                            if !item.courseName.isEmpty {
                                 HStack(spacing: 6) {
-                                    Image(systemName: "checkmark.circle")
-                                    Text("标记已完成")
+                                    Image(systemName: "book.closed")
+                                        .font(.caption)
+                                    Text(item.courseName)
+                                        .font(.subheadline)
+                                        .textSelection(.enabled)
                                 }
-                                .font(.subheadline.weight(.semibold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 4)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(accent)
-                        }
-                    }
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                    .listRowBackground(Color.clear)
-                }
-            }
-
-            // 核心信息卡片（有值才显示）
-            Section {
-                detailTimeRows(for: item)
-
-                if let mins = item.durationMinutes, mins > 0 {
-                    detailInfoRow(title: "答题限时", value: "\(mins) 分钟", icon: "timer")
-                }
-
-                if let taskLabel = item.remainingTaskLabel {
-                    detailInfoRow(title: "任务进度", value: taskLabel, icon: "checklist", valueColor: .teal)
-                }
-
-                let trimmedLocation = item.location.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmedLocation.isEmpty && !(item.source == .chaoxing && trimmedLocation == "学习通") {
-                    detailInfoRow(
-                        title: item.kind == .customExam ? "考场" : "地点",
-                        value: trimmedLocation,
-                        icon: "mappin.and.ellipse"
-                    )
-                }
-
-                if item.kind == .customExam && !item.seat.isEmpty {
-                    detailInfoRow(title: "座位号", value: item.seat, icon: "chair")
-                }
-
-                if !item.note.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "note.text")
-                                .frame(width: 18, alignment: .center)
-                            Text("备注")
-                        }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        Text(item.note)
-                            .font(.body)
-                            .foregroundStyle(.primary)
-                            .textSelection(.enabled)
-                    }
-                    .padding(.vertical, 2)
-                }
-            }
-
-            // 学习通课程章节明细
-            if item.source == .chaoxing,
-               let leaves = chaoxingCourseLeaves(for: item),
-               !leaves.isEmpty {
-                Section {
-                    DisclosureGroup(isExpanded: $showsChaoxingLeaves) {
-                        ForEach(leaves) { leaf in
-                            HStack {
-                                Text(leaf.chapterNumber.isEmpty ? leaf.name : "\(leaf.chapterNumber) \(leaf.name)")
-                                    .font(.caption)
-                                Spacer()
-                                Text("\(leaf.pendingCount) 个")
-                                    .font(.caption.weight(.semibold))
-                                    .monospacedDigit()
-                                    .foregroundStyle(.teal)
-                            }
-                        }
-                    } label: {
-                        HStack {
-                            Label("待完成章节明细", systemImage: "list.bullet.indent")
-                            Spacer()
-                            Text("\(leaves.count) 节")
-                                .font(.caption)
                                 .foregroundStyle(.secondary)
-                                .monospacedDigit()
+                            }
+                        }
+
+                        if item.kind.supportsCompletion {
+                            HStack(spacing: 10) {
+                                Button {
+                                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                                    withAnimation(.snappy(duration: 0.25)) {
+                                        app.toggleScheduleItemCompleted(id: item.id)
+                                    }
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "checkmark.circle")
+                                        Text(item.isCompleted ? "已完成" : "标记已完成")
+                                    }
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(item.isCompleted ? accent : .white)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 44)
+                                    .background(
+                                        item.isCompleted ? accent.opacity(0.14) : accent,
+                                        in: RoundedRectangle(cornerRadius: XRadius.callout, style: .continuous)
+                                    )
+                                    .overlay {
+                                        if item.isCompleted {
+                                            RoundedRectangle(cornerRadius: XRadius.callout, style: .continuous)
+                                                .strokeBorder(accent.opacity(0.32), lineWidth: 0.75)
+                                        }
+                                    }
+                                }
+                                .buttonStyle(XCardPressStyle())
+
+                                if canPostpone {
+                                    Button {
+                                        UISelectionFeedbackGenerator().selectionChanged()
+                                        withAnimation(.snappy(duration: 0.22)) {
+                                            app.postponeScheduleItemDeadline(id: item.id, byDays: 1)
+                                        }
+                                    } label: {
+                                        HStack(spacing: 5) {
+                                            Image(systemName: "calendar.badge.plus")
+                                            Text("推迟")
+                                        }
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                        .padding(.horizontal, 16)
+                                        .frame(height: 44)
+                                        .background(
+                                            Color(.tertiarySystemFill),
+                                            in: RoundedRectangle(cornerRadius: XRadius.callout, style: .continuous)
+                                        )
+                                    }
+                                    .buttonStyle(XCardPressStyle())
+                                    .accessibilityLabel("截止时间推迟 1 天")
+                                }
+                            }
+                            .padding(.top, 2)
                         }
                     }
-                    .tint(.secondary)
-                }
-            }
+                    .padding(20)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .xCard(tint: accent, tintStrength: 0.11, cornerRadius: XRadius.card)
 
-            // 次要操作
-            Section {
-                if item.kind.isDeadlineBased && !item.isCompleted && item.resolvedDeadline != nil {
-                    Button {
-                        UISelectionFeedbackGenerator().selectionChanged()
-                        withAnimation(.snappy(duration: 0.22)) {
-                            app.postponeScheduleItemDeadline(id: item.id, byDays: 1)
+                    // 卡片 2：详细信息
+                    let hasDetailInfo = item.startDate != nil
+                        || item.endDate != nil
+                        || item.resolvedDeadline != nil
+                        || item.kind.isDeadlineBased
+                        || (item.durationMinutes ?? 0) > 0
+                        || item.remainingTaskLabel != nil
+                        || displaysLocation
+                        || (item.kind == .customExam && !item.seat.isEmpty)
+
+                    if hasDetailInfo {
+                        VStack(alignment: .leading, spacing: 14) {
+                            XCardHeader(
+                                systemName: "info.circle.fill",
+                                tint: accent,
+                                title: "详细信息",
+                                showsChevron: false
+                            )
+
+                            VStack(alignment: .leading, spacing: 12) {
+                                detailTimeRows(for: item)
+
+                                if let mins = item.durationMinutes, mins > 0 {
+                                    Divider()
+                                    detailInfoRow(title: "答题限时", value: "\(mins) 分钟", icon: "timer")
+                                }
+
+                                if let taskLabel = item.remainingTaskLabel {
+                                    Divider()
+                                    detailInfoRow(title: "任务进度", value: taskLabel, icon: "checklist", valueColor: .teal)
+                                }
+
+                                if displaysLocation {
+                                    Divider()
+                                    detailInfoRow(
+                                        title: item.kind == .customExam ? "考场" : "地点",
+                                        value: trimmedLocation,
+                                        icon: "mappin.and.ellipse"
+                                    )
+                                }
+
+                                if item.kind == .customExam && !item.seat.isEmpty {
+                                    Divider()
+                                    detailInfoRow(title: "座位号", value: item.seat, icon: "chair")
+                                }
+                            }
                         }
-                    } label: {
-                        Label("推迟 1 天", systemImage: "calendar.badge.plus")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-
-                Button(role: .destructive) {
-                    showsDeleteConfirm = true
-                } label: {
-                    Label("删除\(item.kind.shortLabel)", systemImage: "trash")
-                        .foregroundStyle(.red)
+                        .padding(20)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
+                        .xCard(cornerRadius: XRadius.card)
+                    }
+
+                    // 卡片 3：备注
+                    if !item.note.isEmpty {
+                        VStack(alignment: .leading, spacing: 12) {
+                            XCardHeader(
+                                systemName: "note.text",
+                                tint: .secondary,
+                                title: "备注",
+                                showsChevron: false
+                            )
+                            Text(item.note)
+                                .font(.body)
+                                .foregroundStyle(.primary)
+                                .textSelection(.enabled)
+                        }
+                        .padding(20)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .xCard(cornerRadius: XRadius.card)
+                    }
+
+                    // 卡片 4：学习通课程章节明细
+                    if item.source == .chaoxing,
+                       let leaves = chaoxingCourseLeaves(for: item),
+                       !leaves.isEmpty {
+                        VStack(alignment: .leading, spacing: showsChaoxingLeaves ? 12 : 0) {
+                            Button {
+                                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                                    showsChaoxingLeaves.toggle()
+                                }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "list.bullet.indent")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(.teal)
+                                    Text("待完成章节明细")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                    Spacer(minLength: 4)
+                                    Text("\(leaves.count) 节")
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(.secondary)
+                                        .monospacedDigit()
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(.tertiary)
+                                        .rotationEffect(.degrees(showsChaoxingLeaves ? 90 : 0))
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+
+                            if showsChaoxingLeaves {
+                                VStack(spacing: 10) {
+                                    ForEach(Array(leaves.enumerated()), id: \.element.id) { index, leaf in
+                                        if index > 0 {
+                                            Divider()
+                                        }
+                                        HStack {
+                                            Text(leaf.chapterNumber.isEmpty ? leaf.name : "\(leaf.chapterNumber) \(leaf.name)")
+                                                .font(.subheadline)
+                                                .foregroundStyle(.primary)
+                                            Spacer(minLength: 8)
+                                            Text("\(leaf.pendingCount) 个")
+                                                .font(.caption.weight(.semibold))
+                                                .monospacedDigit()
+                                                .foregroundStyle(.teal)
+                                        }
+                                    }
+                                }
+                                .transition(.opacity.combined(with: .move(edge: .top)))
+                            }
+                        }
+                        .padding(20)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .xCard(cornerRadius: XRadius.card)
+                    }
+
+                    // 卡片 5：删除操作
+                    Button(role: .destructive) {
+                        showsDeleteConfirm = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "trash")
+                            Text("删除\(item.kind.shortLabel)")
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 14)
+                        .xCard(tint: .red, tintStrength: 0.04, cornerRadius: XRadius.card)
+                    }
+                    .buttonStyle(XCardPressStyle())
                 }
-                .tint(.red)
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
             }
         }
-        .listStyle(.insetGrouped)
-        .listSectionSpacing(.custom(14))
-        .contentMargins(.top, 16, for: .scrollContent)
     }
 
     @ViewBuilder
@@ -672,7 +747,7 @@ struct ScheduleItemEditorSheet: View {
                                     .id(option)
                                 }
                             }
-                            .padding(.horizontal, 16)
+                            .padding(.horizontal, 20)
                             .padding(.vertical, 2)
                         }
                     }
@@ -680,11 +755,7 @@ struct ScheduleItemEditorSheet: View {
 
                 editorCard(tint: accent) {
                     HStack(spacing: 12) {
-                        Image(systemName: kind.systemImage)
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(accent)
-                            .frame(width: 36, height: 36)
-                            .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        XIconBadge(systemName: kind.systemImage, tint: accent, size: 38)
                         TextField(titlePlaceholder, text: $title, axis: .vertical)
                             .font(.title3.weight(.semibold))
                             .lineLimit(1...3)
@@ -742,9 +813,14 @@ struct ScheduleItemEditorSheet: View {
                                                 .padding(.vertical, 6)
                                                 .foregroundStyle(active ? .white : .secondary)
                                                 .background(
-                                                    active ? accent : Color(.tertiarySystemFill),
+                                                    active ? accent : Color(.secondarySystemGroupedBackground),
                                                     in: Capsule()
                                                 )
+                                                .overlay {
+                                                    if !active {
+                                                        Capsule().strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
+                                                    }
+                                                }
                                         }
                                         .buttonStyle(.plain)
                                     }
@@ -770,6 +846,12 @@ struct ScheduleItemEditorSheet: View {
                 }
 
                 editorCard {
+                    XCardHeader(
+                        systemName: "clock.fill",
+                        tint: accent,
+                        title: kind.isDeadlineBased ? "截止与进度" : "时间安排",
+                        showsChevron: false
+                    )
                     timeSectionContent
                 }
 
@@ -809,6 +891,12 @@ struct ScheduleItemEditorSheet: View {
                 }
 
                 editorCard {
+                    XCardHeader(
+                        systemName: "note.text",
+                        tint: .secondary,
+                        title: "补充信息",
+                        showsChevron: false
+                    )
                     TextField(locationPlaceholder, text: $location)
                     if kind == .customExam {
                         Divider()
@@ -820,20 +908,22 @@ struct ScheduleItemEditorSheet: View {
                 }
 
                 if editingItem != nil {
-                    editorCard {
-                        Button(role: .destructive) {
-                            showsDeleteConfirm = true
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: "trash")
-                                Text("删除\(kind.shortLabel)")
-                            }
-                            .foregroundStyle(.red)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
+                    Button(role: .destructive) {
+                        showsDeleteConfirm = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "trash")
+                            Text("删除\(kind.shortLabel)")
                         }
-                        .tint(.red)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 14)
+                        .xCard(tint: .red, tintStrength: 0.04, cornerRadius: XRadius.card)
                     }
+                    .buttonStyle(XCardPressStyle())
+                    .padding(.horizontal, 20)
                 }
             }
             .padding(.top, 12)
@@ -854,10 +944,10 @@ struct ScheduleItemEditorSheet: View {
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 18)
         .xCard(tint: tint, tintStrength: 0.08, cornerRadius: XRadius.card)
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 20)
     }
 
     private var rankedSuggestedCourses: [String] {
