@@ -44,135 +44,174 @@ struct PeerSelectorSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    memberRow(
-                        id: TimetableMemberID.selfID,
-                        name: "我",
-                        subtitle: app.kind == .student ? "我的课表" : "我的个人课表",
-                        colorIndex: PeerPalette.selfColorIndex,
-                        isSelected: app.isParticipantSelected(TimetableMemberID.selfID)
-                    )
+            ZStack(alignment: .top) {
+                Color(.systemGroupedBackground)
+                    .ignoresSafeArea()
+                XAmbientTopGlow(height: 160)
 
-                    ForEach(app.peerTimetables) { peer in
-                        HStack(spacing: 12) {
-                            memberRow(
-                                id: peer.id,
-                                name: peer.nickname,
-                                subtitle: peerSubtitle(for: peer),
-                                colorIndex: peer.colorIndex,
-                                isSelected: app.isParticipantSelected(peer.id)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            XCardHeader(
+                                systemName: "person.2.fill",
+                                tint: .accentColor,
+                                title: modeSummary,
+                                showsChevron: false
                             )
 
-                            Menu {
-                                if peer.isManualPeer {
-                                    Button {
-                                        onOpenManualManage(peer)
-                                        dismiss()
-                                    } label: {
-                                        Label("管理课程", systemImage: "calendar.badge.plus")
+                            VStack(spacing: 0) {
+                                memberRow(
+                                    id: TimetableMemberID.selfID,
+                                    name: "我",
+                                    subtitle: app.kind == .student ? "我的课表" : "我的个人课表",
+                                    colorIndex: PeerPalette.selfColorIndex,
+                                    isSelected: app.isParticipantSelected(TimetableMemberID.selfID)
+                                )
+                                .padding(.vertical, 8)
+
+                                ForEach(app.peerTimetables) { peer in
+                                    Divider().padding(.leading, 24)
+                                    HStack(spacing: 12) {
+                                        memberRow(
+                                            id: peer.id,
+                                            name: peer.nickname,
+                                            subtitle: peerSubtitle(for: peer),
+                                            colorIndex: peer.colorIndex,
+                                            isSelected: app.isParticipantSelected(peer.id)
+                                        )
+
+                                        Menu {
+                                            if peer.isManualPeer {
+                                                Button {
+                                                    onOpenManualManage(peer)
+                                                    dismiss()
+                                                } label: {
+                                                    Label("管理课程", systemImage: "calendar.badge.plus")
+                                                }
+                                            }
+                                            Button {
+                                                onOpenScanner(peer)
+                                                dismiss()
+                                            } label: {
+                                                Label("扫码更新课表", systemImage: "qrcode.viewfinder")
+                                            }
+                                            Button {
+                                                editingPeer = peer
+                                            } label: {
+                                                Label("备注与配色", systemImage: "paintpalette")
+                                            }
+                                            Button(role: .destructive) {
+                                                pendingDeletePeer = peer
+                                            } label: {
+                                                Label("移除课表", systemImage: "trash")
+                                            }
+                                        } label: {
+                                            Image(systemName: "ellipsis.circle")
+                                                .font(.body)
+                                                .foregroundStyle(.secondary)
+                                                .padding(.leading, 2)
+                                        }
+                                        .buttonStyle(.borderless)
                                     }
+                                    .padding(.vertical, 8)
                                 }
-                                Button {
-                                    onOpenScanner(peer)
-                                    dismiss()
-                                } label: {
-                                    Label("扫码更新课表", systemImage: "qrcode.viewfinder")
-                                }
-                                Button {
-                                    editingPeer = peer
-                                } label: {
-                                    Label("备注与配色", systemImage: "paintpalette")
-                                }
-                                Button(role: .destructive) {
-                                    pendingDeletePeer = peer
-                                } label: {
-                                    Label("移除课表", systemImage: "trash")
-                                }
-                            } label: {
-                                Image(systemName: "ellipsis.circle")
-                                    .font(.body)
-                                    .foregroundStyle(.secondary)
-                                    .padding(.leading, 4)
                             }
-                            .buttonStyle(.borderless)
                         }
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button(role: .destructive) {
-                                pendingDeletePeer = peer
-                            } label: {
-                                Label("移除", systemImage: "trash")
-                            }
-                            if peer.isManualPeer {
-                                Button {
-                                    onOpenManualManage(peer)
-                                    dismiss()
-                                } label: {
-                                    Label("课程", systemImage: "calendar")
-                                }
-                                .tint(.indigo)
-                            }
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 18)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .xCard(cornerRadius: XRadius.card)
+
+                        Text(app.peerTimetables.isEmpty
+                             ? "当前学期（\(app.semesterName)）还没有好友课表。扫描好友的二维码即可加入，按学期自动归档。"
+                             : "勾选 1 人看单人课表，勾选 2 人进入双人同屏对比，勾选 3 人及以上自动切换多人查空课。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+
+                        if participants.count >= 3 {
                             Button {
-                                editingPeer = peer
+                                onOpenCommonFree()
+                                dismiss()
                             } label: {
-                                Label("编辑", systemImage: "pencil")
+                                HStack(spacing: 12) {
+                                    XIconBadge(
+                                        systemName: "calendar.badge.checkmark",
+                                        tint: Color(red: 0.12, green: 0.56, blue: 0.34),
+                                        size: 34
+                                    )
+                                    Text("查看第 \(week) 周共同空课")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                    Spacer()
+                                    Text("\(commonFreeCount) 个时段")
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(.secondary)
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(.tertiary)
+                                }
+                                .padding(.horizontal, 20)
+                                .padding(.vertical, 16)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .xCard(tint: .green, tintStrength: 0.08, cornerRadius: XRadius.card)
                             }
-                            .tint(.blue)
+                            .buttonStyle(XCardPressStyle())
                         }
-                    }
-                } header: {
-                    Text(modeSummary)
-                } footer: {
-                    if app.peerTimetables.isEmpty {
-                        Text("当前学期（\(app.semesterName)）还没有好友课表。扫描好友的二维码即可加入，按学期自动归档。")
-                    } else {
-                        Text("勾选 1 人看单人课表，勾选 2 人进入双人同屏对比，勾选 3 人及以上自动切换多人查空课。")
-                    }
-                }
 
-                if participants.count >= 3 {
-                    Section {
-                        Button {
-                            onOpenCommonFree()
-                            dismiss()
-                        } label: {
-                            HStack {
-                                Label("查看第 \(week) 周共同空课", systemImage: "calendar.badge.checkmark")
-                                    .foregroundStyle(Color(red: 0.12, green: 0.56, blue: 0.34))
-                                Spacer()
-                                Text("\(commonFreeCount) 个时段")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 12) {
+                            XCardHeader(
+                                systemName: "plus.circle.fill",
+                                tint: .accentColor,
+                                title: "添加与共享",
+                                showsChevron: false
+                            )
+
+                            VStack(spacing: 0) {
+                                Button {
+                                    onOpenScanner(nil)
+                                    dismiss()
+                                } label: {
+                                    peerActionRow("扫一扫 / 相册导入好友课表", icon: "qrcode.viewfinder", tint: .blue)
+                                }
+                                .buttonStyle(.plain)
+
+                                Divider().padding(.leading, 44)
+
+                                Button {
+                                    onOpenManualCreate()
+                                    dismiss()
+                                } label: {
+                                    peerActionRow("手动添加外校课表", icon: "person.badge.plus", tint: .indigo)
+                                }
+                                .buttonStyle(.plain)
+
+                                Divider().padding(.leading, 44)
+
+                                Button {
+                                    onOpenShare()
+                                    dismiss()
+                                } label: {
+                                    peerActionRow("展示我的课表二维码", icon: "qrcode", tint: .teal)
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
-                    }
-                }
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 18)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .xCard(cornerRadius: XRadius.card)
 
-                Section {
-                    Button {
-                        onOpenScanner(nil)
-                        dismiss()
-                    } label: {
-                        Label("扫一扫 / 相册导入好友课表", systemImage: "qrcode.viewfinder")
+                        Text("外校同学也可下载 XATune 使用单课表功能，直接通过二维码导入课表。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
                     }
-
-                    Button {
-                        onOpenManualCreate()
-                        dismiss()
-                    } label: {
-                        Label("手动添加外校课表", systemImage: "person.badge.plus")
-                    }
-
-                    Button {
-                        onOpenShare()
-                        dismiss()
-                    } label: {
-                        Label("展示我的课表二维码", systemImage: "qrcode")
-                    }
-                } header: {
-                    Text("添加与共享")
-                } footer: {
-                    Text("外校同学也可下载 XATune 使用单课表功能，直接通过二维码导入课表。")
+                    .frame(maxWidth: 720)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    .padding(.bottom, 28)
                 }
             }
             .navigationTitle("多人课表")
@@ -207,6 +246,21 @@ struct PeerSelectorSheet: View {
                      : "移除后可随时重新扫码导入。")
             }
         }
+    }
+
+    private func peerActionRow(_ title: String, icon: String, tint: Color) -> some View {
+        HStack(spacing: 12) {
+            XIconBadge(systemName: icon, tint: tint, size: 32)
+            Text(title)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.primary)
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.tertiary)
+        }
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
     }
 
     private func memberRow(
@@ -438,6 +492,14 @@ struct PeerImportConfirmSheet: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background {
+                ZStack(alignment: .top) {
+                    Color(.systemGroupedBackground)
+                        .ignoresSafeArea()
+                    XAmbientTopGlow(height: 150)
+                }
+            }
             .navigationTitle(targetExistingPeer == nil ? "导入好友课表" : "更新好友课表")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -530,6 +592,14 @@ struct PeerEditSheet: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background {
+                ZStack(alignment: .top) {
+                    Color(.systemGroupedBackground)
+                        .ignoresSafeArea()
+                    XAmbientTopGlow(height: 150)
+                }
+            }
             .navigationTitle("编辑成员")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -561,21 +631,22 @@ struct DualSlotDetailSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    summaryCard
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                }
-                participantSection(selection.first, blocks: selection.firstBlocks)
-                participantSection(selection.second, blocks: selection.secondBlocks)
-            }
-            .scrollContentBackground(.hidden)
-            .background {
-                ZStack(alignment: .top) {
-                    Color(.systemGroupedBackground)
-                        .ignoresSafeArea()
-                    XAmbientTopGlow(height: 150)
+            ZStack(alignment: .top) {
+                Color(.systemGroupedBackground)
+                    .ignoresSafeArea()
+                XAmbientTopGlow(height: 160)
+
+                ScrollView {
+                    VStack(spacing: 14) {
+                        summaryCard
+                        participantCard(selection.first, blocks: selection.firstBlocks)
+                        participantCard(selection.second, blocks: selection.secondBlocks)
+                    }
+                    .frame(maxWidth: 720)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    .padding(.bottom, 28)
                 }
             }
             .navigationTitle("周\(selection.weekdayLabel) \(selection.periodText)")
@@ -595,8 +666,8 @@ struct DualSlotDetailSheet: View {
                 .frame(height: 28)
             summaryBadge(for: selection.second, isFree: selection.secondBlocks.isEmpty)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 16)
         .frame(maxWidth: .infinity)
         .xCard(cornerRadius: XRadius.card)
     }
@@ -623,50 +694,62 @@ struct DualSlotDetailSheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    @ViewBuilder
-    private func participantSection(_ participant: TimetableParticipant, blocks: [CourseBlock]) -> some View {
-        Section {
+    private func participantCard(_ participant: TimetableParticipant, blocks: [CourseBlock]) -> some View {
+        let tint = PeerPalette.color(for: participant.colorIndex)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(tint)
+                    .frame(width: 9, height: 9)
+                Text(participant.name)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text(blocks.isEmpty ? "空闲" : "\(blocks.count) 门课")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(blocks.isEmpty ? Color(red: 0.12, green: 0.56, blue: 0.34) : .secondary)
+            }
+
             if blocks.isEmpty {
-                Label("此时段无课", systemImage: "checkmark.circle")
+                Label("此时段无课", systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(Color(red: 0.12, green: 0.56, blue: 0.34))
             } else {
-                ForEach(blocks) { block in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(block.name)
-                            .font(.headline)
-                        Text("周\(block.weekdayLabel) \(block.periodText) · \(block.weeksText)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        if !block.room.isEmpty || !block.teacher.isEmpty {
-                            HStack(spacing: 14) {
-                                if !block.room.isEmpty {
-                                    HStack(spacing: 4) {
-                                        Image(systemName: "mappin.and.ellipse")
-                                        Text(block.room)
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(Array(blocks.enumerated()), id: \.element.id) { index, block in
+                        if index > 0 { Divider() }
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(block.name)
+                                .font(.headline)
+                            Text("周\(block.weekdayLabel) \(block.periodText) · \(block.weeksText)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            if !block.room.isEmpty || !block.teacher.isEmpty {
+                                HStack(spacing: 14) {
+                                    if !block.room.isEmpty {
+                                        HStack(spacing: 4) {
+                                            Image(systemName: "mappin.and.ellipse")
+                                            Text(block.room)
+                                        }
+                                    }
+                                    if !block.teacher.isEmpty {
+                                        HStack(spacing: 4) {
+                                            Image(systemName: "person")
+                                            Text(block.teacher)
+                                        }
                                     }
                                 }
-                                if !block.teacher.isEmpty {
-                                    HStack(spacing: 4) {
-                                        Image(systemName: "person")
-                                        Text(block.teacher)
-                                    }
-                                }
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                             }
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
                         }
                     }
-                    .padding(.vertical, 2)
                 }
             }
-        } header: {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(PeerPalette.color(for: participant.colorIndex))
-                    .frame(width: 8, height: 8)
-                Text(participant.name)
-            }
         }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .xCard(tint: blocks.isEmpty ? .green : tint, tintStrength: 0.06, cornerRadius: XRadius.card)
     }
 }
 
@@ -677,69 +760,98 @@ struct GroupSlotDetailSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    groupSummaryCard
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                }
+            ZStack(alignment: .top) {
+                Color(.systemGroupedBackground)
+                    .ignoresSafeArea()
+                XAmbientTopGlow(color: run.isAllFree ? .green : Color.accentColor, height: 160)
 
-                if !run.freeParticipants.isEmpty {
-                    Section("此时空闲（\(run.freeParticipants.count) 人）") {
-                        ForEach(run.freeParticipants) { participant in
-                            HStack(spacing: 10) {
-                                Circle()
-                                    .fill(PeerPalette.color(for: participant.colorIndex))
-                                    .frame(width: 10, height: 10)
-                                Text(participant.name)
-                                Spacer()
-                                Text("空闲")
-                                    .font(.caption)
-                                    .foregroundStyle(Color(red: 0.12, green: 0.56, blue: 0.34))
-                            }
-                        }
-                    }
-                }
+                ScrollView {
+                    VStack(spacing: 14) {
+                        groupSummaryCard
 
-                if !run.busyEntries.isEmpty {
-                    Section("此时有课（\(run.busyEntries.count) 人）") {
-                        ForEach(run.busyEntries) { entry in
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack(spacing: 8) {
-                                    Circle()
-                                        .fill(PeerPalette.color(for: entry.participant.colorIndex))
-                                        .frame(width: 10, height: 10)
-                                    Text(entry.participant.name)
-                                        .font(.subheadline.weight(.semibold))
-                                }
+                        if !run.freeParticipants.isEmpty {
+                            VStack(alignment: .leading, spacing: 12) {
+                                XCardHeader(
+                                    systemName: "checkmark.circle.fill",
+                                    tint: Color(red: 0.12, green: 0.56, blue: 0.34),
+                                    title: "此时空闲",
+                                    trailing: "\(run.freeParticipants.count) 人",
+                                    showsChevron: false
+                                )
 
-                                ForEach(entry.blocks) { block in
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(block.name)
-                                            .font(.subheadline)
-                                        let details = [block.periodText, block.room, block.teacher]
-                                            .filter { !$0.isEmpty }
-                                            .joined(separator: " · ")
-                                        if !details.isEmpty {
-                                            Text(details)
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
+                                VStack(spacing: 10) {
+                                    ForEach(Array(run.freeParticipants.enumerated()), id: \.element.id) { index, participant in
+                                        if index > 0 { Divider() }
+                                        HStack(spacing: 10) {
+                                            Circle()
+                                                .fill(PeerPalette.color(for: participant.colorIndex))
+                                                .frame(width: 10, height: 10)
+                                            Text(participant.name)
+                                                .font(.subheadline.weight(.medium))
+                                            Spacer()
+                                            Text("空闲")
+                                                .font(.caption.weight(.medium))
+                                                .foregroundStyle(Color(red: 0.12, green: 0.56, blue: 0.34))
                                         }
                                     }
-                                    .padding(.leading, 18)
                                 }
                             }
-                            .padding(.vertical, 2)
+                            .padding(20)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .xCard(tint: .green, tintStrength: 0.06, cornerRadius: XRadius.card)
+                        }
+
+                        if !run.busyEntries.isEmpty {
+                            VStack(alignment: .leading, spacing: 12) {
+                                XCardHeader(
+                                    systemName: "book.closed.fill",
+                                    tint: .secondary,
+                                    title: "此时有课",
+                                    trailing: "\(run.busyEntries.count) 人",
+                                    showsChevron: false
+                                )
+
+                                VStack(alignment: .leading, spacing: 12) {
+                                    ForEach(Array(run.busyEntries.enumerated()), id: \.element.id) { index, entry in
+                                        if index > 0 { Divider() }
+                                        VStack(alignment: .leading, spacing: 6) {
+                                            HStack(spacing: 8) {
+                                                Circle()
+                                                    .fill(PeerPalette.color(for: entry.participant.colorIndex))
+                                                    .frame(width: 10, height: 10)
+                                                Text(entry.participant.name)
+                                                    .font(.subheadline.weight(.semibold))
+                                            }
+
+                                            ForEach(entry.blocks) { block in
+                                                VStack(alignment: .leading, spacing: 2) {
+                                                    Text(block.name)
+                                                        .font(.subheadline)
+                                                    let details = [block.periodText, block.room, block.teacher]
+                                                        .filter { !$0.isEmpty }
+                                                        .joined(separator: " · ")
+                                                    if !details.isEmpty {
+                                                        Text(details)
+                                                            .font(.caption)
+                                                            .foregroundStyle(.secondary)
+                                                    }
+                                                }
+                                                .padding(.leading, 18)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(20)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .xCard(cornerRadius: XRadius.card)
                         }
                     }
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .background {
-                ZStack(alignment: .top) {
-                    Color(.systemGroupedBackground)
-                        .ignoresSafeArea()
-                    XAmbientTopGlow(color: run.isAllFree ? .green : Color.accentColor, height: 150)
+                    .frame(maxWidth: 720)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    .padding(.bottom, 28)
                 }
             }
             .navigationTitle("周\(run.weekdayLabel) \(run.periodText)")
@@ -860,6 +972,14 @@ struct CommonFreeSlotsSheet: View {
                             }
                         }
                     }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background {
+                ZStack(alignment: .top) {
+                    Color(.systemGroupedBackground)
+                        .ignoresSafeArea()
+                    XAmbientTopGlow(color: .green, height: 150)
                 }
             }
             .navigationTitle("第 \(week) 周共同空课")

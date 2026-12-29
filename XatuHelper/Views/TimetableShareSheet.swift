@@ -62,17 +62,25 @@ struct TimetableShareSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    qrCardSection
-                    nicknameSection
-                    shareContentSection
-                    privacyNoticeSection
+            ZStack(alignment: .top) {
+                Color(.systemGroupedBackground)
+                    .ignoresSafeArea()
+                XAmbientTopGlow(height: 180)
+
+                ScrollView {
+                    VStack(spacing: 14) {
+                        qrCardSection
+                        nicknameSection
+                        shareContentSection
+                        privacyNoticeSection
+                    }
+                    .frame(maxWidth: 720)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    .padding(.bottom, 28)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
             }
-            .background(Color(.systemGroupedBackground))
             .navigationTitle("分享我的课表")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -189,7 +197,7 @@ struct TimetableShareSheet: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+        .xCard(tint: .accentColor, tintStrength: 0.06, cornerRadius: XRadius.card)
     }
 
     private var nicknameSection: some View {
@@ -206,36 +214,39 @@ struct TimetableShareSheet: View {
                     app.saveSelfShareNickname(nickname)
                 }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .padding(.horizontal, 20)
+        .padding(.vertical, 16)
+        .xCard(cornerRadius: XRadius.card)
     }
 
     private var shareContentSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("共享内容")
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 6)
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
+                XCardHeader(
+                    systemName: "slider.horizontal.3",
+                    tint: .accentColor,
+                    title: "共享内容",
+                    showsChevron: false
+                )
 
-            VStack(spacing: 0) {
-                Toggle("课程名称", isOn: $includeCourseName.animation(.easeInOut(duration: 0.18)))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 11)
+                VStack(spacing: 0) {
+                    Toggle("课程名称", isOn: $includeCourseName.animation(.easeInOut(duration: 0.18)))
+                        .padding(.vertical, 8)
 
-                Divider().padding(.leading, 16)
+                    Divider()
 
-                Toggle("教室地点", isOn: $includeRoom.animation(.easeInOut(duration: 0.18)))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 11)
+                    Toggle("教室地点", isOn: $includeRoom.animation(.easeInOut(duration: 0.18)))
+                        .padding(.vertical, 8)
 
-                Divider().padding(.leading, 16)
+                    Divider()
 
-                Toggle("任课教师", isOn: $includeTeacher.animation(.easeInOut(duration: 0.18)))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 11)
+                    Toggle("任课教师", isOn: $includeTeacher.animation(.easeInOut(duration: 0.18)))
+                        .padding(.vertical, 8)
+                }
             }
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+            .padding(.horizontal, 20)
+            .padding(.vertical, 18)
+            .xCard(cornerRadius: XRadius.card)
 
             Text(contentOptions.isBusyOnly ? "已关闭全部详情，对方仅可见有课与空闲时段。" : "关闭全部选项时仅共享有课与空闲时段。")
                 .font(.caption)
@@ -259,9 +270,10 @@ struct TimetableShareSheet: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(14)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .xCard(cornerRadius: XRadius.card)
     }
 }
 

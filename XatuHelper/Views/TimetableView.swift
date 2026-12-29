@@ -862,115 +862,30 @@ struct CourseDetailSheet: View {
     var body: some View {
         let heroTint = selection.blocks.first.map(CoursePalette.color(for:)) ?? Color.accentColor
         NavigationStack {
-            List {
-                ForEach(selection.blocks) { selected in
-                    let block: CourseBlock = {
-                        if let peerID = selection.manualPeerID,
-                           let peer = app.peerTimetables.first(where: { $0.id == peerID }),
-                           let latest = peer.allCourseBlocks.first(where: { $0.occurrenceIDs == selected.occurrenceIDs }) {
-                            return latest
-                        }
-                        if selection.readOnly { return selected }
-                        return app.occurrences.courseBlocks().first {
-                            $0.occurrenceIDs == selected.occurrenceIDs && $0.weeks.contains(selection.week)
-                        } ?? selected
-                    }()
-                    let tint = CoursePalette.color(for: block)
+            ZStack(alignment: .top) {
+                Color(.systemGroupedBackground)
+                    .ignoresSafeArea()
+                XAmbientTopGlow(color: heroTint, secondaryColor: heroTint.opacity(0.45), height: 180)
 
-                    Section {
-                        courseHeroCard(block: block, tint: tint)
-                            .listRowInsets(EdgeInsets())
-                            .listRowBackground(Color.clear)
-                    }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        ForEach(selection.blocks) { selected in
+                            let block = resolvedBlock(selected)
+                            let tint = CoursePalette.color(for: block)
 
-                    Section {
-                        if let owner = selection.ownerName {
-                            LabeledContent {
-                                Text(owner)
-                            } label: {
-                                detailLabel("成员", systemImage: "person")
-                            }
-                        }
-                        LabeledContent {
-                            Text("周\(block.weekdayLabel) \(block.periodText)")
-                        } label: {
-                            detailLabel("时间", systemImage: "clock")
-                        }
-                        LabeledContent {
-                            Text(block.weeksText)
-                        } label: {
-                            detailLabel("周次", systemImage: "calendar")
-                        }
-                        LabeledContent {
-                            Text(block.room.isEmpty ? "—" : block.room)
-                        } label: {
-                            detailLabel("教室", systemImage: "mappin.and.ellipse")
-                        }
-                        LabeledContent {
-                            Text(block.teacher.isEmpty ? "—" : block.teacher)
-                        } label: {
-                            detailLabel("教师", systemImage: "person.text.rectangle")
-                        }
-                        if !selection.readOnly, !block.courseKey.hasPrefix("local-"), !block.courseKey.isEmpty {
-                            LabeledContent {
-                                Text(block.courseKey)
-                            } label: {
-                                detailLabel("课程号", systemImage: "number")
+                            courseHeroCard(block: block, tint: tint)
+                            courseInfoCard(block: block, tint: tint)
+
+                            if !selection.readOnly || selection.manualPeerID != nil {
+                                courseActionCards(block: block, tint: tint)
                             }
                         }
                     }
-
-                    if !selection.readOnly || selection.manualPeerID != nil {
-                        Section {
-                            if !selection.readOnly {
-                                Button {
-                                    addingDDLForCourse = block.name
-                                } label: {
-                                    detailLabel("为此课程添加作业 / 待办", systemImage: "checklist", tint: .accentColor)
-                                }
-                            }
-                            if !selection.readOnly, app.canEditTimetable {
-                                Button {
-                                    editMode = .move(block)
-                                } label: {
-                                    detailLabel("修改课程", systemImage: "pencil", tint: .accentColor)
-                                }
-                                Button(role: .destructive) {
-                                    editMode = .remove(block)
-                                } label: {
-                                    detailLabel(
-                                        block.courseKey.hasPrefix("local-") ? "删除课程" : "从我的课表移除",
-                                        systemImage: "trash",
-                                        tint: .red
-                                    )
-                                }
-                            } else if let peerID = selection.manualPeerID {
-                                Button {
-                                    editingManualBlock = block
-                                } label: {
-                                    detailLabel("编辑课程", systemImage: "pencil", tint: .accentColor)
-                                }
-                                Button(role: .destructive) {
-                                    app.removeManualPeerCourse(peerID: peerID, occurrenceIDs: block.occurrenceIDs)
-                                    dismiss()
-                                } label: {
-                                    detailLabel("删除课程", systemImage: "trash", tint: .red)
-                                }
-                            }
-                        } header: {
-                            if selection.blocks.count == 1 {
-                                Text("操作")
-                            }
-                        }
-                    }
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .background {
-                ZStack(alignment: .top) {
-                    Color(.systemGroupedBackground)
-                        .ignoresSafeArea()
-                    XAmbientTopGlow(color: heroTint, secondaryColor: heroTint.opacity(0.5), height: 180)
+                    .frame(maxWidth: 720)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    .padding(.bottom, 28)
                 }
             }
             .navigationTitle(selection.blocks.count > 1 ? "课程冲突" : "课程详情")
@@ -1010,6 +925,18 @@ struct CourseDetailSheet: View {
         }
     }
 
+    private func resolvedBlock(_ selected: CourseBlock) -> CourseBlock {
+        if let peerID = selection.manualPeerID,
+           let peer = app.peerTimetables.first(where: { $0.id == peerID }),
+           let latest = peer.allCourseBlocks.first(where: { $0.occurrenceIDs == selected.occurrenceIDs }) {
+            return latest
+        }
+        if selection.readOnly { return selected }
+        return app.occurrences.courseBlocks().first {
+            $0.occurrenceIDs == selected.occurrenceIDs && $0.weeks.contains(selection.week)
+        } ?? selected
+    }
+
     private func courseHeroCard(block: CourseBlock, tint: Color) -> some View {
         let subtitleParts = [
             "周\(block.weekdayLabel) \(block.periodText)",
@@ -1017,13 +944,14 @@ struct CourseDetailSheet: View {
         ].compactMap { $0 }
 
         return HStack(spacing: 14) {
-            XIconBadge(systemName: "book.closed.fill", tint: tint, size: 40)
+            XIconBadge(systemName: "book.closed.fill", tint: tint, size: 42)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(block.name)
                     .font(.title3.bold())
                     .foregroundStyle(.primary)
                     .lineLimit(2)
+                    .textSelection(.enabled)
                 Text(subtitleParts.joined(separator: " · "))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -1031,10 +959,149 @@ struct CourseDetailSheet: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 16)
+        .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .xCard(tint: tint, tintStrength: 0.12, cornerRadius: XRadius.card)
+    }
+
+    private func courseInfoCard(block: CourseBlock, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            XCardHeader(
+                systemName: "info.circle.fill",
+                tint: tint,
+                title: "课程信息",
+                showsChevron: false
+            )
+
+            VStack(spacing: 12) {
+                if let owner = selection.ownerName {
+                    courseInfoRow(title: "成员", value: owner, systemImage: "person")
+                    Divider()
+                }
+                courseInfoRow(title: "时间", value: "周\(block.weekdayLabel) \(block.periodText)", systemImage: "clock")
+                Divider()
+                courseInfoRow(title: "周次", value: block.weeksText, systemImage: "calendar")
+                Divider()
+                courseInfoRow(title: "教室", value: block.room.isEmpty ? "—" : block.room, systemImage: "mappin.and.ellipse")
+                Divider()
+                courseInfoRow(title: "教师", value: block.teacher.isEmpty ? "—" : block.teacher, systemImage: "person.text.rectangle")
+                if !selection.readOnly, !block.courseKey.hasPrefix("local-"), !block.courseKey.isEmpty {
+                    Divider()
+                    courseInfoRow(title: "课程号", value: block.courseKey, systemImage: "number")
+                }
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .xCard(cornerRadius: XRadius.card)
+    }
+
+    private func courseInfoRow(title: String, value: String, systemImage: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            HStack(spacing: 6) {
+                detailIcon(systemImage)
+                Text(title)
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: true, vertical: false)
+
+            Spacer(minLength: 8)
+
+            Text(value)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.primary)
+                .multilineTextAlignment(.trailing)
+                .textSelection(.enabled)
+        }
+    }
+
+    @ViewBuilder
+    private func courseActionCards(block: CourseBlock, tint: Color) -> some View {
+        let hasPrimaryActions = !selection.readOnly || selection.manualPeerID != nil
+        if hasPrimaryActions {
+            VStack(spacing: 0) {
+                if !selection.readOnly {
+                    Button {
+                        addingDDLForCourse = block.name
+                    } label: {
+                        courseActionRow(title: "为此课程添加作业 / 待办", systemImage: "checklist", tint: .orange)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if !selection.readOnly, app.canEditTimetable {
+                    Divider().padding(.leading, 46)
+                    Button {
+                        editMode = .move(block)
+                    } label: {
+                        courseActionRow(title: "修改课程", systemImage: "pencil", tint: tint)
+                    }
+                    .buttonStyle(.plain)
+                } else if selection.manualPeerID != nil {
+                    Button {
+                        editingManualBlock = block
+                    } label: {
+                        courseActionRow(title: "编辑课程", systemImage: "pencil", tint: tint)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .xCard(cornerRadius: XRadius.card)
+        }
+
+        if !selection.readOnly, app.canEditTimetable {
+            Button(role: .destructive) {
+                editMode = .remove(block)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "trash")
+                    Text(block.courseKey.hasPrefix("local-") ? "删除课程" : "从我的课表移除")
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.red)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 14)
+                .xCard(tint: .red, tintStrength: 0.04, cornerRadius: XRadius.card)
+            }
+            .buttonStyle(XCardPressStyle())
+        } else if let peerID = selection.manualPeerID {
+            Button(role: .destructive) {
+                app.removeManualPeerCourse(peerID: peerID, occurrenceIDs: block.occurrenceIDs)
+                dismiss()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "trash")
+                    Text("删除课程")
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.red)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 14)
+                .xCard(tint: .red, tintStrength: 0.04, cornerRadius: XRadius.card)
+            }
+            .buttonStyle(XCardPressStyle())
+        }
+    }
+
+    private func courseActionRow(title: String, systemImage: String, tint: Color) -> some View {
+        HStack(spacing: 12) {
+            XIconBadge(systemName: systemImage, tint: tint, size: 32)
+            Text(title)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.primary)
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.tertiary)
+        }
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
     }
 
     private func detailIcon(_ systemName: String, tint: Color = .secondary) -> some View {

@@ -8,34 +8,116 @@ struct TimetableHistorySheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                if app.timetableEdits.isEmpty {
-                    ContentUnavailableView("暂无课表修改", systemImage: "calendar")
-                }
-                ForEach(app.timetableEdits.reversed()) { edit in
-                    Button {
-                        selectedEdit = edit
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(edit.title).foregroundStyle(.primary)
-                            if let weeks = app.pendingTimetableEdits[edit.id] {
-                                Text("待确认 · 第 \(weeks.map(String.init).joined(separator: "、")) 周")
-                                    .font(.caption)
-                                    .foregroundStyle(.orange)
+            ZStack(alignment: .top) {
+                Color(.systemGroupedBackground)
+                    .ignoresSafeArea()
+                XAmbientTopGlow(height: 160)
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if app.timetableEdits.isEmpty {
+                            VStack(spacing: 12) {
+                                XIconBadge(systemName: "clock.arrow.circlepath", tint: .accentColor, size: 52)
+                                VStack(spacing: 4) {
+                                    Text("暂无课表修改")
+                                        .font(.headline)
+                                        .foregroundStyle(.primary)
+                                    Text("手动添加、调课或移除的记录会显示在这里")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                        .multilineTextAlignment(.center)
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 64)
+                        } else {
+                            let reversed = Array(app.timetableEdits.reversed())
+                            VStack(alignment: .leading, spacing: 12) {
+                                XCardHeader(
+                                    systemName: "clock.arrow.circlepath",
+                                    tint: .accentColor,
+                                    title: "修改记录",
+                                    trailing: "\(reversed.count) 条",
+                                    showsChevron: false
+                                )
+
+                                VStack(spacing: 0) {
+                                    ForEach(Array(reversed.enumerated()), id: \.element.id) { index, edit in
+                                        if index > 0 { Divider().padding(.leading, 44) }
+                                        Button {
+                                            selectedEdit = edit
+                                        } label: {
+                                            HStack(spacing: 12) {
+                                                let isPending = app.pendingTimetableEdits[edit.id] != nil
+                                                XIconBadge(
+                                                    systemName: isPending ? "exclamationmark.circle.fill" : "pencil",
+                                                    tint: isPending ? .orange : .accentColor,
+                                                    size: 32
+                                                )
+                                                VStack(alignment: .leading, spacing: 3) {
+                                                    Text(edit.title)
+                                                        .font(.subheadline.weight(.medium))
+                                                        .foregroundStyle(.primary)
+                                                        .multilineTextAlignment(.leading)
+                                                    if let weeks = app.pendingTimetableEdits[edit.id] {
+                                                        Text("待确认 · 第 \(weeks.map(String.init).joined(separator: "、")) 周")
+                                                            .font(.caption.weight(.medium))
+                                                            .foregroundStyle(.orange)
+                                                    }
+                                                }
+                                                Spacer(minLength: 4)
+                                                Image(systemName: "chevron.right")
+                                                    .font(.caption2.weight(.semibold))
+                                                    .foregroundStyle(.tertiary)
+                                            }
+                                            .padding(.vertical, 10)
+                                            .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 18)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .xCard(cornerRadius: XRadius.card)
+
+                            if let edit = app.timetableEdits.last {
+                                Button(role: .destructive) {
+                                    do {
+                                        try app.saveTimetableEdits(app.timetableEdits.filter { $0.id != edit.id })
+                                    } catch {
+                                        self.error = error.localizedDescription
+                                    }
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "arrow.uturn.backward")
+                                        Text("撤销上一次修改")
+                                    }
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.red)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.horizontal, 20)
+                                    .padding(.vertical, 14)
+                                    .xCard(tint: .red, tintStrength: 0.04, cornerRadius: XRadius.card)
+                                }
+                                .buttonStyle(XCardPressStyle())
                             }
                         }
-                    }
-                }
-                if let edit = app.timetableEdits.last {
-                    Button("撤销上一次修改") {
-                        do {
-                            try app.saveTimetableEdits(app.timetableEdits.filter { $0.id != edit.id })
-                        } catch {
-                            self.error = error.localizedDescription
+
+                        if let error {
+                            Text(error)
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                                .padding(.horizontal, 4)
                         }
                     }
+                    .frame(maxWidth: 720)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    .padding(.bottom, 28)
                 }
-                if let error { Text(error).foregroundStyle(.red) }
             }
             .navigationTitle("我的课表修改")
             .navigationBarTitleDisplayMode(.inline)
@@ -72,30 +154,99 @@ private struct TimetableHistoryDetail: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                if let edit = app.timetableEdits.first(where: { $0.id == editID }) {
-                    Section {
-                        Text(edit.title)
-                        if let source = edit.source {
-                            let weeks = source.weeks.map { $0.resolve(monday: app.semesterStartMonday) }
-                            LabeledContent("影响周次", value: weeks.map(String.init).joined(separator: "、"))
-                            if case .move(_, let destination) = edit.change, destination.effectiveWeekOffset != 0 {
-                                let targets = weeks.map { $0 + destination.effectiveWeekOffset }
-                                LabeledContent("调至周次", value: targets.map(String.init).joined(separator: "、"))
+            ZStack(alignment: .top) {
+                Color(.systemGroupedBackground)
+                    .ignoresSafeArea()
+                XAmbientTopGlow(height: 160)
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if let edit = app.timetableEdits.first(where: { $0.id == editID }) {
+                            VStack(alignment: .leading, spacing: 14) {
+                                XCardHeader(
+                                    systemName: "info.circle.fill",
+                                    tint: .accentColor,
+                                    title: "修改内容",
+                                    showsChevron: false
+                                )
+
+                                Text(edit.title)
+                                    .font(.headline)
+                                    .foregroundStyle(.primary)
+
+                                if let source = edit.source {
+                                    let weeks = source.weeks.map { $0.resolve(monday: app.semesterStartMonday) }
+                                    Divider()
+                                    HStack {
+                                        Text("影响周次")
+                                            .font(.subheadline)
+                                            .foregroundStyle(.secondary)
+                                        Spacer()
+                                        Text(weeks.map(String.init).joined(separator: "、"))
+                                            .font(.subheadline.weight(.medium))
+                                            .monospacedDigit()
+                                    }
+                                    if case .move(_, let destination) = edit.change, destination.effectiveWeekOffset != 0 {
+                                        let targets = weeks.map { $0 + destination.effectiveWeekOffset }
+                                        Divider()
+                                        HStack {
+                                            Text("调至周次")
+                                                .font(.subheadline)
+                                                .foregroundStyle(.secondary)
+                                            Spacer()
+                                            Text(targets.map(String.init).joined(separator: "、"))
+                                                .font(.subheadline.weight(.medium))
+                                                .monospacedDigit()
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(20)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .xCard(cornerRadius: XRadius.card)
+
+                            if let source = edit.source, let weeks = app.pendingTimetableEdits[edit.id] {
+                                pendingSections(edit: edit, source: source, weeks: weeks)
+                            }
+
+                            VStack(spacing: 8) {
+                                Button(role: .destructive) {
+                                    confirmUndo = true
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "arrow.uturn.backward")
+                                        Text(edit.source?.courseKey.hasPrefix("local-") == false ? "恢复教务安排" : "撤销这项修改")
+                                    }
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.red)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.horizontal, 20)
+                                    .padding(.vertical, 14)
+                                    .xCard(tint: .red, tintStrength: 0.04, cornerRadius: XRadius.card)
+                                }
+                                .buttonStyle(XCardPressStyle())
+
+                                Text("后续针对同一次课程的修改可能也需要重新确认。")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 4)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
+
+                        if let error {
+                            Text(error)
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                                .padding(.horizontal, 4)
+                        }
                     }
-                    if let source = edit.source, let weeks = app.pendingTimetableEdits[edit.id] {
-                        pendingSections(edit: edit, source: source, weeks: weeks)
-                    }
-                    Section {
-                        Button(edit.source?.courseKey.hasPrefix("local-") == false ? "恢复教务安排" : "撤销这项修改",
-                               role: .destructive) { confirmUndo = true }
-                    } footer: {
-                        Text("后续针对同一次课程的修改可能也需要重新确认。")
-                    }
+                    .frame(maxWidth: 720)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    .padding(.bottom, 28)
                 }
-                if let error { Text(error).foregroundStyle(.red) }
             }
             .navigationTitle("修改详情")
             .navigationBarTitleDisplayMode(.inline)
@@ -137,28 +288,56 @@ private struct TimetableHistoryDetail: View {
             let candidates = blocks.filter {
                 $0.courseKey == source.courseKey && $0.weeks.contains(week) && $0.span == source.ids.count
             }
-            Section {
+            VStack(alignment: .leading, spacing: 12) {
+                XCardHeader(
+                    systemName: "exclamationmark.circle.fill",
+                    tint: .orange,
+                    title: "第 \(week) 周待确认",
+                    showsChevron: false
+                )
+
                 if candidates.isEmpty {
-                    Text("当前课表里没有可重新应用的安排。").foregroundStyle(.secondary)
-                }
-                ForEach(candidates) { block in
-                    Button {
-                        reapply(edit: edit, source: source, week: week, block: block)
-                    } label: {
-                        VStack(alignment: .leading) {
-                            Text("应用到周\(block.weekdayLabel) \(block.periodText)")
-                            if !block.room.isEmpty || !block.teacher.isEmpty {
-                                Text([block.room, block.teacher].filter { !$0.isEmpty }.joined(separator: " · "))
-                                    .font(.caption).foregroundStyle(.secondary)
+                    Text("当前课表里没有可重新应用的安排。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(Array(candidates.enumerated()), id: \.element.id) { index, block in
+                            if index > 0 { Divider() }
+                            Button {
+                                reapply(edit: edit, source: source, week: week, block: block)
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text("应用到周\(block.weekdayLabel) \(block.periodText)")
+                                            .font(.subheadline.weight(.medium))
+                                            .foregroundStyle(.primary)
+                                        if !block.room.isEmpty || !block.teacher.isEmpty {
+                                            Text([block.room, block.teacher].filter { !$0.isEmpty }.joined(separator: " · "))
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(.tertiary)
+                                }
+                                .padding(.vertical, 10)
+                                .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
-            } header: {
-                Text("第 \(week) 周待确认")
-            } footer: {
+
                 Text("请选择这项修改要对应的最新课程安排。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .xCard(tint: .orange, tintStrength: 0.08, cornerRadius: XRadius.card)
         }
     }
 

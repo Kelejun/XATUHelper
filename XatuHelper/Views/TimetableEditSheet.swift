@@ -167,55 +167,176 @@ struct TimetableEditSheet: View {
         ))
     }
 
+    private var sheetTint: Color {
+        switch mode {
+        case .remove:
+            return .red
+        case .move:
+            return operation.block.map(CoursePalette.color(for:)) ?? Color.accentColor
+        case .add:
+            return CoursePalette.color(forCourseKey: "local-" + editID.uuidString)
+        }
+    }
+
     var body: some View {
         NavigationStack {
-            Form {
-                if mode == .add {
-                    addFields
-                } else if let block = operation.block {
-                    Section(block.name) {
-                        LabeledContent("原时间", value: "周\(block.weekdayLabel) \(block.periodText)")
-                    }
-                    if mode == .move {
-                        Section("课程安排") {
-                            if singleSelectedWeek != nil {
-                                weekPicker("目标周次", selection: targetWeekBinding, range: TimetableDates.weeks)
-                            } else if !selectedWeeks.isEmpty {
-                                Picker("周次调整", selection: clampedWeekOffsetBinding) {
-                                    ForEach(Array(weekOffsetRange), id: \.self) { offset in
-                                        Text(weekOffsetLabel(offset)).tag(offset)
+            ZStack(alignment: .top) {
+                Color(.systemGroupedBackground)
+                    .ignoresSafeArea()
+                XAmbientTopGlow(color: sheetTint, secondaryColor: sheetTint.opacity(0.45), height: 160)
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if mode == .add {
+                            addFields
+                        } else if let block = operation.block {
+                            editCard(tint: sheetTint) {
+                                HStack(spacing: 12) {
+                                    XIconBadge(
+                                        systemName: mode == .remove ? "trash.fill" : "book.closed.fill",
+                                        tint: sheetTint,
+                                        size: 38
+                                    )
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(block.name)
+                                            .font(.headline)
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(2)
+                                        Text("原时间：周\(block.weekdayLabel) \(block.periodText)")
+                                            .font(.subheadline)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }
+
+                            if mode == .move {
+                                editCard {
+                                    XCardHeader(
+                                        systemName: "clock.fill",
+                                        tint: sheetTint,
+                                        title: "调整后安排",
+                                        showsChevron: false
+                                    )
+
+                                    if singleSelectedWeek != nil {
+                                        weekPickerRow("目标周次", selection: targetWeekBinding, range: TimetableDates.weeks)
+                                        Divider()
+                                    } else if !selectedWeeks.isEmpty {
+                                        HStack {
+                                            Text("周次调整")
+                                                .font(.subheadline)
+                                            Spacer()
+                                            Picker("周次调整", selection: clampedWeekOffsetBinding) {
+                                                ForEach(Array(weekOffsetRange), id: \.self) { offset in
+                                                    Text(weekOffsetLabel(offset)).tag(offset)
+                                                }
+                                            }
+                                            .labelsHidden()
+                                        }
+                                        if effectiveWeekOffset != 0 {
+                                            let targets = selectedWeeks.sorted().map { $0 + effectiveWeekOffset }
+                                            LabeledContent("调至周次", value: "第 \(weekList(targets)) 周")
+                                                .font(.subheadline)
+                                        }
+                                        Divider()
+                                    }
+
+                                    weekdayButtons(singleSelection: true)
+                                    Divider()
+                                    periodPickerRow("起始节次", selection: $start, range: 1...maximumStart)
+                                    Divider()
+                                    HStack {
+                                        Text("结束节次")
+                                            .font(.subheadline)
+                                            .foregroundStyle(.secondary)
+                                        Spacer()
+                                        Text("第 \(start + block.span - 1) 节")
+                                            .font(.subheadline.weight(.medium))
+                                            .monospacedDigit()
+                                    }
+                                    Divider()
+                                    TextField("教室（选填）", text: $room)
+                                        .font(.subheadline)
+                                }
+                            }
+
+                            weekSelection(block)
+                        }
+
+                        if let error {
+                            editCard(tint: .red) {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .foregroundStyle(.red)
+                                    Text(error)
+                                        .font(.subheadline)
+                                        .foregroundStyle(.red)
+                                }
+                            }
+                        }
+
+                        if !conflicts.isEmpty {
+                            editCard(tint: .orange) {
+                                XCardHeader(
+                                    systemName: "exclamationmark.triangle.fill",
+                                    tint: .orange,
+                                    title: "时间冲突",
+                                    showsChevron: false
+                                )
+
+                                VStack(alignment: .leading, spacing: 10) {
+                                    ForEach(Array(conflicts.enumerated()), id: \.element.id) { index, conflict in
+                                        if index > 0 { Divider() }
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(conflict.course.name)
+                                                .font(.subheadline.weight(.semibold))
+                                            Text(conflictDetails(conflict))
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
                                     }
                                 }
-                                if effectiveWeekOffset != 0 {
-                                    let targets = selectedWeeks.sorted().map { $0 + effectiveWeekOffset }
-                                    LabeledContent("调至周次", value: "第 \(weekList(targets)) 周")
+
+                                Text("保留后，可以在课表中点开冲突查看每门课。")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+
+                                HStack(spacing: 10) {
+                                    Button {
+                                        save(allowing: conflictSignature(conflicts))
+                                    } label: {
+                                        Text("仍然保存")
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(.white)
+                                            .frame(maxWidth: .infinity)
+                                            .frame(height: 40)
+                                            .background(Color.orange, in: RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
+                                    }
+                                    .buttonStyle(XCardPressStyle())
+
+                                    Button {
+                                        clearConflicts()
+                                    } label: {
+                                        Text("返回调整")
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(.primary)
+                                            .frame(maxWidth: .infinity)
+                                            .frame(height: 40)
+                                            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
+                                    }
+                                    .buttonStyle(XCardPressStyle())
                                 }
                             }
-                            weekdayButtons(singleSelection: true)
-                            periodPicker("起始节次", selection: $start, range: 1...maximumStart)
-                            LabeledContent("结束节次", value: "第 \(start + block.span - 1) 节")
-                            TextField("教室（选填）", text: $room)
                         }
                     }
-                    weekSelection(block)
+                    .frame(maxWidth: 720)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    .padding(.bottom, 28)
                 }
-                if let error { Text(error).foregroundStyle(.red) }
-                if !conflicts.isEmpty {
-                    Section {
-                        ForEach(conflicts) { conflict in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(conflict.course.name)
-                                Text(conflictDetails(conflict)).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        Button("仍然保存") { save(allowing: conflictSignature(conflicts)) }
-                        Button("返回调整", role: .cancel) { clearConflicts() }
-                    } header: {
-                        Text("时间冲突")
-                    } footer: {
-                        Text("保留后，可以在课表中点开冲突查看每门课。")
-                    }
-                }
+                .scrollDismissesKeyboard(.interactively)
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
@@ -239,6 +360,16 @@ struct TimetableEditSheet: View {
         }
     }
 
+    private func editCard<Content: View>(tint: Color? = nil, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 18)
+        .xCard(tint: tint, tintStrength: 0.08, cornerRadius: XRadius.card)
+    }
+
     private var draftKey: [String] {
         [name, teacher, room, String(day), days.sorted().description, String(start), String(end),
          rangeMode.rawValue, String(firstWeek), String(lastWeek), firstDate.description,
@@ -246,40 +377,67 @@ struct TimetableEditSheet: View {
     }
 
     @ViewBuilder private var addFields: some View {
-        Section("课程") {
-            TextField("课程名", text: $name)
-            TextField("教室（选填）", text: $room)
-            TextField("教师（选填）", text: $teacher)
-        }
-        Section("节次") {
-            periodPicker("起始节次", selection: $start, range: 1...max(1, app.unitCount))
-            periodPicker("结束节次", selection: $end, range: start...max(start, app.unitCount))
-                .onChange(of: start) { _, value in end = max(value, end) }
-        }
-        Section("重复规则") {
-            Picker("范围", selection: $rangeMode) {
-                ForEach(RangeMode.allCases.filter { $0 != .dates || app.canUseTimetableDates }, id: \.self) {
-                    Text($0.rawValue).tag($0)
-                }
+        editCard(tint: sheetTint) {
+            HStack(spacing: 12) {
+                XIconBadge(systemName: "book.closed.fill", tint: sheetTint, size: 38)
+                TextField("课程名", text: $name)
+                    .font(.title3.weight(.semibold))
             }
+            Divider()
+            TextField("教室（选填）", text: $room)
+                .font(.subheadline)
+            Divider()
+            TextField("教师（选填）", text: $teacher)
+                .font(.subheadline)
+        }
+
+        editCard {
+            XCardHeader(
+                systemName: "clock.fill",
+                tint: sheetTint,
+                title: "节次与重复规则",
+                showsChevron: false
+            )
+
+            periodPickerRow("起始节次", selection: $start, range: 1...max(1, app.unitCount))
+            Divider()
+            periodPickerRow("结束节次", selection: $end, range: start...max(start, app.unitCount))
+                .onChange(of: start) { _, value in end = max(value, end) }
+            Divider()
+
+            HStack {
+                Text("范围")
+                    .font(.subheadline)
+                Spacer()
+                Picker("范围", selection: $rangeMode) {
+                    ForEach(RangeMode.allCases.filter { $0 != .dates || app.canUseTimetableDates }, id: \.self) {
+                        Text($0.rawValue).tag($0)
+                    }
+                }
+                .labelsHidden()
+            }
+
             weekdayButtons(singleSelection: rangeMode == .once)
 
             switch rangeMode {
             case .once:
-                weekPicker("上课周次", selection: $firstWeek, range: TimetableDates.weeks)
+                Divider()
+                weekPickerRow("上课周次", selection: $firstWeek, range: TimetableDates.weeks)
             case .weeks:
+                Divider()
                 WeekGridSelector(selectedWeeks: $selectedWeeks, referenceWeek: firstWeek)
             case .dates:
+                Divider()
                 DatePicker("开始日期", selection: $firstDate, in: calendarRange, displayedComponents: .date)
+                    .font(.subheadline)
+                Divider()
                 DatePicker("结束日期", selection: $lastDate, in: calendarRange, displayedComponents: .date)
+                    .font(.subheadline)
                     .onChange(of: firstDate) { _, value in lastDate = max(value, lastDate) }
             }
         }
-        Section("预览") {
-            coursePreview
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
-        }
+
+        coursePreview
     }
 
     private func weekdayButtons(singleSelection: Bool) -> some View {
@@ -300,9 +458,10 @@ struct TimetableEditSheet: View {
                         .font(.callout.weight(.semibold))
                         .minimumScaleFactor(0.7)
                         .frame(width: 34, height: 34)
-                        .foregroundStyle(isSelected ? Color(uiColor: .systemBackground) : .primary)
-                        .background(isSelected ? Color.primary : Color(uiColor: .tertiarySystemFill), in: Circle())
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(isSelected ? .white : .primary)
+                        .background(isSelected ? sheetTint : Color(uiColor: .tertiarySystemFill), in: Circle())
+                        .shadow(color: isSelected ? sheetTint.opacity(0.24) : .clear, radius: 4, x: 0, y: 2)
+                        .frame(maxWidth: .infinity, minHeight: 40)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -310,7 +469,6 @@ struct TimetableEditSheet: View {
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
-        .listRowInsets(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8))
     }
 
     private var coursePreview: some View {
@@ -320,60 +478,84 @@ struct TimetableEditSheet: View {
         let weekdays = draft.days.sorted().map { dayLabels[$0 - 1] }.joined(separator: "、")
         let periods = start == end ? "第 \(start) 节" : "第 \(start)–\(end) 节"
 
-        return VStack(alignment: .leading, spacing: 6) {
-            Text(draft.name.isEmpty ? "课程名" : draft.name)
-                .font(.headline)
-                .foregroundStyle(draft.name.isEmpty ? .secondary : .primary)
-            Text(weekdays.isEmpty ? periods : "周\(weekdays) · \(periods)")
-                .font(.subheadline.weight(.medium))
-            let details = [draft.room, draft.teacher].filter { !$0.isEmpty }
-            if !details.isEmpty {
-                Text(details.joined(separator: " · "))
-            }
-            if let first = scheduledDates.first, let last = scheduledDates.last {
-                let firstLabel = first.formatted(date: .abbreviated, time: .omitted)
-                let lastLabel = last.formatted(date: .abbreviated, time: .omitted)
-                let dateLabel = first == last ? firstLabel : firstLabel + " – " + lastLabel
-                let countLabel = "\(scheduledDates.count) 次"
-                let summary = app.canUseTimetableDates
-                    ? (first == last ? dateLabel : dateLabel + " · " + countLabel)
-                    : countLabel
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Image(systemName: "calendar")
-                        .accessibilityHidden(true)
-                    Text(summary)
+        return VStack(alignment: .leading, spacing: 8) {
+            XCardHeader(
+                systemName: "eye.fill",
+                tint: tint,
+                title: "预览",
+                showsChevron: false
+            )
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text(draft.name.isEmpty ? "课程名" : draft.name)
+                    .font(.headline)
+                    .foregroundStyle(draft.name.isEmpty ? .secondary : .primary)
+                Text(weekdays.isEmpty ? periods : "周\(weekdays) · \(periods)")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                let details = [draft.room, draft.teacher].filter { !$0.isEmpty }
+                if !details.isEmpty {
+                    Text(details.joined(separator: " · "))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-            } else {
-                Text("所选范围内没有符合重复规则的日期。")
+                if let first = scheduledDates.first, let last = scheduledDates.last {
+                    let firstLabel = first.formatted(date: .abbreviated, time: .omitted)
+                    let lastLabel = last.formatted(date: .abbreviated, time: .omitted)
+                    let dateLabel = first == last ? firstLabel : firstLabel + " – " + lastLabel
+                    let countLabel = "\(scheduledDates.count) 次"
+                    let summary = app.canUseTimetableDates
+                        ? (first == last ? dateLabel : dateLabel + " · " + countLabel)
+                        : countLabel
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Image(systemName: "calendar")
+                            .accessibilityHidden(true)
+                        Text(summary)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                } else {
+                    Text("所选范围内没有符合重复规则的日期。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.leading, 12)
+            .overlay(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(tint)
+                    .frame(width: 3)
+                    .padding(.vertical, 2)
             }
         }
-        .font(.caption)
-        .foregroundStyle(.secondary)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 14)
-        .padding(.leading, 22)
-        .padding(.trailing, 16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
-        .overlay(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 1.5)
-                .fill(tint)
-                .frame(width: 3)
-                .padding(.vertical, 14)
-                .padding(.leading, 10)
-                .accessibilityHidden(true)
-        }
+        .xCard(tint: tint, tintStrength: 0.08, cornerRadius: XRadius.card)
         .accessibilityElement(children: .combine)
     }
 
-    private func periodPicker(_ title: String, selection: Binding<Int>, range: ClosedRange<Int>) -> some View {
-        Picker(title, selection: selection) {
-            ForEach(range, id: \.self) { Text("第 \($0) 节").tag($0) }
+    private func periodPickerRow(_ title: String, selection: Binding<Int>, range: ClosedRange<Int>) -> some View {
+        HStack {
+            Text(title)
+                .font(.subheadline)
+            Spacer()
+            Picker(title, selection: selection) {
+                ForEach(range, id: \.self) { Text("第 \($0) 节").tag($0) }
+            }
+            .labelsHidden()
         }
     }
 
-    private func weekPicker(_ title: String, selection: Binding<Int>, range: ClosedRange<Int>) -> some View {
-        Picker(title, selection: selection) {
-            ForEach(range, id: \.self) { Text("第 \($0) 周").tag($0) }
+    private func weekPickerRow(_ title: String, selection: Binding<Int>, range: ClosedRange<Int>) -> some View {
+        HStack {
+            Text(title)
+                .font(.subheadline)
+            Spacer()
+            Picker(title, selection: selection) {
+                ForEach(range, id: \.self) { Text("第 \($0) 周").tag($0) }
+            }
+            .labelsHidden()
         }
     }
 
@@ -384,22 +566,19 @@ struct TimetableEditSheet: View {
 
     private func weekSelection(_ block: CourseBlock) -> some View {
         let available = block.weeks.filter(TimetableDates.weeks.contains).sorted()
-        return Section {
+        return editCard {
+            XCardHeader(
+                systemName: "calendar",
+                tint: sheetTint,
+                title: "影响周次",
+                trailing: selectedWeeks.isEmpty ? nil : "已选 \(selectedWeeks.count) 周",
+                showsChevron: false
+            )
             WeekGridSelector(
                 selectedWeeks: $selectedWeeks,
                 availableWeeks: available,
                 referenceWeek: week
             )
-        } header: {
-            HStack {
-                Text("影响周次")
-                Spacer()
-                if !selectedWeeks.isEmpty {
-                    Text("已选 \(selectedWeeks.count) 周")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
         }
     }
 
