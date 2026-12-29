@@ -371,24 +371,27 @@ struct HomeView: View {
     private func holidayCard(_ event: HolidayEvent) -> some View {
         let iconName = event.title.contains("寒假") ? "snowflake" : (event.title.contains("暑假") ? "sun.max.fill" : "calendar")
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                XIconBadge(systemName: iconName, tint: .teal, size: 24)
+            HStack(alignment: .center, spacing: 6) {
+                Image(systemName: iconName)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.teal)
+                    .accessibilityHidden(true)
                 Text(event.title)
-                    .font(.subheadline.weight(.medium))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.tertiary)
             }
 
-            Spacer(minLength: 10)
+            Spacer(minLength: 14)
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                     Text(event.days == 0 ? "今天" : "\(event.days)")
-                        .font(.system(size: 30, weight: .bold, design: .rounded))
+                        .font(.system(size: 32, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(.primary)
                         .contentTransition(.numericText())
@@ -396,7 +399,7 @@ struct HomeView: View {
                         .minimumScaleFactor(0.6)
                     if event.days != 0 {
                         Text("天后")
-                            .font(.subheadline.weight(.medium))
+                            .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.teal)
                     }
                 }
@@ -596,10 +599,13 @@ struct HomeView: View {
 
         return Button(action: openTimetableTab) {
             VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .center, spacing: 8) {
-                    XIconBadge(systemName: isActive ? "book.fill" : "clock.fill", tint: tint, size: 24)
+                HStack(alignment: .center, spacing: 6) {
+                    Image(systemName: isActive ? "book.fill" : "clock.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(tint)
+                        .accessibilityHidden(true)
                     Text(isActive ? "正在上课" : "下一节课")
-                        .font(.subheadline.weight(.medium))
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 8)
                     Text(relativeText)
@@ -634,7 +640,7 @@ struct HomeView: View {
                     .frame(height: 4)
                 }
             }
-            .padding(16)
+            .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
             .xCard(tint: tint, tintStrength: 0.14)
             .contentShape(.interaction, RoundedRectangle(cornerRadius: XRadius.card, style: .continuous))
@@ -661,14 +667,14 @@ struct HomeView: View {
 
                 if showsContent {
                     if isStandaloneEmpty {
-                        VStack(alignment: .leading, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 20) {
                             standaloneOverviewCard
                             examOverview(snapshot, fillHeight: false)
                         }
                         .transition(.offset(y: 40).combined(with: .opacity))
                     } else if wide {
                         AlignedHomeColumns {
-                            VStack(alignment: .leading, spacing: 14) {
+                            VStack(alignment: .leading, spacing: 20) {
                                 if let hero {
                                     focusCourseCard(
                                         block: hero.block,
@@ -696,7 +702,7 @@ struct HomeView: View {
                         }
                         .transition(.offset(y: 40).combined(with: .opacity))
                     } else {
-                        VStack(alignment: .leading, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 20) {
                             if let hero {
                                 focusCourseCard(
                                     block: hero.block,
@@ -783,7 +789,7 @@ struct HomeView: View {
             }
             .buttonStyle(.bordered)
         }
-        .padding(16)
+        .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .xCard()
     }
@@ -793,61 +799,64 @@ struct HomeView: View {
     }
 
     private func supportingCards(_ snapshot: HomeCachedSnapshot, fillHeight: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 16) {
             if app.isGraduateMode {
                 if !usesWorkspace && !dynamicTypeSize.isAccessibilitySize {
                     HStack(alignment: .top, spacing: 14) {
-                        overviewButton(.electricity, fillHeight: true, tint: electricityCardTint, padding: 16) { electricityCard }
+                        overviewButton(.electricity, fillHeight: true, tint: electricityCardTint) { electricityCard }
                         if let holiday = snapshot.nextHoliday {
-                            overviewButton(.calendar, fillHeight: true, tint: .teal, padding: 16) { holidayCard(holiday) }
+                            overviewButton(.calendar, fillHeight: true, tint: .teal) { holidayCard(holiday) }
                         }
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     if snapshot.nextExamItem != nil {
-                        examOverview(snapshot, fillHeight: false, padding: 16)
+                        examOverview(snapshot, fillHeight: false)
                     }
                 } else {
-                    overviewButton(.electricity, fillHeight: fillHeight, tint: electricityCardTint, padding: 16) { electricityCard }
+                    overviewButton(.electricity, fillHeight: fillHeight, tint: electricityCardTint) { electricityCard }
                     if snapshot.nextExamItem != nil {
-                        examOverview(snapshot, fillHeight: fillHeight, padding: 16)
+                        examOverview(snapshot, fillHeight: fillHeight)
                     }
                     if let holiday = snapshot.nextHoliday {
-                        overviewButton(.calendar, fillHeight: fillHeight, tint: .teal, padding: 16) { holidayCard(holiday) }
+                        overviewButton(.calendar, fillHeight: fillHeight, tint: .teal) { holidayCard(holiday) }
                     }
                 }
             } else if !usesWorkspace && !dynamicTypeSize.isAccessibilitySize {
                 HStack(alignment: .top, spacing: 14) {
-                    overviewButton(.electricity, fillHeight: true, tint: electricityCardTint, padding: 16) { electricityCard }
+                    overviewButton(.electricity, fillHeight: true, tint: electricityCardTint) { electricityCard }
                     if let holiday = snapshot.nextHoliday {
-                        overviewButton(.calendar, fillHeight: true, tint: .teal, padding: 16) { holidayCard(holiday) }
+                        overviewButton(.calendar, fillHeight: true, tint: .teal) { holidayCard(holiday) }
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                examOverview(snapshot, fillHeight: false, padding: 16)
+                examOverview(snapshot, fillHeight: false)
             } else {
-                overviewButton(.electricity, fillHeight: fillHeight, tint: electricityCardTint, padding: 16) { electricityCard }
-                examOverview(snapshot, fillHeight: fillHeight, padding: 16)
+                overviewButton(.electricity, fillHeight: fillHeight, tint: electricityCardTint) { electricityCard }
+                examOverview(snapshot, fillHeight: fillHeight)
                 if let holiday = snapshot.nextHoliday {
-                    overviewButton(.calendar, fillHeight: fillHeight, tint: .teal, padding: 16) { holidayCard(holiday) }
+                    overviewButton(.calendar, fillHeight: fillHeight, tint: .teal) { holidayCard(holiday) }
                 }
             }
         }
     }
 
-    private func examOverview(_ snapshot: HomeCachedSnapshot, fillHeight: Bool, padding: CGFloat = 16) -> some View {
+    private func examOverview(_ snapshot: HomeCachedSnapshot, fillHeight: Bool, padding: CGFloat = 20) -> some View {
         overviewButton(.exam, fillHeight: fillHeight, tint: CampusFeatureColors.exam, tintStrength: 0.10, padding: padding) {
             if let exam = snapshot.nextExamItem {
                 examCard(exam, referenceNow: snapshot.referenceNow)
             } else {
                 VStack(alignment: .leading, spacing: 12) {
-                    HStack(spacing: 8) {
-                        XIconBadge(systemName: "doc.text.fill", tint: CampusFeatureColors.exam, size: 24)
+                    HStack(alignment: .center, spacing: 6) {
+                        Image(systemName: "doc.text.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(CampusFeatureColors.exam)
+                            .accessibilityHidden(true)
                         Text("考试安排")
-                            .font(.subheadline.weight(.medium))
+                            .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.secondary)
                         Spacer(minLength: 4)
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.tertiary)
                     }
                     Text("暂无待考科目").font(.subheadline).foregroundStyle(.secondary)
@@ -864,7 +873,7 @@ struct HomeView: View {
         fillHeight: Bool,
         tint: Color? = nil,
         tintStrength: Double = 0.09,
-        padding: CGFloat = 16,
+        padding: CGFloat = 20,
         @ViewBuilder content: () -> Content
     ) -> some View {
         overviewButton(
@@ -882,7 +891,7 @@ struct HomeView: View {
         fillHeight: Bool,
         tint: Color? = nil,
         tintStrength: Double = 0.09,
-        padding: CGFloat = 16,
+        padding: CGFloat = 20,
         @ViewBuilder content: () -> Content
     ) -> some View {
         let shape = RoundedRectangle(cornerRadius: XRadius.card, style: .continuous)
@@ -905,19 +914,18 @@ struct HomeView: View {
         let deadlines = snapshot.upcomingDeadlines
         let lastID = deadlines.last?.id
 
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 8) {
                 Button {
                     openSchedule(.deadlines)
                 } label: {
-                    HStack(spacing: 8) {
-                        XIconBadge(
-                            systemName: "checklist",
-                            tint: summary.overdue > 0 ? .red : .orange,
-                            size: 24
-                        )
+                    HStack(alignment: .center, spacing: 6) {
+                        Image(systemName: "checklist")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(summary.overdue > 0 ? .red : .orange)
+                            .accessibilityHidden(true)
                         Text("近期待办")
-                            .font(.subheadline.weight(.medium))
+                            .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.secondary)
                         if badgeCount > 0 {
                             Text("\(badgeCount)")
@@ -963,9 +971,9 @@ struct HomeView: View {
                         editingScheduleItem = item
                     } label: {
                         HStack(alignment: .center, spacing: 8) {
-                            VStack(alignment: .leading, spacing: 3) {
+                            VStack(alignment: .leading, spacing: 4) {
                                 Text(item.title)
-                                    .font(.subheadline.weight(.medium))
+                                    .font(.body.weight(.medium))
                                     .strikethrough(displayCompleted)
                                     .foregroundStyle(displayCompleted ? .secondary : .primary)
                                     .lineLimit(1)
@@ -1012,7 +1020,7 @@ struct HomeView: View {
                 }
             }
         }
-        .padding(16)
+        .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .xCard(tint: summary.overdue > 0 ? .red : nil, tintStrength: 0.06)
     }
@@ -1091,7 +1099,7 @@ struct HomeView: View {
             return snapshot.scheduleTitle
         }()
 
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 14) {
             XCardHeader(
                 systemName: "calendar",
                 tint: .blue,
@@ -1114,20 +1122,18 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
             } else {
-                VStack(spacing: 2) {
+                VStack(spacing: 8) {
                     ForEach(snapshot.displayedPinned) { item in
                         pinnedOverviewRow(item, referenceNow: snapshot.referenceNow)
                     }
                     if !snapshot.displayedPinned.isEmpty && !timeline.isEmpty {
                         Divider().opacity(0.45)
                             .padding(.vertical, 4)
-                            .padding(.horizontal, 10)
                     }
                     ForEach(timeline) { entry in
                         dayEntryOverviewRow(entry, snapshot: snapshot)
                     }
                 }
-                .padding(.horizontal, -10)
             }
         }
     }
@@ -1144,22 +1150,22 @@ struct HomeView: View {
 
         return HStack(alignment: .top, spacing: 10) {
             Text(timeText)
-                .font(.subheadline.weight(.semibold))
+                .font(.headline)
                 .monospacedDigit()
                 .foregroundStyle(overdue ? Color.red : Color.primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-                .frame(width: 50, alignment: .leading)
+                .frame(width: 54, alignment: .leading)
 
             overviewRowMarker(tint)
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 5) {
                 Text(item.title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.headline)
                     .lineLimit(1)
                 if !sub.isEmpty {
                     Text(sub)
-                        .font(.caption)
+                        .font(.footnote)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -1175,8 +1181,8 @@ struct HomeView: View {
     private func overviewRowMarker(_ tint: Color) -> some View {
         Circle()
             .fill(tint)
-            .frame(width: 7, height: 7)
-            .padding(.top, 6.5)
+            .frame(width: 8, height: 8)
+            .padding(.top, 6)
             .accessibilityHidden(true)
     }
 
@@ -1255,13 +1261,13 @@ struct HomeView: View {
         HStack(alignment: .top, spacing: 10) {
             overviewTimeColumn(startText, endText: endText)
             overviewRowMarker(tint)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 5) {
                 Text(title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.headline)
                     .lineLimit(2)
                 if !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.caption)
+                        .font(.footnote)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -1278,9 +1284,9 @@ struct HomeView: View {
     }
 
     private func overviewTimeColumn(_ startText: String, endText: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 3) {
             Text(startText)
-                .font(.subheadline.weight(.semibold))
+                .font(.headline)
             if !endText.isEmpty && endText != startText {
                 Text(endText)
                     .font(.caption)
@@ -1290,7 +1296,7 @@ struct HomeView: View {
         .monospacedDigit()
         .lineLimit(1)
         .minimumScaleFactor(0.8)
-        .frame(width: 50, alignment: .leading)
+        .frame(width: 54, alignment: .leading)
     }
 
     private func courseOverviewRow(
@@ -1313,13 +1319,13 @@ struct HomeView: View {
         return HStack(alignment: .top, spacing: 10) {
             overviewTimeColumn(hmText(start), endText: hmText(end))
             overviewRowMarker(tint)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 5) {
                 Text(block.name)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.headline)
                     .lineLimit(2)
                 if !meta.isEmpty {
                     Text(meta)
-                        .font(.caption)
+                        .font(.footnote)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -1348,11 +1354,14 @@ struct HomeView: View {
             exam.seat.isEmpty ? nil : "座位 \(exam.seat)"
         ].compactMap { $0 }.joined(separator: " · ")
 
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                XIconBadge(systemName: "doc.text.fill", tint: CampusFeatureColors.exam, size: 24)
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 6) {
+                Image(systemName: "doc.text.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(CampusFeatureColors.exam)
+                    .accessibilityHidden(true)
                 Text("下一场考试")
-                    .font(.subheadline.weight(.medium))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                 if item.isOnline {
                     Text("线上")
@@ -1364,7 +1373,7 @@ struct HomeView: View {
                 }
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.tertiary)
             }
 
@@ -1377,17 +1386,17 @@ struct HomeView: View {
                 if let days {
                     if days <= 0 {
                         Text("今天")
-                            .font(.system(size: 24, weight: .bold, design: .rounded))
+                            .font(.system(size: 26, weight: .bold, design: .rounded))
                             .foregroundStyle(CampusFeatureColors.exam)
                     } else {
-                        HStack(alignment: .firstTextBaseline, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline, spacing: 3) {
                             Text("\(days)")
-                                .font(.system(size: 32, weight: .bold, design: .rounded))
+                                .font(.system(size: 34, weight: .bold, design: .rounded))
                                 .monospacedDigit()
                                 .foregroundStyle(CampusFeatureColors.exam)
                                 .contentTransition(.numericText())
                             Text("天后")
-                                .font(.caption.weight(.semibold))
+                                .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(CampusFeatureColors.exam.opacity(0.85))
                         }
                     }
@@ -1415,10 +1424,13 @@ struct HomeView: View {
     /// 电费卡片：余额低于 10 度变橙
     private var electricityCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                XIconBadge(systemName: "bolt.fill", tint: .orange, size: 24)
+            HStack(alignment: .center, spacing: 6) {
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.orange)
+                    .accessibilityHidden(true)
                 Text(app.electricityBalanceLabel)
-                    .font(.subheadline.weight(.medium))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
@@ -1426,12 +1438,12 @@ struct HomeView: View {
                     ProgressView().controlSize(.mini)
                 } else {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.tertiary)
                 }
             }
 
-            Spacer(minLength: 10)
+            Spacer(minLength: 14)
 
             VStack(alignment: .leading, spacing: 4) {
                 if app.isGraduateMode && !app.isGraduateCASBound {
@@ -1442,14 +1454,14 @@ struct HomeView: View {
                 } else if let balance = app.electricityBalance {
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
                         Text(balance)
-                            .font(.system(size: 30, weight: .bold, design: .rounded))
+                            .font(.system(size: 32, weight: .bold, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(app.isLowBalance ? Color.orange : Color.primary)
                             .contentTransition(.numericText())
                             .lineLimit(1)
                             .minimumScaleFactor(0.6)
                         Text(app.electricityUnit)
-                            .font(.subheadline.weight(.medium))
+                            .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.secondary)
                     }
                     Text(electricityCaption)

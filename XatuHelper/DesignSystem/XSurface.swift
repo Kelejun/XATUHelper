@@ -132,7 +132,7 @@ struct XIconBadge: View {
     }
 }
 
-/// 卡片统一标题行：轻徽章 + 次级标题 + 右侧辅助信息与箭头
+/// 卡片统一标题行：行内纯语义色图标 + 次级标题 + 右侧辅助信息与箭头（苹果「健康」风格）
 struct XCardHeader: View {
     let systemName: String
     let tint: Color
@@ -141,22 +141,25 @@ struct XCardHeader: View {
     var showsChevron: Bool = true
 
     var body: some View {
-        HStack(spacing: 8) {
-            XIconBadge(systemName: systemName, tint: tint, size: 24)
+        HStack(alignment: .center, spacing: 6) {
+            Image(systemName: systemName)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
             Text(title)
-                .font(.subheadline.weight(.medium))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             Spacer(minLength: 4)
             if let trailing {
                 Text(trailing)
-                    .font(.caption.weight(.medium))
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             if showsChevron {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.tertiary)
             }
         }
