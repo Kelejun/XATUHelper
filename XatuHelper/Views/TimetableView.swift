@@ -451,15 +451,29 @@ struct TimetableView: View {
 
     private var coreContent: some View {
         VStack(spacing: 0) {
-            weekBar
+            VStack(spacing: 0) {
+                weekBar
 
-            if let message = app.errorMessage {
-                Text(message)
-                    .font(.footnote)
-                    .foregroundStyle(.orange)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 6)
+                if let message = app.errorMessage {
+                    Text(message)
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 6)
+                }
+            }
+            .background {
+                ZStack(alignment: .top) {
+                    Color(.systemGroupedBackground)
+                        .ignoresSafeArea(edges: .top)
+                    XAmbientTopGlow(height: 110)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(Color(.separator).opacity(0.4))
+                    .frame(height: 0.5)
             }
 
             GeometryReader { visible in
@@ -809,6 +823,7 @@ struct CourseDetailSheet: View {
     @State private var addingDDLForCourse: String?
 
     var body: some View {
+        let heroTint = selection.blocks.first.map(CoursePalette.color(for:)) ?? Color.accentColor
         NavigationStack {
             List {
                 ForEach(selection.blocks) { selected in
@@ -823,7 +838,15 @@ struct CourseDetailSheet: View {
                             $0.occurrenceIDs == selected.occurrenceIDs && $0.weeks.contains(selection.week)
                         } ?? selected
                     }()
-                    Section(block.name) {
+                    let tint = CoursePalette.color(for: block)
+
+                    Section {
+                        courseHeroCard(block: block, tint: tint)
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                    }
+
+                    Section {
                         if let owner = selection.ownerName {
                             LabeledContent {
                                 Text(owner)
@@ -905,6 +928,14 @@ struct CourseDetailSheet: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background {
+                ZStack(alignment: .top) {
+                    Color(.systemGroupedBackground)
+                        .ignoresSafeArea()
+                    XAmbientTopGlow(color: heroTint, secondaryColor: heroTint.opacity(0.5), height: 180)
+                }
+            }
             .navigationTitle(selection.blocks.count > 1 ? "课程冲突" : "课程详情")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -940,6 +971,33 @@ struct CourseDetailSheet: View {
                 )
             }
         }
+    }
+
+    private func courseHeroCard(block: CourseBlock, tint: Color) -> some View {
+        let subtitleParts = [
+            "周\(block.weekdayLabel) \(block.periodText)",
+            block.room.isEmpty ? nil : block.shortRoom
+        ].compactMap { $0 }
+
+        return HStack(spacing: 14) {
+            XIconBadge(systemName: "book.closed.fill", tint: tint, size: 40)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(block.name)
+                    .font(.title3.bold())
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                Text(subtitleParts.joined(separator: " · "))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .xCard(tint: tint, tintStrength: 0.12, cornerRadius: XRadius.card)
     }
 
     private func detailIcon(_ systemName: String, tint: Color = .secondary) -> some View {

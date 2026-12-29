@@ -375,17 +375,24 @@ private final class WeekDayButtonView: UIControl {
         dayLabel.font = Self.dayMetrics.scaledFont(for: .monospacedDigitSystemFont(ofSize: 15, weight: weight))
 
         if state.isSelected {
+            let isDark = traitCollection.userInterfaceStyle == .dark
             dayCircleView.backgroundColor = tint
+            dayCircleView.layer.shadowColor = tint.cgColor
+            dayCircleView.layer.shadowOpacity = isDark ? 0 : 0.28
+            dayCircleView.layer.shadowRadius = 5
+            dayCircleView.layer.shadowOffset = CGSize(width: 0, height: 2)
             weekdayLabel.textColor = state.isToday ? tint : .secondaryLabel
             dayLabel.textColor = .white
             dotView.backgroundColor = state.hasDot ? tint : .clear
         } else if state.isToday {
             dayCircleView.backgroundColor = tint.withAlphaComponent(0.14)
+            dayCircleView.layer.shadowOpacity = 0
             weekdayLabel.textColor = tint
             dayLabel.textColor = tint
             dotView.backgroundColor = state.hasDot ? tint : .clear
         } else {
             dayCircleView.backgroundColor = .clear
+            dayCircleView.layer.shadowOpacity = 0
             weekdayLabel.textColor = .secondaryLabel
             dayLabel.textColor = state.hasDot ? .label : .secondaryLabel
             dotView.backgroundColor = state.hasDot ? tint.withAlphaComponent(0.65) : .clear

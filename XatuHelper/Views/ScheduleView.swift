@@ -582,61 +582,26 @@ struct ScheduleView: View {
                     .padding(.top, 56)
                 }
             } else {
-                List {
-                    if let bannerMessage = chaoxingBannerMessage {
-                        Section {
-                            chaoxingStatusBannerRow(bannerMessage)
+                ScrollView {
+                    LazyVStack(spacing: 14) {
+                        if let bannerMessage = chaoxingBannerMessage {
+                            chaoxingStatusBanner(bannerMessage)
                         }
-                    }
-                    ForEach(deadlineBuckets, id: \.urgency.id) { bucket in
-                        Section {
-                            ForEach(bucket.items) { item in
-                                deadlineRow(item)
-                            }
-                        } header: {
-                            HStack(spacing: 6) {
-                                if let dotColor = urgencyIndicatorColor(for: bucket.urgency) {
-                                    Circle()
-                                        .fill(dotColor)
-                                        .frame(width: 6, height: 6)
-                                }
-                                Text(bucket.urgency.title)
-                                    .font(.footnote.weight(.semibold))
-                                    .foregroundStyle(urgencyHeaderColor(for: bucket.urgency))
-                                Spacer()
-                                Text("\(bucket.items.count) 项")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .monospacedDigit()
-                            }
-                            .textCase(nil)
-                        }
-                    }
 
-                    if !completedDeadlines.isEmpty {
-                        Section {
-                            DisclosureGroup(isExpanded: $showsCompletedDeadlines) {
-                                ForEach(completedDeadlines) { item in
-                                    deadlineRow(item)
-                                }
-                            } label: {
-                                HStack {
-                                    Text("已完成")
-                                        .font(.subheadline.weight(.medium))
-                                    Spacer()
-                                    Text("\(completedDeadlines.count) 项")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .monospacedDigit()
-                                }
-                            }
-                            .tint(.secondary)
+                        ForEach(deadlineBuckets, id: \.urgency.id) { bucket in
+                            deadlineBucketCard(urgency: bucket.urgency, items: bucket.items)
+                        }
+
+                        if !completedDeadlines.isEmpty {
+                            completedDeadlinesCard
                         }
                     }
+                    .frame(maxWidth: 760)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+                    .padding(.bottom, max(28, bottomSafeInset + 16))
                 }
-                .listStyle(.insetGrouped)
-                .scrollContentBackground(.hidden)
-                .contentMargins(.top, 8, for: .scrollContent)
                 .refreshable {
                     if app.isChaoxingConnected {
                         await app.syncChaoxing(force: true)
@@ -646,7 +611,95 @@ struct ScheduleView: View {
         }
     }
 
-    private func urgencyIndicatorColor(for urgency: ScheduleAggregator.DeadlineUrgency) -> Color? {
+    private func deadlineBucketCard(urgency: ScheduleAggregator.DeadlineUrgency, items: [ScheduleItem]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            XCardHeader(
+                systemName: urgencyIconName(for: urgency),
+                tint: urgencyHeaderColor(for: urgency),
+                title: urgency.title,
+                trailing: "\(items.count) 项",
+                showsChevron: false
+            )
+
+            VStack(spacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    if index > 0 {
+                        Divider()
+                            .padding(.leading, 34)
+                    }
+                    deadlineRow(item)
+                        .padding(.vertical, 6)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .xCard(
+            tint: urgencyCardTint(for: urgency),
+            tintStrength: urgencyTintStrength(for: urgency),
+            cornerRadius: XRadius.card
+        )
+    }
+
+    private var completedDeadlinesCard: some View {
+        VStack(alignment: .leading, spacing: showsCompletedDeadlines ? 10 : 0) {
+            Button {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                    showsCompletedDeadlines.toggle()
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.green)
+                    Text("已完成")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 4)
+                    Text("\(completedDeadlines.count) 项")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(showsCompletedDeadlines ? 90 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if showsCompletedDeadlines {
+                VStack(spacing: 0) {
+                    ForEach(Array(completedDeadlines.enumerated()), id: \.element.id) { index, item in
+                        if index > 0 {
+                            Divider()
+                                .padding(.leading, 34)
+                        }
+                        deadlineRow(item)
+                            .padding(.vertical, 6)
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .xCard(cornerRadius: XRadius.card)
+    }
+
+    private func urgencyIconName(for urgency: ScheduleAggregator.DeadlineUrgency) -> String {
+        switch urgency {
+        case .overdue: return "exclamationmark.circle.fill"
+        case .today: return "flame.fill"
+        case .withinThreeDays: return "clock.fill"
+        default: return "tray.full.fill"
+        }
+    }
+
+    private func urgencyCardTint(for urgency: ScheduleAggregator.DeadlineUrgency) -> Color? {
         switch urgency {
         case .overdue: return .red
         case .today: return .orange
@@ -654,11 +707,19 @@ struct ScheduleView: View {
         }
     }
 
+    private func urgencyTintStrength(for urgency: ScheduleAggregator.DeadlineUrgency) -> Double {
+        switch urgency {
+        case .overdue: return 0.09
+        case .today: return 0.08
+        default: return 0
+        }
+    }
+
     private func urgencyHeaderColor(for urgency: ScheduleAggregator.DeadlineUrgency) -> Color {
         switch urgency {
         case .overdue: return .red
         case .today: return .orange
-        case .withinThreeDays: return .primary
+        case .withinThreeDays: return Color.accentColor
         default: return .secondary
         }
     }
@@ -1201,7 +1262,7 @@ private struct ScheduleDaySectionView: View {
                     timelineSection
                 }
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, 6)
             .xCard(
                 tint: isToday ? Color.accentColor : nil,
                 tintStrength: 0.06,
@@ -1302,7 +1363,7 @@ private struct ScheduleDaySectionView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(block.name)
-                                .font(.subheadline.weight(.semibold))
+                                .font(.body.weight(.semibold))
                                 .foregroundStyle(isPast ? .secondary : .primary)
                                 .lineLimit(2)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1339,7 +1400,7 @@ private struct ScheduleDaySectionView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(exam.course.isEmpty ? exam.name : exam.course)
-                            .font(.subheadline.weight(.semibold))
+                            .font(.body.weight(.semibold))
                             .foregroundStyle(isPast ? .secondary : .primary)
                             .lineLimit(2)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1462,7 +1523,7 @@ private struct ScheduleDayPinnedItemRow: View {
                 Button(action: onEdit) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(item.title)
-                            .font(.subheadline.weight(.semibold))
+                            .font(.body.weight(.semibold))
                             .strikethrough(displayCompleted)
                             .foregroundStyle(displayCompleted ? .secondary : .primary)
                             .lineLimit(2)
@@ -1590,7 +1651,7 @@ private struct ScheduleDayTimelineItemRow: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(item.title)
-                                .font(.subheadline.weight(.semibold))
+                                .font(.body.weight(.semibold))
                                 .strikethrough(displayCompleted)
                                 .foregroundStyle(isPast ? .secondary : .primary)
                                 .lineLimit(2)
@@ -1749,11 +1810,21 @@ private struct ScheduleTimelineCard<Content: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, ScheduleLayout.cardHorizontalPadding)
-        .padding(.vertical, 12)
+        .padding(.vertical, 13)
         .background {
             if highlighted {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(accent.opacity(0.08))
+                    .fill(
+                        LinearGradient(
+                            colors: [accent.opacity(0.11), accent.opacity(0.05)],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(accent.opacity(0.22), lineWidth: 0.5)
+                    }
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
             }

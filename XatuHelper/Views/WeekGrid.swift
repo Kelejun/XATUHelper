@@ -192,9 +192,12 @@ struct WeekGrid: View {
                 if group.blocks.count == 1, let block = group.blocks.first {
                     blockView(block, dayWidth: dayWidth, rowHeight: rowHeight)
                 } else {
+                    let conflictShape = RoundedRectangle(cornerRadius: navigate == nil ? 8 : 11, style: .continuous)
+                    let isDark = colorScheme == .dark
                     Button { onSelect(group.blocks) } label: {
                         VStack(spacing: 3) {
                             Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
                             Text("\(group.blocks.count) 门课冲突")
                                 .lineLimit(2)
                                 .minimumScaleFactor(0.7)
@@ -203,9 +206,23 @@ struct WeekGrid: View {
                         .multilineTextAlignment(.center)
                         .foregroundStyle(Color.primary)
                         .frame(width: dayWidth - 3, height: rowHeight * CGFloat(group.end - group.start + 1) - 2)
-                        .background(Color.orange.opacity(0.26), in: RoundedRectangle(cornerRadius: 6))
+                        .background {
+                            conflictShape.fill(
+                                LinearGradient(
+                                    colors: [
+                                        Color.orange.opacity(isDark ? 0.32 : 0.24),
+                                        Color.orange.opacity(isDark ? 0.20 : 0.14)
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+                        }
+                        .overlay {
+                            conflictShape.strokeBorder(Color.orange.opacity(isDark ? 0.42 : 0.32), lineWidth: 0.5)
+                        }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(XCardPressStyle())
                 }
             }
             .offset(x: CGFloat(group.day - 1) * dayWidth + 1.5,

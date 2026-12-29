@@ -14,6 +14,7 @@ struct DualWeekGrid: View {
     var onSelect: (DualSlotSelection) -> Void
 
     @Environment(\.campusNavigation) private var navigate
+    @Environment(\.colorScheme) private var colorScheme
     @ScaledMetric(relativeTo: .caption) private var minimumRowHeight: CGFloat = 52
 
     private var headerHeight: CGFloat { navigate == nil ? 40 : 56 }
@@ -108,8 +109,11 @@ struct DualWeekGrid: View {
 
     private func dualItemCard(_ item: DualGridItem, width: CGFloat, height: CGFloat) -> some View {
         let tint = PeerPalette.color(for: item.participant.colorIndex)
+        let isDark = colorScheme == .dark
         let isSplit = item.columnCount == 2
         let primaryBlock = item.blocks.first
+        let splitShape = RoundedRectangle(cornerRadius: navigate == nil ? 6 : 8, style: .continuous)
+        let fullShape = RoundedRectangle(cornerRadius: navigate == nil ? 8 : 11, style: .continuous)
 
         return Button {
             let firstOverlap = first.blocks.filter {
@@ -165,11 +169,21 @@ struct DualWeekGrid: View {
                 .padding(.horizontal, 2.5)
                 .padding(.vertical, 3)
                 .frame(width: width, height: height, alignment: .topLeading)
-                .background(tint.opacity(0.17), in: RoundedRectangle(cornerRadius: navigate == nil ? 5 : 8))
-                .overlay(
-                    RoundedRectangle(cornerRadius: navigate == nil ? 5 : 8)
-                        .strokeBorder(tint.opacity(0.32), lineWidth: 0.6)
-                )
+                .background {
+                    splitShape.fill(
+                        LinearGradient(
+                            colors: [
+                                tint.opacity(isDark ? 0.27 : 0.18),
+                                tint.opacity(isDark ? 0.17 : 0.11)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                }
+                .overlay {
+                    splitShape.strokeBorder(tint.opacity(isDark ? 0.34 : 0.26), lineWidth: 0.5)
+                }
             } else {
                 HStack(alignment: .top, spacing: 3) {
                     RoundedRectangle(cornerRadius: 1.5)
@@ -216,10 +230,24 @@ struct DualWeekGrid: View {
                 .padding(.trailing, 4)
                 .foregroundStyle(tint)
                 .frame(width: width, height: height, alignment: .topLeading)
-                .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: navigate == nil ? 6 : 10))
+                .background {
+                    fullShape.fill(
+                        LinearGradient(
+                            colors: [
+                                tint.opacity(isDark ? 0.26 : 0.17),
+                                tint.opacity(isDark ? 0.16 : 0.10)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                }
+                .overlay {
+                    fullShape.strokeBorder(tint.opacity(isDark ? 0.32 : 0.22), lineWidth: 0.5)
+                }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(XCardPressStyle())
     }
 }
 
@@ -316,7 +344,8 @@ struct GroupWeekGrid: View {
     }
 
     private func groupRunLayer(dayWidth: CGFloat, rowHeight: CGFloat) -> some View {
-        ForEach(runs) { run in
+        let shape = RoundedRectangle(cornerRadius: navigate == nil ? 8 : 11, style: .continuous)
+        return ForEach(runs) { run in
             let width = max(4, dayWidth - 4)
             let height = max(20, rowHeight * CGFloat(run.span) - 3)
             let xOffset = CGFloat(run.day - 1) * dayWidth + 2
@@ -326,8 +355,11 @@ struct GroupWeekGrid: View {
                 onSelect(run)
             } label: {
                 if run.isAllFree {
-                    RoundedRectangle(cornerRadius: navigate == nil ? 6 : 10)
-                        .fill(Color.green.opacity(0.065))
+                    shape
+                        .fill(Color.green.opacity(0.075))
+                        .overlay {
+                            shape.strokeBorder(Color.green.opacity(0.18), lineWidth: 0.5)
+                        }
                         .frame(width: width, height: height)
                         .contentShape(Rectangle())
                         .accessibilityLabel("周\(run.weekdayLabel) \(run.periodText) 全员空闲")
@@ -357,11 +389,14 @@ struct GroupWeekGrid: View {
                     .frame(width: width, height: height)
                     .background(
                         Color(.secondarySystemFill).opacity(allBusy ? 0.78 : 0.48),
-                        in: RoundedRectangle(cornerRadius: navigate == nil ? 6 : 10)
+                        in: shape
                     )
+                    .overlay {
+                        shape.strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
+                    }
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(XCardPressStyle())
             .offset(x: xOffset, y: yOffset)
         }
     }
@@ -428,7 +463,12 @@ private struct MultiGridTimeAxis: View {
         }
         .frame(height: height, alignment: .top)
         .clipped()
-        .background(Color(.secondarySystemBackground).opacity(0.55))
+        .background(Color(.secondarySystemBackground).opacity(0.45))
+        .overlay(alignment: .trailing) {
+            Rectangle()
+                .fill(Color(.separator).opacity(0.3))
+                .frame(width: 0.5)
+        }
     }
 }
 
@@ -440,25 +480,28 @@ private struct MultiGridLines: View {
     let count: Int
     let monday: Date?
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
-        ZStack(alignment: .topLeading) {
+        let isDark = colorScheme == .dark
+        return ZStack(alignment: .topLeading) {
             ForEach(0..<dayCount, id: \.self) { index in
                 let day = monday.flatMap { Calendar.current.date(byAdding: .day, value: index, to: $0) }
                 let today = day.map { Calendar.current.isDateInToday($0) } ?? false
                 Rectangle()
-                    .fill(today ? Color.accentColor.opacity(0.04) : (index >= 5 ? Color(.secondarySystemBackground).opacity(0.4) : Color.clear))
+                    .fill(today ? Color.accentColor.opacity(isDark ? 0.06 : 0.035) : (index >= 5 ? Color(.secondarySystemBackground).opacity(isDark ? 0.35 : 0.42) : Color.clear))
                     .frame(width: dayWidth, height: height)
                     .offset(x: CGFloat(index) * dayWidth)
             }
             ForEach(0...max(1, count), id: \.self) { row in
                 Rectangle()
-                    .fill(Color(.separator).opacity(0.5))
+                    .fill(Color(.separator).opacity(isDark ? 0.36 : 0.28))
                     .frame(width: dayWidth * CGFloat(dayCount), height: 0.5)
                     .offset(y: CGFloat(row) * rowHeight)
             }
             ForEach(1..<dayCount, id: \.self) { column in
                 Rectangle()
-                    .fill(Color(.separator).opacity(0.5))
+                    .fill(Color(.separator).opacity(isDark ? 0.28 : 0.20))
                     .frame(width: 0.5, height: height)
                     .offset(x: CGFloat(column) * dayWidth)
             }
