@@ -950,18 +950,16 @@ struct HomeView: View {
                     showsAddScheduleItem = true
                 } label: {
                     Image(systemName: "plus")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(Color.accentColor)
-                        .frame(width: 26, height: 26)
+                        .frame(width: 22, height: 22)
                         .background(Color.accentColor.opacity(0.12), in: Circle())
-                        .frame(width: 36, height: 36)
-                        .contentShape(Circle())
+                        .padding(.vertical, -2)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("添加作业或待办")
             }
-
-            Divider().opacity(0.45)
 
             ForEach(deadlines) { item in
                 let displayCompleted = pendingToggleIDs.contains(item.id) ? !item.isCompleted : item.isCompleted
@@ -1354,7 +1352,7 @@ struct HomeView: View {
             exam.seat.isEmpty ? nil : "座位 \(exam.seat)"
         ].compactMap { $0 }.joined(separator: " · ")
 
-        return VStack(alignment: .leading, spacing: 14) {
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 6) {
                 Image(systemName: "doc.text.fill")
                     .font(.system(size: 14, weight: .semibold))
@@ -1377,17 +1375,38 @@ struct HomeView: View {
                     .foregroundStyle(.tertiary)
             }
 
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(exam.course)
-                    .font(.title3.bold())
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(exam.course)
+                        .font(.title3.bold())
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if !exam.time.isEmpty || !locationText.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            if !exam.time.isEmpty {
+                                Label(exam.time, systemImage: "clock")
+                                    .font(.caption)
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                            }
+                            if !locationText.isEmpty {
+                                Label(locationText, systemImage: "mappin.and.ellipse")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+
                 Spacer(minLength: 8)
+
                 if let days {
                     if days <= 0 {
                         Text("今天")
                             .font(.system(size: 26, weight: .bold, design: .rounded))
                             .foregroundStyle(CampusFeatureColors.exam)
+                            .fixedSize()
                     } else {
                         HStack(alignment: .firstTextBaseline, spacing: 3) {
                             Text("\(days)")
@@ -1399,22 +1418,7 @@ struct HomeView: View {
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(CampusFeatureColors.exam.opacity(0.85))
                         }
-                    }
-                }
-            }
-
-            if !exam.time.isEmpty || !locationText.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    if !exam.time.isEmpty {
-                        Label(exam.time, systemImage: "clock")
-                            .font(.caption)
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
-                    if !locationText.isEmpty {
-                        Label(locationText, systemImage: "mappin.and.ellipse")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        .fixedSize()
                     }
                 }
             }
