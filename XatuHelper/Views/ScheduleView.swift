@@ -1023,7 +1023,9 @@ private enum ScheduleLayout {
     static let markerSpacing: CGFloat = 10
     static let cardHorizontalPadding: CGFloat = 16
     static let cardCornerRadius: CGFloat = 16
-    static let dividerLeadingInset: CGFloat = cardHorizontalPadding + timeColumnWidth + markerSpacing * 2 + markerSize
+    static func dividerLeadingInset(timeColumnWidth: CGFloat) -> CGFloat {
+        cardHorizontalPadding + timeColumnWidth + markerSpacing * 2 + markerSize
+    }
 }
 
 private struct ScheduleModeToggle: View {
@@ -1089,6 +1091,12 @@ private struct ScheduleDaySectionView: View {
     let onToggleCompleted: (ScheduleItem) -> Void
     let onPostponeDeadline: (ScheduleItem) -> Void
     let onDeleteItem: (ScheduleItem) -> Void
+
+    @ScaledMetric(relativeTo: .subheadline) private var scaledTimeColumnWidth: CGFloat = ScheduleLayout.timeColumnWidth
+
+    private var resolvedTimeColumnWidth: CGFloat {
+        max(ScheduleLayout.timeColumnWidth, scaledTimeColumnWidth)
+    }
 
     private static let headerFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -1156,7 +1164,7 @@ private struct ScheduleDaySectionView: View {
 
     private var rowDivider: some View {
         Divider()
-            .padding(.leading, ScheduleLayout.dividerLeadingInset)
+            .padding(.leading, ScheduleLayout.dividerLeadingInset(timeColumnWidth: resolvedTimeColumnWidth))
             .padding(.trailing, ScheduleLayout.cardHorizontalPadding)
     }
 
@@ -1649,6 +1657,11 @@ private struct ScheduleTimelineCard<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     @ScaledMetric(relativeTo: .subheadline) private var markerTopInset: CGFloat = 6
+    @ScaledMetric(relativeTo: .subheadline) private var scaledTimeColumnWidth: CGFloat = ScheduleLayout.timeColumnWidth
+
+    private var resolvedTimeColumnWidth: CGFloat {
+        max(ScheduleLayout.timeColumnWidth, scaledTimeColumnWidth)
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
@@ -1658,16 +1671,17 @@ private struct ScheduleTimelineCard<Content: View>: View {
                     .monospacedDigit()
                     .foregroundStyle(startTint)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
                 if !endText.isEmpty && endText != startText {
                     Text(endText)
                         .font(.caption)
                         .monospacedDigit()
                         .foregroundStyle(muted ? .tertiary : .secondary)
                         .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .frame(width: ScheduleLayout.timeColumnWidth, alignment: .leading)
+            .frame(width: resolvedTimeColumnWidth, alignment: .leading)
 
             Circle()
                 .fill(accent)
