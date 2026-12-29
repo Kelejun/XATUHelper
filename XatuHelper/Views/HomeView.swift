@@ -623,14 +623,14 @@ struct HomeView: View {
 
                 if showsContent {
                     if isStandaloneEmpty {
-                        VStack(alignment: .leading, spacing: 20) {
+                        VStack(alignment: .leading, spacing: 14) {
                             standaloneOverviewCard
                             examOverview(snapshot, fillHeight: false)
                         }
                         .transition(.offset(y: 40).combined(with: .opacity))
                     } else if wide {
                         AlignedHomeColumns {
-                            VStack(alignment: .leading, spacing: 20) {
+                            VStack(alignment: .leading, spacing: 14) {
                                 if let hero {
                                     focusCourseCard(
                                         block: hero.block,
@@ -658,7 +658,7 @@ struct HomeView: View {
                         }
                         .transition(.offset(y: 40).combined(with: .opacity))
                     } else {
-                        VStack(alignment: .leading, spacing: 20) {
+                        VStack(alignment: .leading, spacing: 14) {
                             if let hero {
                                 focusCourseCard(
                                     block: hero.block,
@@ -755,7 +755,7 @@ struct HomeView: View {
     }
 
     private func supportingCards(_ snapshot: HomeCachedSnapshot, fillHeight: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             if app.isGraduateMode {
                 if !usesWorkspace && !dynamicTypeSize.isAccessibilitySize {
                     HStack(alignment: .top, spacing: 14) {
@@ -1478,7 +1478,7 @@ struct HomeView: View {
 
 /// 两列使用各自的自然高度测量，再共同填充较高的一列，保持卡片组上下对齐。
 private struct AlignedHomeColumns: Layout {
-    private let spacing: CGFloat = 20
+    private let spacing: CGFloat = 14
 
     private func widths(_ width: CGFloat) -> (main: CGFloat, secondary: CGFloat) {
         let secondary = min(260, width * 0.35)
