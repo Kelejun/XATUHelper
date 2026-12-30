@@ -17,7 +17,7 @@ struct HomeView: View {
     @State private var now = Date()
     @State private var calendarInfo: CalendarService.Info?
     @State private var cachedSnapshot: HomeCachedSnapshot?
-    @State private var destination: HomeDestination?
+    @State private var path: [HomeDestination] = []
     @State private var showsGreeting = false
     @State private var showsContent = false
     @State private var showsAddCourse = false
@@ -56,10 +56,10 @@ struct HomeView: View {
             navigate?(page)
         } else {
             switch page {
-            case .electricity: destination = .electricity
-            case .calendar: destination = .calendar
-            case .exam: destination = .exam
-            case .schedule: destination = .schedule(.day)
+            case .electricity: path = [.electricity]
+            case .calendar: path = [.calendar]
+            case .exam: path = [.exam]
+            case .schedule: path = [.schedule(.day)]
             default: navigate?(page)
             }
         }
@@ -69,7 +69,7 @@ struct HomeView: View {
         if usesWorkspace {
             navigate?(.schedule)
         } else {
-            destination = .schedule(mode)
+            path = [.schedule(mode)]
         }
     }
 
@@ -418,7 +418,7 @@ struct HomeView: View {
     // MARK: - 视图
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ZStack(alignment: .top) {
                 Color(.systemGroupedBackground)
                     .ignoresSafeArea()
@@ -432,20 +432,17 @@ struct HomeView: View {
                     homeOverview(width: 0, compactHeight: verticalSizeClass == .compact)
                 }
             }
+            .toolbarBackground(.hidden, for: .navigationBar)
             .campusSidebarToolbar(enabled: usesWorkspace)
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar(usesWorkspace ? .visible : .hidden, for: .navigationBar)
-            .navigationDestination(item: $destination) { dest in
-                Group {
-                    switch dest {
-                    case .electricity: ElectricityView()
-                    case .calendar: SchoolCalendarView()
-                    case .exam: ExamView()
-                    case .schedule(let mode): ScheduleView(initialMode: mode)
-                    }
+            .navigationDestination(for: HomeDestination.self) { dest in
+                switch dest {
+                case .electricity: ElectricityView()
+                case .calendar: SchoolCalendarView()
+                case .exam: ExamView()
+                case .schedule(let mode): ScheduleView(initialMode: mode)
                 }
-                .toolbar(.visible, for: .navigationBar)
             }
         }
         .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { next in
@@ -473,7 +470,7 @@ struct HomeView: View {
         .onChange(of: openExamRequest, initial: true) { _, requested in
             guard requested else { return }
             openExamRequest = false
-            destination = .exam
+            path = [.exam]
         }
         .sheet(isPresented: $showsAddCourse) {
             TimetableEditSheet(operation: .add, week: max(1, app.homeWeek))
@@ -701,7 +698,7 @@ struct HomeView: View {
                 }
             }
             .padding(width >= 600 ? 28 : 20)
-            .padding(.top, compactHeight ? (usesWorkspace ? 24 : 56) : (usesWorkspace ? 100 : 144))
+            .padding(.top, compactHeight ? 24 : 100)
             .frame(maxWidth: 1180, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .top)
         }
