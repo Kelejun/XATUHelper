@@ -123,20 +123,24 @@ struct XgYjView: View {
         case .score:
             scoreList
         case .activities:
-            activityList
-                .modifier(CourseNativeSearch(
-                    text: $searchText,
-                    prompt: "搜索二课活动",
-                    onSubmit: {
-                        Task { await loadActivities() }
-                    }
-                ))
-                .modifier(CourseSearchToolbarBehavior())
-                .onChange(of: searchText) { _, newValue in
-                    if newValue.isEmpty {
-                        Task { await loadActivities() }
-                    }
+            VStack(spacing: 0) {
+                XGlassSearchBar(text: $searchText, prompt: "搜索二课活动") {
+                    Task { await loadActivities() }
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 2)
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
+                .zIndex(1)
+
+                activityList
+            }
+            .onChange(of: searchText) { _, newValue in
+                if newValue.isEmpty {
+                    Task { await loadActivities() }
+                }
+            }
         case .mine:
             myActivityList
         case .waitSign:

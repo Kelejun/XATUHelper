@@ -79,7 +79,7 @@ struct LibraryView: View {
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
-                .padding(.bottom, selectedTab == .search ? 6 : 2)
+                .padding(.bottom, 2)
                 .frame(maxWidth: 760)
                 .frame(maxWidth: .infinity)
                 .zIndex(1)
@@ -387,6 +387,16 @@ struct LibraryView: View {
 
     private var searchTab: some View {
         VStack(spacing: 0) {
+            XGlassSearchBar(text: $searchText, prompt: "输入书名、作者或关键词") {
+                Task { await performSearch(reset: true) }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 6)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
+            .zIndex(1)
+
             searchFieldStrip
 
             ScrollView {
@@ -456,14 +466,6 @@ struct LibraryView: View {
             .scrollDismissesKeyboard(.interactively)
             .xTopScrollFade(height: 14)
         }
-        .modifier(CourseNativeSearch(
-            text: $searchText,
-            prompt: "输入书名、作者或关键词",
-            onSubmit: {
-                Task { await performSearch(reset: true) }
-            }
-        ))
-        .modifier(CourseSearchToolbarBehavior())
     }
 
     private var searchFieldStrip: some View {

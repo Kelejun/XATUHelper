@@ -181,6 +181,45 @@ struct XGlassCapsule<Content: View>: View {
     }
 }
 
+/// 液态玻璃胶囊搜索栏：用于分段 Tab 下方的局部检索，避免导航栏搜索抽屉显隐导致 Tab 跳动
+struct XGlassSearchBar: View {
+    @Binding var text: String
+    let prompt: String
+    var onSubmit: (() -> Void)? = nil
+
+    var body: some View {
+        XGlassCapsule {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+
+                TextField(prompt, text: $text)
+                    .textFieldStyle(.plain)
+                    .submitLabel(.search)
+                    .onSubmit {
+                        onSubmit?()
+                    }
+
+                if !text.isEmpty {
+                    Button {
+                        text = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("清除搜索")
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+        }
+    }
+}
+
 /// 悬浮圆形控件：iOS 26+ 使用 Liquid Glass，iOS 17–25 回退至系统材质
 struct XGlassCircle<Content: View>: View {
     @ViewBuilder let content: () -> Content
