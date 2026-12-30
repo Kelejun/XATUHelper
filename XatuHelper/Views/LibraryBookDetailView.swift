@@ -15,31 +15,58 @@ struct LibraryBookDetailView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if isLoading && detail == nil {
-                    ProgressView("正在加载书目信息…")
-                        .frame(maxWidth: .infinity, minHeight: 220)
-                } else if let errorText, detail == nil {
-                    ContentUnavailableView {
-                        Label("加载失败", systemImage: "exclamationmark.triangle")
-                    } description: {
-                        Text(errorText)
-                    } actions: {
-                        Button("重试") {
-                            Task { await loadData() }
+        ZStack(alignment: .top) {
+            Color(.systemGroupedBackground)
+                .ignoresSafeArea()
+
+            XAmbientTopGlow(color: .indigo, secondaryColor: .blue, height: 220)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if isLoading && detail == nil {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("正在加载书目信息…")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
                         }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 48)
+                        .padding(.horizontal, 20)
+                        .xCard()
+                    } else if let errorText, detail == nil {
+                        VStack(spacing: 12) {
+                            XIconBadge(systemName: "exclamationmark.triangle.fill", tint: .orange, size: 52)
+                            Text("加载失败")
+                                .font(.headline)
+                            Text(errorText)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                            Button("重试") {
+                                Task { await loadData() }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.indigo)
+                            .padding(.top, 4)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 36)
+                        .padding(.horizontal, 20)
+                        .xCard(tint: .orange, tintStrength: 0.08)
+                    } else if let detail {
+                        headerCard(detail)
+                        holdingsSection
+                        detailEntriesSection(detail)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 240)
-                } else if let detail {
-                    headerCard(detail)
-                    holdingsSection
-                    detailEntriesSection(detail)
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 10)
+                .padding(.bottom, 24)
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
             }
-            .padding(16)
         }
-        .background(Color(.systemGroupedBackground))
         .navigationTitle(detail?.title ?? initialTitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -65,18 +92,27 @@ struct LibraryBookDetailView: View {
     }
 
     private func headerCard(_ detail: LibraryBookDetail) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
+            XCardHeader(
+                systemName: "book.fill",
+                tint: .indigo,
+                title: "馆藏书目",
+                trailing: "可借 \(availableCount) / \(holdings.count)",
+                showsChevron: false
+            )
+
             Text(detail.title)
-                .font(.title3.weight(.semibold))
+                .font(.title3.weight(.bold))
                 .foregroundStyle(.primary)
+                .textSelection(.enabled)
 
-            if !detail.author.isEmpty {
-                Label(detail.author, systemImage: "person")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
+            VStack(alignment: .leading, spacing: 6) {
+                if !detail.author.isEmpty {
+                    Label(detail.author, systemImage: "person")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
 
-            HStack(spacing: 12) {
                 if !detail.publisher.isEmpty {
                     let pub = detail.pubYear.isEmpty ? detail.publisher : "\(detail.publisher) · \(detail.pubYear)"
                     Label(pub, systemImage: "building.2")
@@ -85,46 +121,51 @@ struct LibraryBookDetailView: View {
                 }
             }
 
-            Divider()
+            if !detail.callNo.isEmpty || !detail.isbn.isEmpty {
+                Divider()
 
-            HStack(spacing: 16) {
-                if !detail.callNo.isEmpty {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("索书号")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        Text(detail.callNo)
-                            .font(.subheadline.monospaced().weight(.medium))
+                HStack(alignment: .top, spacing: 16) {
+                    if !detail.callNo.isEmpty {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("索书号")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Text(detail.callNo)
+                                .font(.subheadline.monospaced().weight(.medium))
+                                .foregroundStyle(.primary)
+                                .textSelection(.enabled)
+                        }
                     }
-                }
-                if !detail.isbn.isEmpty {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("ISBN")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        Text(detail.isbn)
-                            .font(.caption.monospaced())
+
+                    if !detail.isbn.isEmpty {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("ISBN")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Text(detail.isbn)
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.primary)
+                                .textSelection(.enabled)
+                        }
                     }
-                }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("馆藏复本")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    Text("可借 \(availableCount) / \(holdings.count)")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(availableCount > 0 ? .green : .secondary)
+
+                    Spacer(minLength: 0)
                 }
             }
         }
-        .padding(16)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(20)
+        .xCard(tint: .indigo, tintStrength: 0.12)
     }
 
     private var holdingsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("馆藏分布（\(holdings.count)）")
-                .font(.headline)
+        VStack(alignment: .leading, spacing: 12) {
+            XCardHeader(
+                systemName: "building.columns.fill",
+                tint: .blue,
+                title: "馆藏分布",
+                trailing: "\(holdings.count) 册",
+                showsChevron: false
+            )
 
             if holdings.isEmpty {
                 Text("暂无馆藏复本信息")
@@ -132,14 +173,15 @@ struct LibraryBookDetailView: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.vertical, 20)
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             } else {
-                VStack(spacing: 10) {
-                    ForEach(holdings) { item in
+                VStack(spacing: 0) {
+                    ForEach(Array(holdings.enumerated()), id: \.element.id) { index, item in
                         HStack(alignment: .top, spacing: 12) {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(item.locationName.isEmpty ? item.library : item.locationName)
                                     .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(.primary)
+
                                 HStack(spacing: 10) {
                                     if !item.callNo.isEmpty {
                                         Text("索书号：\(item.callNo)")
@@ -150,16 +192,19 @@ struct LibraryBookDetailView: View {
                                 }
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                                .monospacedDigit()
 
                                 if !item.vol.isEmpty {
                                     Text("卷期：\(item.vol)")
                                         .font(.caption2)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(.tertiary)
                                 }
                             }
-                            Spacer()
+
+                            Spacer(minLength: 8)
+
                             Text(item.status.isEmpty ? (item.isAvailable ? "可借" : "不可借") : item.status)
-                                .font(.caption.weight(.medium))
+                                .font(.caption.weight(.semibold))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
                                 .foregroundStyle(item.isAvailable ? .green : .secondary)
@@ -167,24 +212,34 @@ struct LibraryBookDetailView: View {
                                     (item.isAvailable ? Color.green : Color.gray).opacity(0.14),
                                     in: Capsule()
                                 )
+                                .fixedSize(horizontal: true, vertical: false)
                         }
-                        .padding(12)
-                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .padding(.vertical, 10)
+
+                        if index < holdings.count - 1 {
+                            Divider()
+                        }
                     }
                 }
             }
         }
+        .padding(20)
+        .xCard()
     }
 
     @ViewBuilder
     private func detailEntriesSection(_ detail: LibraryBookDetail) -> some View {
         if !detail.detailEntries.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("编目详情")
-                    .font(.headline)
+            VStack(alignment: .leading, spacing: 12) {
+                XCardHeader(
+                    systemName: "doc.text.fill",
+                    tint: .secondary,
+                    title: "编目详情",
+                    showsChevron: false
+                )
 
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(Array(detail.detailEntries.enumerated()), id: \.offset) { _, entry in
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(detail.detailEntries.enumerated()), id: \.offset) { index, entry in
                         VStack(alignment: .leading, spacing: 3) {
                             Text(entry.key)
                                 .font(.caption)
@@ -194,14 +249,16 @@ struct LibraryBookDetailView: View {
                                 .foregroundStyle(.primary)
                                 .textSelection(.enabled)
                         }
-                        if entry.key != detail.detailEntries.last?.key {
+                        .padding(.vertical, 9)
+
+                        if index < detail.detailEntries.count - 1 {
                             Divider()
                         }
                     }
                 }
-                .padding(14)
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
+            .padding(20)
+            .xCard()
         }
     }
 

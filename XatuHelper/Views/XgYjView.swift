@@ -33,13 +33,20 @@ struct XgYjView: View {
     }
 
     var body: some View {
-        Group {
-            if !service.isConfigured {
-                XgYjLoginView {
-                    Task { await refreshCurrentTab(force: true) }
+        ZStack(alignment: .top) {
+            Color(.systemGroupedBackground)
+                .ignoresSafeArea()
+
+            XAmbientTopGlow(color: .teal, secondaryColor: .mint, height: 220)
+
+            Group {
+                if !service.isConfigured {
+                    XgYjLoginView {
+                        Task { await refreshCurrentTab(force: true) }
+                    }
+                } else {
+                    contentBody
                 }
-            } else {
-                contentBody
             }
         }
         .navigationTitle("西工印迹")
@@ -94,9 +101,11 @@ struct XgYjView: View {
                 }
             }
             .pickerStyle(.segmented)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(Color(.systemGroupedBackground))
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 10)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
 
             tabContent
         }
@@ -135,12 +144,13 @@ struct XgYjView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .padding(.horizontal, 16)
-                .padding(.bottom, 8)
-                .background(Color(.systemGroupedBackground))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .xCard(cornerRadius: XRadius.callout)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 10)
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
 
                 activityList
             }
@@ -182,259 +192,342 @@ struct XgYjView: View {
     }
 
     private var homeList: some View {
-        List {
-            if let errorText {
-                errorBanner(errorText)
-            }
-
-            if let info = service.userInfo {
-                Section {
-                    HStack(spacing: 12) {
-                        Image(systemName: "person.crop.circle.fill")
-                            .font(.system(size: 38))
-                            .foregroundStyle(.teal)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(info.name.isEmpty ? (service.account ?? "同学") : info.name)
-                                .font(.headline)
-                            let detail = [info.collegeName, info.majorName, info.grade].filter { !$0.isEmpty }.joined(separator: " · ")
-                            if !detail.isEmpty {
-                                Text(detail)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .padding(.vertical, 2)
+        ScrollView {
+            LazyVStack(spacing: 14) {
+                if let errorText {
+                    errorBanner(errorText)
                 }
-            }
 
-            if !waitSigns.isEmpty {
-                Section("待签到提醒") {
-                    ForEach(waitSigns.prefix(3)) { item in
-                        NavigationLink {
-                            XgYjActivityDetailView(
-                                activityID: item.activityId.isEmpty ? item.id : item.activityId,
-                                initialTitle: item.name
-                            )
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(item.name)
-                                        .font(.subheadline.weight(.medium))
-                                        .lineLimit(1)
-                                    if !item.startTime.isEmpty {
-                                        Text(item.startTime)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                                Spacer()
-                                Text(item.signStatusText)
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.orange)
-                            }
-                        }
-                    }
+                if let info = service.userInfo {
+                    userProfileCard(info)
                 }
-            }
 
-            Section("常用功能") {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 14) {
-                    ForEach(quickModules) { module in
+                if !waitSigns.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
                         Button {
-                            if let tab = module.tab {
-                                selectedTab = tab
-                            } else if let route = module.route {
-                                webRoute = WebDestination(title: module.title, url: route)
-                            }
+                            selectedTab = .waitSign
                         } label: {
-                            VStack(spacing: 6) {
-                                Image(systemName: module.icon)
-                                    .font(.system(size: 18, weight: .semibold))
-                                    .foregroundStyle(module.color)
-                                    .frame(width: 40, height: 40)
-                                    .background(module.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-                                Text(module.title)
-                                    .font(.caption2)
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                            }
-                            .frame(maxWidth: .infinity)
+                            XCardHeader(
+                                systemName: "checkmark.seal.fill",
+                                tint: .orange,
+                                title: "待签到提醒",
+                                trailing: "\(waitSigns.count) 项",
+                                showsChevron: true
+                            )
                         }
                         .buttonStyle(.plain)
-                    }
-                }
-                .padding(.vertical, 6)
-            }
 
-            Section {
-                if activities.isEmpty {
-                    if isLoading {
-                        loadingRow("正在加载近期活动…")
-                    } else {
-                        Text("暂无近期活动")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    ForEach(activities.prefix(5)) { item in
-                        NavigationLink {
-                            XgYjActivityDetailView(activityID: item.id, initialTitle: item.name)
-                        } label: {
-                            activityRow(item)
+                        VStack(spacing: 0) {
+                            let preview = Array(waitSigns.prefix(3))
+                            ForEach(Array(preview.enumerated()), id: \.element.id) { index, item in
+                                NavigationLink {
+                                    XgYjActivityDetailView(
+                                        activityID: item.activityId.isEmpty ? item.id : item.activityId,
+                                        initialTitle: item.name
+                                    )
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(item.name)
+                                                .font(.subheadline.weight(.medium))
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(1)
+                                            if !item.startTime.isEmpty {
+                                                Text(item.startTime)
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                                    .monospacedDigit()
+                                            }
+                                        }
+                                        Spacer(minLength: 8)
+                                        Text(item.signStatusText)
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.orange)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 3)
+                                            .background(Color.orange.opacity(0.12), in: Capsule())
+                                            .fixedSize(horizontal: true, vertical: false)
+                                    }
+                                    .padding(.vertical, 10)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+
+                                if index < preview.count - 1 {
+                                    Divider()
+                                }
+                            }
                         }
                     }
+                    .padding(20)
+                    .xCard(tint: .orange, tintStrength: 0.10)
+                }
+
+                VStack(alignment: .leading, spacing: 14) {
+                    XCardHeader(systemName: "square.grid.2x2.fill", tint: .teal, title: "常用功能", showsChevron: false)
+
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 14) {
+                        ForEach(quickModules) { module in
+                            Button {
+                                if let tab = module.tab {
+                                    selectedTab = tab
+                                } else if let route = module.route {
+                                    webRoute = WebDestination(title: module.title, url: route)
+                                }
+                            } label: {
+                                VStack(spacing: 7) {
+                                    XIconBadge(systemName: module.icon, tint: module.color, size: 38)
+                                    Text(module.title)
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 2)
+                            }
+                            .buttonStyle(XCardPressStyle())
+                        }
+                    }
+                }
+                .padding(20)
+                .xCard()
+
+                VStack(alignment: .leading, spacing: 12) {
                     Button {
                         selectedTab = .activities
                     } label: {
-                        HStack {
-                            Text("查看全部活动")
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.caption)
-                                .foregroundStyle(.tertiary)
+                        XCardHeader(
+                            systemName: "sparkles",
+                            tint: .blue,
+                            title: "近期活动",
+                            trailing: activities.isEmpty ? nil : "全部",
+                            showsChevron: !activities.isEmpty
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(activities.isEmpty)
+
+                    if activities.isEmpty {
+                        if isLoading {
+                            loadingRow("正在加载近期活动…")
+                                .padding(.vertical, 12)
+                        } else {
+                            Text("暂无近期活动")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .center)
+                                .padding(.vertical, 16)
+                        }
+                    } else {
+                        VStack(spacing: 0) {
+                            let preview = Array(activities.prefix(5))
+                            ForEach(Array(preview.enumerated()), id: \.element.id) { index, item in
+                                NavigationLink {
+                                    XgYjActivityDetailView(activityID: item.id, initialTitle: item.name)
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        activityRow(item)
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                    .padding(.vertical, 10)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+
+                                if index < preview.count - 1 {
+                                    Divider()
+                                }
+                            }
                         }
                     }
                 }
-            } header: {
-                Text("近期活动")
+                .padding(20)
+                .xCard()
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 4)
+            .padding(.bottom, 24)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
         }
         .refreshable {
             await loadHome()
         }
     }
 
-    private var scoreList: some View {
-        List {
-            if let errorText {
-                errorBanner(errorText)
-            }
+    private func userProfileCard(_ info: XgYjUserInfo) -> some View {
+        HStack(spacing: 14) {
+            XIconBadge(systemName: "person.fill", tint: .teal, size: 46)
 
-            if let info = service.userInfo {
-                Section {
-                    HStack(spacing: 12) {
-                        Image(systemName: "person.crop.circle.fill")
-                            .font(.system(size: 36))
-                            .foregroundStyle(.teal)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(info.name.isEmpty ? (service.account ?? "同学") : info.name)
-                                .font(.headline)
-                            let detail = [info.collegeName, info.majorName, info.grade].filter { !$0.isEmpty }.joined(separator: " · ")
-                            if !detail.isEmpty {
-                                Text(detail)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .padding(.vertical, 2)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(info.name.isEmpty ? (service.account ?? "同学") : info.name)
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                let detail = [info.collegeName, info.majorName, info.grade].filter { !$0.isEmpty }.joined(separator: " · ")
+                if !detail.isEmpty {
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
 
-            Section {
-                Label {
+            Spacer(minLength: 0)
+        }
+        .padding(20)
+        .xCard(tint: .teal, tintStrength: 0.12)
+    }
+
+    private var scoreList: some View {
+        ScrollView {
+            LazyVStack(spacing: 14) {
+                if let errorText {
+                    errorBanner(errorText)
+                }
+
+                if let info = service.userInfo {
+                    userProfileCard(info)
+                }
+
+                HStack(alignment: .top, spacing: 12) {
+                    XIconBadge(systemName: "info", tint: .teal, size: 28)
+
                     Text("毕业必修要求的是教务系统的「第二课堂（创新创业）学分」，而非西工印迹里的学分/学时。「西工印迹」是校团委用于记录二课活动、生成第二课堂成绩单及统计综测分的平台。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                        .lineSpacing(3)
                         .fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: "info.circle.fill")
-                        .foregroundStyle(.teal)
                 }
-                .padding(.vertical, 2)
-            }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .xCard(tint: .teal, tintStrength: 0.08, cornerRadius: XRadius.callout)
 
-            if let summary {
-                let unit = service.userInfo?.effectiveHourUnit ?? "学时"
-                Section("学分概览") {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("已获总\(unit)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Text(summary.totalScore)
-                                .font(.system(size: 30, weight: .bold, design: .rounded))
-                                .foregroundStyle(.teal)
-                        }
-                        Spacer()
-                        if !summary.requiredScore.isEmpty {
-                            VStack(alignment: .trailing, spacing: 4) {
-                                Text("各分类累计最低")
+                if let summary {
+                    let unit = service.userInfo?.effectiveHourUnit ?? "学时"
+                    VStack(alignment: .leading, spacing: 14) {
+                        XCardHeader(systemName: "chart.bar.fill", tint: .teal, title: "学分概览", showsChevron: false)
+
+                        HStack(alignment: .bottom) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("已获总\(unit)")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
-                                Text(summary.requiredScore)
-                                    .font(.title3.weight(.semibold))
+                                Text(summary.totalScore)
+                                    .font(.system(size: 34, weight: .bold, design: .rounded))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.teal)
+                            }
+                            Spacer()
+                            if !summary.requiredScore.isEmpty {
+                                VStack(alignment: .trailing, spacing: 3) {
+                                    Text("各分类累计最低")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    Text(summary.requiredScore)
+                                        .font(.title3.weight(.semibold))
+                                        .monospacedDigit()
+                                        .foregroundStyle(.primary)
+                                }
                             }
                         }
-                    }
-                    .padding(.vertical, 4)
 
-                    if !transcript.isEmpty {
-                        ForEach(transcript) { item in
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Text(item.classifyName)
-                                        .font(.subheadline.weight(.medium))
-                                    Spacer()
-                                    if !item.statusText.isEmpty {
-                                        Text(item.statusText)
-                                            .font(.caption)
-                                            .foregroundStyle(item.isQualified ? .green : .secondary)
+                        if !transcript.isEmpty {
+                            Divider()
+
+                            VStack(spacing: 0) {
+                                ForEach(Array(transcript.enumerated()), id: \.element.id) { index, item in
+                                    VStack(alignment: .leading, spacing: 7) {
+                                        HStack(spacing: 8) {
+                                            Text(item.classifyName)
+                                                .font(.subheadline.weight(.medium))
+                                                .foregroundStyle(.primary)
+                                            Spacer(minLength: 4)
+                                            if !item.statusText.isEmpty {
+                                                Text(item.statusText)
+                                                    .font(.caption2.weight(.semibold))
+                                                    .foregroundStyle(item.isQualified ? .green : .secondary)
+                                                    .padding(.horizontal, 7)
+                                                    .padding(.vertical, 2)
+                                                    .background(
+                                                        (item.isQualified ? Color.green : Color.secondary).opacity(0.12),
+                                                        in: Capsule()
+                                                    )
+                                            }
+                                            Text(item.targetText.isEmpty ? item.earnedText : "\(item.earnedText) / \(item.targetText)")
+                                                .font(.subheadline.monospacedDigit())
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        if item.target > 0 {
+                                            ProgressView(value: min(1.0, max(0.0, item.earned / item.target)))
+                                                .tint(item.isQualified ? .green : .teal)
+                                        }
                                     }
-                                    Text(item.targetText.isEmpty ? item.earnedText : "\(item.earnedText) / \(item.targetText)")
-                                        .font(.subheadline.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                }
-                                if item.target > 0 {
-                                    ProgressView(value: min(1.0, max(0.0, item.earned / item.target)))
-                                        .tint(item.isQualified ? .green : .teal)
-                                }
-                            }
-                            .padding(.vertical, 2)
-                        }
-                    } else {
-                        ForEach(summary.modules) { module in
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Text(module.name)
-                                        .font(.subheadline.weight(.medium))
-                                    Spacer()
-                                    Text(module.targetText.isEmpty ? module.earnedText : "\(module.earnedText) / \(module.targetText)")
-                                        .font(.subheadline.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                }
-                                if module.target > 0 {
-                                    ProgressView(value: min(1.0, max(0.0, module.earned / module.target)))
-                                        .tint(module.earned >= module.target ? .green : .teal)
-                                }
-                            }
-                            .padding(.vertical, 2)
-                        }
-                    }
-                }
-            } else if isLoading {
-                Section {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text("正在加载二课成绩…").foregroundStyle(.secondary)
-                    }
-                }
-            }
+                                    .padding(.vertical, 10)
 
-            Section {
+                                    if index < transcript.count - 1 {
+                                        Divider()
+                                    }
+                                }
+                            }
+                        } else if !summary.modules.isEmpty {
+                            Divider()
+
+                            VStack(spacing: 0) {
+                                ForEach(Array(summary.modules.enumerated()), id: \.element.id) { index, module in
+                                    VStack(alignment: .leading, spacing: 7) {
+                                        HStack(spacing: 8) {
+                                            Text(module.name)
+                                                .font(.subheadline.weight(.medium))
+                                                .foregroundStyle(.primary)
+                                            Spacer(minLength: 4)
+                                            Text(module.targetText.isEmpty ? module.earnedText : "\(module.earnedText) / \(module.targetText)")
+                                                .font(.subheadline.monospacedDigit())
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        if module.target > 0 {
+                                            ProgressView(value: min(1.0, max(0.0, module.earned / module.target)))
+                                                .tint(module.earned >= module.target ? .green : .teal)
+                                        }
+                                    }
+                                    .padding(.vertical, 10)
+
+                                    if index < summary.modules.count - 1 {
+                                        Divider()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .padding(20)
+                    .xCard(tint: .teal, tintStrength: 0.12)
+                } else if isLoading {
+                    loadingCard("正在加载二课成绩…")
+                }
+
                 Button {
                     webRoute = WebDestination(title: "二课成绩单", url: "https://win.9xueqi.com/#/scoreReport")
                 } label: {
-                    HStack {
-                        Label("在网页中查看完整成绩单", systemImage: "safari")
+                    HStack(spacing: 12) {
+                        XIconBadge(systemName: "safari.fill", tint: .teal, size: 32)
+                        Text("在网页中查看完整成绩单")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.primary)
                         Spacer()
                         Image(systemName: "chevron.right")
-                            .font(.caption)
+                            .font(.caption.weight(.semibold))
                             .foregroundStyle(.tertiary)
                     }
+                    .padding(16)
+                    .xCard(cornerRadius: XRadius.callout)
                 }
+                .buttonStyle(XCardPressStyle())
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 4)
+            .padding(.bottom, 24)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
         }
         .refreshable {
             await loadScores()
@@ -442,25 +535,45 @@ struct XgYjView: View {
     }
 
     private var activityList: some View {
-        List {
-            if let errorText {
-                errorBanner(errorText)
-            }
-            if activities.isEmpty {
-                if isLoading {
-                    loadingRow("正在加载活动列表…")
-                } else {
-                    ContentUnavailableView("暂无活动", systemImage: "calendar.badge.exclamationmark")
+        ScrollView {
+            LazyVStack(spacing: 12) {
+                if let errorText {
+                    errorBanner(errorText)
                 }
-            } else {
-                ForEach(activities) { item in
-                    NavigationLink {
-                        XgYjActivityDetailView(activityID: item.id, initialTitle: item.name)
-                    } label: {
-                        activityRow(item)
+                if activities.isEmpty {
+                    if isLoading {
+                        loadingCard("正在加载活动列表…")
+                    } else {
+                        emptyCard(
+                            icon: "calendar.badge.exclamationmark",
+                            tint: .teal,
+                            title: "暂无活动",
+                            message: "稍后再来查看，或换个关键词搜索"
+                        )
+                    }
+                } else {
+                    ForEach(activities) { item in
+                        NavigationLink {
+                            XgYjActivityDetailView(activityID: item.id, initialTitle: item.name)
+                        } label: {
+                            HStack(spacing: 10) {
+                                activityRow(item)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding(16)
+                            .xCard(cornerRadius: XRadius.callout)
+                        }
+                        .buttonStyle(XCardPressStyle())
                     }
                 }
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 2)
+            .padding(.bottom, 24)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
         }
         .refreshable {
             await loadActivities()
@@ -468,25 +581,45 @@ struct XgYjView: View {
     }
 
     private var myActivityList: some View {
-        List {
-            if let errorText {
-                errorBanner(errorText)
-            }
-            if myActivities.isEmpty {
-                if isLoading {
-                    loadingRow("正在加载我的活动…")
-                } else {
-                    ContentUnavailableView("还没有报名活动", systemImage: "tray")
+        ScrollView {
+            LazyVStack(spacing: 12) {
+                if let errorText {
+                    errorBanner(errorText)
                 }
-            } else {
-                ForEach(myActivities) { item in
-                    NavigationLink {
-                        XgYjActivityDetailView(activityID: item.id, initialTitle: item.name)
-                    } label: {
-                        activityRow(item)
+                if myActivities.isEmpty {
+                    if isLoading {
+                        loadingCard("正在加载我的活动…")
+                    } else {
+                        emptyCard(
+                            icon: "tray.fill",
+                            tint: .indigo,
+                            title: "还没有报名活动",
+                            message: "去「活动」广场浏览并报名感兴趣的二课活动"
+                        )
+                    }
+                } else {
+                    ForEach(myActivities) { item in
+                        NavigationLink {
+                            XgYjActivityDetailView(activityID: item.id, initialTitle: item.name)
+                        } label: {
+                            HStack(spacing: 10) {
+                                activityRow(item)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding(16)
+                            .xCard(cornerRadius: XRadius.callout)
+                        }
+                        .buttonStyle(XCardPressStyle())
                     }
                 }
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 4)
+            .padding(.bottom, 24)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
         }
         .refreshable {
             await loadMyActivities()
@@ -494,49 +627,77 @@ struct XgYjView: View {
     }
 
     private var waitSignList: some View {
-        List {
-            if let errorText {
-                errorBanner(errorText)
-            }
-            if waitSigns.isEmpty {
-                if isLoading {
-                    loadingRow("正在检查待签到活动…")
-                } else {
-                    ContentUnavailableView("暂无待签到活动", systemImage: "checkmark.seal")
+        ScrollView {
+            LazyVStack(spacing: 12) {
+                if let errorText {
+                    errorBanner(errorText)
                 }
-            } else {
-                ForEach(waitSigns) { item in
-                    NavigationLink {
-                        XgYjActivityDetailView(
-                            activityID: item.activityId.isEmpty ? item.id : item.activityId,
-                            initialTitle: item.name
+                if waitSigns.isEmpty {
+                    if isLoading {
+                        loadingCard("正在检查待签到活动…")
+                    } else {
+                        emptyCard(
+                            icon: "checkmark.seal.fill",
+                            tint: .green,
+                            title: "暂无待签到活动",
+                            message: "当前没有需要签到的二课活动"
                         )
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(item.name)
-                                    .font(.subheadline.weight(.medium))
-                                    .lineLimit(2)
-                                Spacer()
-                                Text(item.signStatusText)
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.orange)
+                    }
+                } else {
+                    ForEach(waitSigns) { item in
+                        NavigationLink {
+                            XgYjActivityDetailView(
+                                activityID: item.activityId.isEmpty ? item.id : item.activityId,
+                                initialTitle: item.name
+                            )
+                        } label: {
+                            HStack(alignment: .center, spacing: 12) {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    HStack(spacing: 8) {
+                                        Text(item.name)
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(2)
+                                            .multilineTextAlignment(.leading)
+                                        Spacer(minLength: 4)
+                                        Text(item.signStatusText)
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(.orange)
+                                            .padding(.horizontal, 7)
+                                            .padding(.vertical, 3)
+                                            .background(Color.orange.opacity(0.12), in: Capsule())
+                                            .fixedSize(horizontal: true, vertical: false)
+                                    }
+
+                                    if !item.startTime.isEmpty {
+                                        Text(item.startTime)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .monospacedDigit()
+                                    }
+                                    if !item.address.isEmpty {
+                                        Text(item.address)
+                                            .font(.caption)
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                }
+
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
                             }
-                            if !item.startTime.isEmpty {
-                                Text(item.startTime)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            if !item.address.isEmpty {
-                                Text(item.address)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
+                            .padding(16)
+                            .xCard(tint: .orange, tintStrength: 0.06, cornerRadius: XRadius.callout)
                         }
-                        .padding(.vertical, 2)
+                        .buttonStyle(XCardPressStyle())
                     }
                 }
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 4)
+            .padding(.bottom, 24)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
         }
         .refreshable {
             await loadWaitSign()
@@ -548,18 +709,21 @@ struct XgYjView: View {
             HStack(alignment: .top, spacing: 8) {
                 Text(item.name)
                     .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
                     .lineLimit(2)
+                    .multilineTextAlignment(.leading)
                 Spacer(minLength: 4)
                 if !item.statusLabel.isEmpty {
                     Text(item.statusLabel)
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(item.statusCode == 4 ? .green : .secondary)
-                        .padding(.horizontal, 6)
+                        .padding(.horizontal, 7)
                         .padding(.vertical, 2)
                         .background(
                             (item.statusCode == 4 ? Color.green : Color.secondary).opacity(0.12),
                             in: Capsule()
                         )
+                        .fixedSize(horizontal: true, vertical: false)
                 }
             }
 
@@ -570,6 +734,7 @@ struct XgYjView: View {
                 if !item.hoursText.isEmpty {
                     Text("\(item.hoursText) \(service.userInfo?.effectiveHourUnit ?? "学时")")
                         .foregroundStyle(.teal)
+                        .fontWeight(.medium)
                 }
                 if !item.organizerName.isEmpty {
                     Text(item.organizerName)
@@ -587,29 +752,63 @@ struct XgYjView: View {
                     .lineLimit(1)
             }
         }
-        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func errorBanner(_ message: String) -> some View {
-        Section {
-            HStack {
-                Label(message, systemImage: "exclamationmark.circle")
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-                Spacer()
-                Button("重试") {
-                    Task { await refreshCurrentTab(force: true) }
-                }
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.circle.fill")
+                .foregroundStyle(.red)
+                .font(.subheadline)
+            Text(message)
                 .font(.footnote)
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+            Spacer(minLength: 6)
+            Button("重试") {
+                Task { await refreshCurrentTab(force: true) }
             }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.red)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
         }
+        .padding(14)
+        .xCard(tint: .red, tintStrength: 0.12, cornerRadius: XRadius.callout)
     }
 
     private func loadingRow(_ text: String) -> some View {
         HStack(spacing: 10) {
             ProgressView()
-            Text(text).foregroundStyle(.secondary)
+            Text(text)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
         }
+        .frame(maxWidth: .infinity, alignment: .center)
+    }
+
+    private func loadingCard(_ text: String) -> some View {
+        loadingRow(text)
+            .padding(.vertical, 40)
+            .padding(.horizontal, 20)
+            .xCard()
+    }
+
+    private func emptyCard(icon: String, tint: Color, title: String, message: String) -> some View {
+        VStack(spacing: 12) {
+            XIconBadge(systemName: icon, tint: tint, size: 52)
+            Text(title)
+                .font(.headline)
+                .foregroundStyle(.primary)
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 36)
+        .padding(.horizontal, 20)
+        .xCard(tint: tint, tintStrength: 0.06)
     }
 
     private func refreshCurrentTab(force: Bool) async {
@@ -727,52 +926,102 @@ private struct XgYjLoginView: View {
     @State private var showsWebFallback = false
 
     var body: some View {
-        Form {
-            Section {
-                VStack(alignment: .leading, spacing: 6) {
+        ScrollView {
+            VStack(spacing: 14) {
+                VStack(spacing: 12) {
+                    XIconBadge(systemName: "leaf.fill", tint: .teal, size: 52)
+
                     Text("登录西工印迹（第二课堂）")
-                        .font(.headline)
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(.primary)
+
                     Text("西工印迹采用与统一身份验证不同的账号密码，请重新登录")
-                        .font(.footnote)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
                 }
-                .padding(.vertical, 4)
-            }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 26)
+                .padding(.horizontal, 20)
+                .xCard(tint: .teal, tintStrength: 0.12)
 
-            Section("账号信息") {
-                TextField("学号 / 账号", text: $account)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                SecureField("第二课堂密码", text: $password)
-            }
+                VStack(alignment: .leading, spacing: 12) {
+                    XCardHeader(systemName: "person.badge.key.fill", tint: .teal, title: "账号信息", showsChevron: false)
 
-            if let errorText {
-                Section {
-                    Label(errorText, systemImage: "exclamationmark.triangle")
-                        .font(.footnote)
-                        .foregroundStyle(.red)
+                    VStack(spacing: 0) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "person")
+                                .foregroundStyle(.secondary)
+                                .frame(width: 20)
+                            TextField("学号 / 账号", text: $account)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                        }
+                        .padding(.vertical, 10)
+
+                        Divider()
+
+                        HStack(spacing: 10) {
+                            Image(systemName: "lock")
+                                .foregroundStyle(.secondary)
+                                .frame(width: 20)
+                            SecureField("第二课堂密码", text: $password)
+                        }
+                        .padding(.vertical, 10)
+                    }
                 }
-            }
+                .padding(20)
+                .xCard()
 
-            Section {
+                if let errorText {
+                    HStack(spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.red)
+                        Text(errorText)
+                            .font(.footnote)
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(14)
+                    .xCard(tint: .red, tintStrength: 0.12, cornerRadius: XRadius.callout)
+                }
+
                 Button {
                     Task { await submit() }
                 } label: {
-                    if isSubmitting {
-                        ProgressView().frame(maxWidth: .infinity)
-                    } else {
-                        Text("登录").frame(maxWidth: .infinity)
+                    Group {
+                        if isSubmitting {
+                            ProgressView()
+                                .tint(.white)
+                        } else {
+                            Text("登录")
+                                .font(.headline)
+                        }
                     }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 26)
                 }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .tint(.teal)
                 .disabled(isSubmitting || account.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty)
-            }
 
-            Section {
-                Button("直接打开网页版西工印迹") {
+                Button {
                     showsWebFallback = true
+                } label: {
+                    Label("直接打开网页版西工印迹", systemImage: "safari")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
                 }
-                .foregroundStyle(.secondary)
+                .buttonStyle(.plain)
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 16)
+            .padding(.bottom, 24)
+            .frame(maxWidth: 520)
+            .frame(maxWidth: .infinity)
         }
         .sheet(isPresented: $showsWebFallback) {
             WebSheet(

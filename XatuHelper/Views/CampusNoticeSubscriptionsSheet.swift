@@ -18,35 +18,43 @@ struct CampusNoticeSubscriptionsSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                ForEach(CampusNoticeCategory.allCases) { category in
-                    let group = filteredSources(for: category)
-                    if !group.isEmpty {
-                        Section(category.title) {
-                            ForEach(group) { source in
-                                Button {
-                                    service.toggleSubscription(source.id)
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(source.name)
-                                                .font(.subheadline)
-                                                .foregroundStyle(.primary)
+            ZStack(alignment: .top) {
+                Color(.systemGroupedBackground)
+                    .ignoresSafeArea()
+
+                XAmbientTopGlow(color: .blue, secondaryColor: .indigo, height: 160)
+
+                List {
+                    ForEach(CampusNoticeCategory.allCases) { category in
+                        let group = filteredSources(for: category)
+                        if !group.isEmpty {
+                            Section(category.title) {
+                                ForEach(group) { source in
+                                    Button {
+                                        service.toggleSubscription(source.id)
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(source.name)
+                                                    .font(.subheadline)
+                                                    .foregroundStyle(.primary)
+                                            }
+                                            Spacer()
+                                            Image(systemName: service.isSubscribed(source.id) ? "checkmark.circle.fill" : "circle")
+                                                .font(.title3)
+                                                .foregroundStyle(service.isSubscribed(source.id) ? Color.blue : Color.secondary.opacity(0.45))
                                         }
-                                        Spacer()
-                                        Image(systemName: service.isSubscribed(source.id) ? "checkmark.circle.fill" : "circle")
-                                            .font(.title3)
-                                            .foregroundStyle(service.isSubscribed(source.id) ? Color.accentColor : Color.secondary.opacity(0.5))
+                                        .contentShape(Rectangle())
                                     }
-                                    .contentShape(Rectangle())
+                                    .buttonStyle(.plain)
                                 }
-                                .buttonStyle(.plain)
                             }
                         }
                     }
                 }
+                .listStyle(.insetGrouped)
+                .scrollContentBackground(.hidden)
             }
-            .listStyle(.insetGrouped)
             .searchable(text: $searchText, prompt: "搜索学院或部门")
             .navigationTitle(isOnboarding ? "选择订阅通知源" : "订阅管理")
             .navigationBarTitleDisplayMode(.inline)

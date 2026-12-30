@@ -64,35 +64,47 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Picker("图书馆视图", selection: $selectedTab) {
-                ForEach(Tab.allCases) { tab in
-                    Text(tab.rawValue).tag(tab)
+        ZStack(alignment: .top) {
+            Color(.systemGroupedBackground)
+                .ignoresSafeArea()
+
+            XAmbientTopGlow(color: .indigo, secondaryColor: .blue, height: 220)
+
+            VStack(spacing: 0) {
+                Picker("图书馆视图", selection: $selectedTab) {
+                    ForEach(Tab.allCases) { tab in
+                        Text(tab.rawValue).tag(tab)
+                    }
                 }
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(Color(.systemGroupedBackground))
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 10)
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
 
-            if let errorText {
-                errorBanner(errorText)
-            }
+                if let errorText {
+                    errorBanner(errorText)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 8)
+                        .frame(maxWidth: 760)
+                        .frame(maxWidth: .infinity)
+                }
 
-            Group {
-                switch selectedTab {
-                case .home:
-                    homeTab
-                case .search:
-                    searchTab
-                case .loans:
-                    loansTab
-                case .history:
-                    historyTab
+                Group {
+                    switch selectedTab {
+                    case .home:
+                        homeTab
+                    case .search:
+                        searchTab
+                    case .loans:
+                        loansTab
+                    case .history:
+                        historyTab
+                    }
                 }
             }
         }
-        .background(Color(.systemGroupedBackground))
         .navigationTitle("图书馆")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -169,7 +181,11 @@ struct LibraryView: View {
                 quickActionsGrid
                 recentLoansPreview
             }
-            .padding(16)
+            .padding(.horizontal, 20)
+            .padding(.top, 4)
+            .padding(.bottom, 24)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
         }
         .refreshable {
             await refreshHome(force: true)
@@ -177,32 +193,31 @@ struct LibraryView: View {
     }
 
     private var readerProfileCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                Image(systemName: "books.vertical.circle.fill")
-                    .font(.system(size: 40))
-                    .foregroundStyle(.blue)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 14) {
+                XIconBadge(systemName: "books.vertical.fill", tint: .indigo, size: 46)
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(service.userInfo?.displayName.isEmpty == false ? service.userInfo!.displayName : (Preferences.studentID ?? "西安工大读者"))
                         .font(.headline)
+                        .foregroundStyle(.primary)
                     let sub = [service.userInfo?.userId, service.userInfo?.userGroupDesc]
                         .compactMap { $0 }
                         .filter { !$0.isEmpty }
                         .joined(separator: " · ")
                     if !sub.isEmpty {
                         Text(sub)
-                            .font(.caption)
+                            .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
                     if let dept = service.userInfo?.dept, !dept.isEmpty {
                         Text(dept)
-                            .font(.caption2)
+                            .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
 
-                Spacer()
+                Spacer(minLength: 8)
 
                 if isLoading && selectedTab == .home {
                     ProgressView()
@@ -210,25 +225,36 @@ struct LibraryView: View {
             }
 
             if let quota = service.loanQuotaText, !quota.isEmpty {
-                HStack(spacing: 16) {
-                    Label("借阅额度：\(quota)", systemImage: "book.pages")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                Divider()
+
+                HStack(spacing: 10) {
+                    profileMetaPill(icon: "book.pages", text: "额度 \(quota)", tint: .indigo)
                     if let credit = service.userInfo?.credit, !credit.isEmpty {
-                        Label("积分：\(credit)", systemImage: "star.circle")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        profileMetaPill(icon: "star.fill", text: "积分 \(credit)", tint: .orange)
                     }
                     if let status = service.userInfo?.idStatusDesc, !status.isEmpty {
-                        Label(status, systemImage: "checkmark.seal")
-                            .font(.caption)
-                            .foregroundStyle(.green)
+                        profileMetaPill(icon: "checkmark.seal.fill", text: status, tint: .green)
                     }
+                    Spacer(minLength: 0)
                 }
             }
         }
-        .padding(16)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(20)
+        .xCard(tint: .indigo, tintStrength: 0.12)
+    }
+
+    private func profileMetaPill(icon: String, text: String, tint: Color) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.caption2.weight(.semibold))
+            Text(text)
+                .font(.caption.weight(.medium))
+                .lineLimit(1)
+        }
+        .foregroundStyle(tint)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(tint.opacity(0.12), in: Capsule())
     }
 
     private var statsRow: some View {
@@ -252,25 +278,27 @@ struct LibraryView: View {
         Button(action: action) {
             VStack(spacing: 4) {
                 Text("\(value)")
-                    .font(.title3.weight(.semibold))
+                    .font(.title2.weight(.bold))
+                    .monospacedDigit()
                     .foregroundStyle(value > 0 ? color : .primary)
                 Text(title)
-                    .font(.caption2)
+                    .font(.caption2.weight(.medium))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.vertical, 14)
+            .padding(.horizontal, 6)
+            .xCard(tint: value > 0 ? color : nil, tintStrength: 0.10, cornerRadius: XRadius.callout)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(XCardPressStyle())
     }
 
     private var quickActionsGrid: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("常用功能")
-                .font(.headline)
+        VStack(alignment: .leading, spacing: 14) {
+            XCardHeader(systemName: "square.grid.2x2.fill", tint: .indigo, title: "常用功能", showsChevron: false)
 
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 12) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 14) {
                 ForEach(quickActions) { item in
                     Button {
                         if let tab = item.targetTab {
@@ -279,47 +307,44 @@ struct LibraryView: View {
                             openWeb(title: item.title, hashPath: path)
                         }
                     } label: {
-                        VStack(spacing: 6) {
-                            Image(systemName: item.icon)
-                                .font(.title3)
-                                .foregroundStyle(item.tint)
-                                .frame(width: 40, height: 40)
-                                .background(item.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        VStack(spacing: 7) {
+                            XIconBadge(systemName: item.icon, tint: item.tint, size: 38)
                             Text(item.title)
-                                .font(.caption2)
+                                .font(.caption2.weight(.medium))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                         }
                         .frame(maxWidth: .infinity)
+                        .padding(.vertical, 2)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(XCardPressStyle())
                 }
             }
-            .padding(12)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
+        .padding(20)
+        .xCard()
     }
 
     @ViewBuilder
     private var recentLoansPreview: some View {
         if !loans.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("在借图书")
-                        .font(.headline)
-                    Spacer()
-                    Button("全部") {
-                        selectedTab = .loans
-                    }
-                    .font(.subheadline)
+            VStack(alignment: .leading, spacing: 12) {
+                Button {
+                    selectedTab = .loans
+                } label: {
+                    XCardHeader(systemName: "book.closed.fill", tint: .blue, title: "在借图书", trailing: "全部", showsChevron: true)
                 }
+                .buttonStyle(.plain)
 
-                VStack(spacing: 8) {
-                    ForEach(loans.prefix(3)) { loan in
+                VStack(spacing: 0) {
+                    let previewItems = Array(loans.prefix(3))
+                    ForEach(Array(previewItems.enumerated()), id: \.element.id) { index, loan in
                         NavigationLink {
                             LibraryBookDetailView(bibId: loan.bibId, initialTitle: loan.title)
                         } label: {
-                            HStack {
+                            HStack(spacing: 12) {
+                                XIconBadge(systemName: "book.fill", tint: .blue, size: 30)
+
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(loan.title)
                                         .font(.subheadline.weight(.medium))
@@ -328,19 +353,29 @@ struct LibraryView: View {
                                     Text("应还：\(loan.dueDate)")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
+                                        .monospacedDigit()
                                 }
-                                Spacer()
+
+                                Spacer(minLength: 8)
+
                                 Image(systemName: "chevron.right")
-                                    .font(.caption)
+                                    .font(.caption.weight(.semibold))
                                     .foregroundStyle(.tertiary)
                             }
-                            .padding(12)
-                            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .padding(.vertical, 10)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+
+                        if index < previewItems.count - 1 {
+                            Divider()
+                                .padding(.leading, 42)
+                        }
                     }
                 }
             }
+            .padding(20)
+            .xCard(tint: .blue, tintStrength: 0.06)
         }
     }
 
@@ -348,107 +383,154 @@ struct LibraryView: View {
 
     private var searchTab: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 8) {
-                HStack(spacing: 8) {
-                    Menu {
-                        ForEach(LibrarySearchField.allCases) { field in
-                            Button {
-                                searchField = field
-                            } label: {
-                                if field == searchField {
-                                    Label(field.title, systemImage: "checkmark")
-                                } else {
-                                    Text(field.title)
-                                }
+            HStack(spacing: 8) {
+                Menu {
+                    ForEach(LibrarySearchField.allCases) { field in
+                        Button {
+                            searchField = field
+                        } label: {
+                            if field == searchField {
+                                Label(field.title, systemImage: "checkmark")
+                            } else {
+                                Text(field.title)
                             }
                         }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text(searchField.title)
-                                .font(.subheadline)
-                            Image(systemName: "chevron.down")
-                                .font(.caption2)
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 8)
-                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(searchField.title)
+                            .font(.subheadline.weight(.medium))
+                            .lineLimit(1)
+                        Image(systemName: "chevron.down")
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .foregroundStyle(.indigo)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.indigo.opacity(0.10), in: RoundedRectangle(cornerRadius: XRadius.badge, style: .continuous))
+                    .fixedSize(horizontal: true, vertical: false)
+                }
 
-                    TextField("输入书名、作者或关键词", text: $searchText)
-                        .textFieldStyle(.plain)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .submitLabel(.search)
-                        .onSubmit {
-                            Task { await performSearch(reset: true) }
-                        }
-
-                    Button("搜索") {
+                TextField("输入书名、作者或关键词", text: $searchText)
+                    .textFieldStyle(.plain)
+                    .submitLabel(.search)
+                    .onSubmit {
                         Task { await performSearch(reset: true) }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSearching)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 10)
 
-            if isSearching && searchResults.isEmpty {
-                ProgressView("正在检索馆藏…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if !hasSearched {
-                ContentUnavailableView(
-                    "检索馆藏书目",
-                    systemImage: "magnifyingglass",
-                    description: Text("支持按关键词、题名、责任者、主题或 ISBN 检索馆藏与可借复本")
-                )
-            } else if searchResults.isEmpty {
-                ContentUnavailableView(
-                    "未找到相关书目",
-                    systemImage: "book.closed",
-                    description: Text("换个关键词或检索字段试试")
-                )
-            } else {
-                List {
-                    Section {
+                if !searchText.isEmpty {
+                    Button {
+                        searchText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                            .font(.subheadline)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Button("搜索") {
+                    Task { await performSearch(reset: true) }
+                }
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .tint(.indigo)
+                .disabled(searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSearching)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .xCard(cornerRadius: XRadius.callout)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 10)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
+
+            ScrollView {
+                LazyVStack(spacing: 12) {
+                    if isSearching && searchResults.isEmpty {
+                        loadingCard("正在检索馆藏…")
+                    } else if !hasSearched {
+                        emptyCard(
+                            icon: "magnifyingglass",
+                            tint: .indigo,
+                            title: "检索馆藏书目",
+                            message: "支持按关键词、题名、责任者、主题或 ISBN 检索馆藏与可借复本"
+                        )
+                    } else if searchResults.isEmpty {
+                        emptyCard(
+                            icon: "book.closed.fill",
+                            tint: .blue,
+                            title: "未找到相关书目",
+                            message: "换个关键词或检索字段试试"
+                        )
+                    } else {
+                        HStack {
+                            Text("共找到 \(searchTotal) 条结果")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 4)
+
                         ForEach(searchResults) { book in
                             NavigationLink {
                                 LibraryBookDetailView(bibId: book.bibId, initialTitle: book.title)
                             } label: {
                                 bookRow(book)
                             }
+                            .buttonStyle(XCardPressStyle())
                         }
+
                         if searchResults.count < searchTotal {
                             Button {
                                 Task { await performSearch(reset: false) }
                             } label: {
-                                HStack {
-                                    Spacer()
+                                HStack(spacing: 8) {
                                     if isSearching {
                                         ProgressView()
                                     } else {
                                         Text("加载更多（已显示 \(searchResults.count) / \(searchTotal)）")
-                                            .font(.subheadline)
+                                            .font(.subheadline.weight(.medium))
+                                            .foregroundStyle(.indigo)
                                     }
-                                    Spacer()
                                 }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                                .xCard(cornerRadius: XRadius.callout)
                             }
+                            .buttonStyle(XCardPressStyle())
+                            .disabled(isSearching)
                         }
-                    } header: {
-                        Text("共找到 \(searchTotal) 条结果")
                     }
                 }
-                .listStyle(.insetGrouped)
+                .padding(.horizontal, 20)
+                .padding(.top, 2)
+                .padding(.bottom, 24)
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
             }
         }
     }
 
     private func bookRow(_ book: LibrarySearchItem) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(book.title)
-                .font(.body.weight(.medium))
-                .lineLimit(2)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 8) {
+                Text(book.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+
+                Spacer(minLength: 4)
+
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .padding(.top, 3)
+            }
 
             let meta = [book.author, book.publisher, book.pubYear]
                 .filter { !$0.isEmpty }
@@ -465,187 +547,300 @@ struct LibraryView: View {
                     Text(book.callNo)
                         .font(.caption2.monospaced())
                         .foregroundStyle(.secondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Color(.tertiarySystemFill), in: Capsule())
                 }
                 Spacer()
                 Text("可借 \(book.circCount)/\(book.itemCount)")
-                    .font(.caption2.weight(.medium))
+                    .font(.caption2.weight(.semibold))
+                    .monospacedDigit()
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
+                    .padding(.vertical, 3)
                     .foregroundStyle(book.circCount > 0 ? .green : .secondary)
                     .background((book.circCount > 0 ? Color.green : Color.gray).opacity(0.14), in: Capsule())
             }
         }
-        .padding(.vertical, 3)
+        .padding(16)
+        .xCard(cornerRadius: XRadius.callout)
     }
 
     // MARK: - 当前借阅
 
     private var loansTab: some View {
-        Group {
-            if isLoading && loans.isEmpty {
-                ProgressView("正在加载当前借阅…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if loans.isEmpty {
-                ContentUnavailableView(
-                    "当前没有在借图书",
-                    systemImage: "books.vertical",
-                    description: Text("去「检索」找一本好书借阅吧")
-                )
-            } else {
-                List {
-                    Section {
-                        HStack {
+        ScrollView {
+            LazyVStack(spacing: 14) {
+                if isLoading && loans.isEmpty {
+                    loadingCard("正在加载当前借阅…")
+                } else if loans.isEmpty {
+                    emptyCard(
+                        icon: "books.vertical.fill",
+                        tint: .indigo,
+                        title: "当前没有在借图书",
+                        message: "去「检索」找一本好书借阅吧"
+                    )
+                } else {
+                    HStack(spacing: 12) {
+                        XIconBadge(systemName: "book.closed.fill", tint: .indigo, size: 42)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("共 \(loansTotal) 本在借")
+                                .font(.headline)
+                                .foregroundStyle(.primary)
                             Text("借阅额度：\(service.loanQuotaText ?? "\(loansTotal)")")
-                                .font(.subheadline)
+                                .font(.caption)
                                 .foregroundStyle(.secondary)
-                            Spacer()
-                            Button("全部续借") {
-                                Task { await renewAll() }
-                            }
-                            .font(.subheadline.weight(.medium))
-                            .disabled(isLoading)
+                                .monospacedDigit()
                         }
+
+                        Spacer(minLength: 8)
+
+                        Button("全部续借") {
+                            Task { await renewAll() }
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .tint(.indigo)
+                        .disabled(isLoading)
                     }
+                    .padding(20)
+                    .xCard(tint: .indigo, tintStrength: 0.10)
 
-                    Section {
-                        ForEach(loans) { loan in
-                            VStack(alignment: .leading, spacing: 6) {
-                                NavigationLink {
-                                    LibraryBookDetailView(bibId: loan.bibId, initialTitle: loan.title)
-                                } label: {
-                                    Text(loan.title)
-                                        .font(.body.weight(.medium))
-                                        .lineLimit(2)
+                    ForEach(loans) { loan in
+                        VStack(alignment: .leading, spacing: 10) {
+                            NavigationLink {
+                                LibraryBookDetailView(bibId: loan.bibId, initialTitle: loan.title)
+                            } label: {
+                                HStack(alignment: .top, spacing: 8) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(loan.title)
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(2)
+                                            .multilineTextAlignment(.leading)
+
+                                        if !loan.author.isEmpty {
+                                            Text(loan.author)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        }
+                                    }
+
+                                    Spacer(minLength: 8)
+
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.tertiary)
+                                        .padding(.top, 3)
                                 }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
 
-                                if !loan.author.isEmpty {
-                                    Text(loan.author)
+                            Divider()
+
+                            HStack(alignment: .center, spacing: 12) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("借阅：\(loan.loanDate) · 应还：\(loan.dueDate)")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
+                                        .monospacedDigit()
+                                    Text("条码：\(loan.barCode) · 已续借 \(loan.renewTimes) 次")
+                                        .font(.caption2)
+                                        .foregroundStyle(.tertiary)
+                                        .monospacedDigit()
                                 }
 
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("借阅：\(loan.loanDate)  应还：\(loan.dueDate)")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                        Text("条码：\(loan.barCode)  已续借 \(loan.renewTimes) 次")
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
+                                Spacer(minLength: 8)
+
+                                if loan.canRenewTimes > 0 {
+                                    Button("续借") {
+                                        Task { await renewSingle(loan) }
                                     }
-                                    Spacer()
-                                    if loan.canRenewTimes > 0 {
-                                        Button("续借") {
-                                            Task { await renewSingle(loan) }
-                                        }
-                                        .buttonStyle(.bordered)
-                                        .controlSize(.small)
-                                        .disabled(isLoading)
-                                    } else {
-                                        Text("不可续借")
-                                            .font(.caption2)
-                                            .foregroundStyle(.tertiary)
-                                    }
+                                    .font(.caption.weight(.semibold))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                    .tint(.indigo)
+                                    .disabled(isLoading)
+                                } else {
+                                    Text("不可续借")
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(.tertiary)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(Color(.tertiarySystemFill), in: Capsule())
+                                        .fixedSize(horizontal: true, vertical: false)
                                 }
                             }
-                            .padding(.vertical, 4)
                         }
-                    } header: {
-                        Text("共 \(loansTotal) 本在借")
+                        .padding(20)
+                        .xCard()
                     }
                 }
-                .listStyle(.insetGrouped)
-                .refreshable {
-                    await loadLoans()
-                }
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 4)
+            .padding(.bottom, 24)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
+        }
+        .refreshable {
+            await loadLoans()
         }
     }
 
     // MARK: - 借阅历史
 
     private var historyTab: some View {
-        Group {
-            if isLoading && historyItems.isEmpty {
-                ProgressView("正在加载借阅历史…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if historyItems.isEmpty {
-                ContentUnavailableView(
-                    "暂无借阅历史",
-                    systemImage: "clock",
-                    description: Text("借还过的图书会记录在这里")
-                )
-            } else {
-                List {
-                    Section {
-                        ForEach(historyItems) { item in
-                            NavigationLink {
-                                LibraryBookDetailView(bibId: item.bibId, initialTitle: item.title)
-                            } label: {
+        ScrollView {
+            LazyVStack(spacing: 12) {
+                if isLoading && historyItems.isEmpty {
+                    loadingCard("正在加载借阅历史…")
+                } else if historyItems.isEmpty {
+                    emptyCard(
+                        icon: "clock.arrow.circlepath",
+                        tint: .teal,
+                        title: "暂无借阅历史",
+                        message: "借还过的图书会记录在这里"
+                    )
+                } else {
+                    HStack {
+                        Text("累计借阅 \(historyTotal) 本")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 4)
+
+                    ForEach(historyItems) { item in
+                        NavigationLink {
+                            LibraryBookDetailView(bibId: item.bibId, initialTitle: item.title)
+                        } label: {
+                            HStack(alignment: .center, spacing: 12) {
+                                XIconBadge(systemName: "clock.fill", tint: .teal, size: 32)
+
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(item.title)
-                                        .font(.body.weight(.medium))
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(.primary)
                                         .lineLimit(2)
+                                        .multilineTextAlignment(.leading)
+
                                     if !item.location.isEmpty {
                                         Text("馆藏地：\(item.location)")
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                     }
+
                                     Text("借阅：\(item.loanDate) · 归还：\(item.returnDate)")
                                         .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(.tertiary)
+                                        .monospacedDigit()
                                 }
-                                .padding(.vertical, 3)
-                            }
-                        }
 
-                        if historyItems.count < historyTotal {
-                            Button {
-                                Task { await loadHistory(reset: false) }
-                            } label: {
-                                HStack {
-                                    Spacer()
-                                    if isLoading {
-                                        ProgressView()
-                                    } else {
-                                        Text("加载更多（\(historyItems.count) / \(historyTotal)）")
-                                            .font(.subheadline)
-                                    }
-                                    Spacer()
+                                Spacer(minLength: 8)
+
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding(16)
+                            .xCard(cornerRadius: XRadius.callout)
+                        }
+                        .buttonStyle(XCardPressStyle())
+                    }
+
+                    if historyItems.count < historyTotal {
+                        Button {
+                            Task { await loadHistory(reset: false) }
+                        } label: {
+                            HStack(spacing: 8) {
+                                if isLoading {
+                                    ProgressView()
+                                } else {
+                                    Text("加载更多（\(historyItems.count) / \(historyTotal)）")
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(.indigo)
                                 }
                             }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .xCard(cornerRadius: XRadius.callout)
                         }
-                    } header: {
-                        Text("累计借阅 \(historyTotal) 本")
+                        .buttonStyle(XCardPressStyle())
+                        .disabled(isLoading)
                     }
                 }
-                .listStyle(.insetGrouped)
-                .refreshable {
-                    await loadHistory(reset: true)
-                }
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 4)
+            .padding(.bottom, 24)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
+        }
+        .refreshable {
+            await loadHistory(reset: true)
         }
     }
 
-    // MARK: - 错误提示
+    // MARK: - 通用提示卡片
 
     private func errorBanner(_ message: String) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
+                .font(.subheadline)
             Text(message)
                 .font(.caption)
                 .foregroundStyle(.primary)
                 .lineLimit(2)
-            Spacer()
+            Spacer(minLength: 6)
             Button("网页版") {
                 openWeb(title: "图书馆", hashPath: "/index")
             }
-            .font(.caption.weight(.medium))
+            .font(.caption.weight(.semibold))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .foregroundStyle(.orange)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(Color.orange.opacity(0.12))
+        .padding(14)
+        .xCard(tint: .orange, tintStrength: 0.14, cornerRadius: XRadius.callout)
+    }
+
+    private func loadingCard(_ text: String) -> some View {
+        HStack(spacing: 10) {
+            ProgressView()
+            Text(text)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 40)
+        .padding(.horizontal, 20)
+        .xCard()
+    }
+
+    private func emptyCard(icon: String, tint: Color, title: String, message: String) -> some View {
+        VStack(spacing: 12) {
+            XIconBadge(systemName: icon, tint: tint, size: 52)
+            Text(title)
+                .font(.headline)
+                .foregroundStyle(.primary)
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 36)
+        .padding(.horizontal, 20)
+        .xCard(tint: tint, tintStrength: 0.06)
     }
 
     // MARK: - 数据加载与操作

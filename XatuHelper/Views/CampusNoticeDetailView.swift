@@ -11,44 +11,55 @@ struct CampusNoticeDetailView: View {
     @State private var showsOriginalWeb = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                headerView
+        ZStack(alignment: .top) {
+            Color(.systemGroupedBackground)
+                .ignoresSafeArea()
 
-                Divider()
+            XAmbientTopGlow(color: .blue, secondaryColor: .indigo, height: 200)
 
-                if isLoading {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text("正在解析正文…")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.vertical, 36)
-                } else if let errorMessage {
-                    fallbackCard(message: errorMessage, showsRetry: true)
-                } else if let detail, detail.isAccessRestricted {
-                    fallbackCard(
-                        title: "暂时无法查看此页面",
-                        message: "该通知可能需要连接校园网后才能查看；如果您当前已连接校园网，则说明该页面确实无访问权限。",
-                        showsRetry: true
-                    )
-                } else if let detail, detail.blocks.isEmpty {
-                    fallbackCard(message: "这篇通知暂无可提取的纯文本内容，可以直接查看原文。")
-                } else if let detail {
-                    VStack(alignment: .leading, spacing: 14) {
-                        ForEach(detail.blocks) { block in
-                            blockView(block)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    headerView
+
+                    if isLoading {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("正在解析正文…")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
                         }
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.vertical, 44)
+                        .padding(.horizontal, 20)
+                        .xCard()
+                    } else if let errorMessage {
+                        fallbackCard(message: errorMessage, showsRetry: true)
+                    } else if let detail, detail.isAccessRestricted {
+                        fallbackCard(
+                            title: "暂时无法查看此页面",
+                            message: "该通知可能需要连接校园网后才能查看；如果您当前已连接校园网，则说明该页面确实无访问权限。",
+                            showsRetry: true
+                        )
+                    } else if let detail, detail.blocks.isEmpty {
+                        fallbackCard(message: "这篇通知暂无可提取的纯文本内容，可以直接查看原文。")
+                    } else if let detail {
+                        VStack(alignment: .leading, spacing: 14) {
+                            ForEach(detail.blocks) { block in
+                                blockView(block)
+                            }
+                        }
+                        .padding(20)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .xCard()
                     }
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 10)
+                .padding(.bottom, 24)
+                .frame(maxWidth: 760, alignment: .leading)
+                .frame(maxWidth: .infinity)
             }
-            .padding(20)
-            .frame(maxWidth: 820, alignment: .leading)
-            .frame(maxWidth: .infinity)
         }
-        .background(Color(.systemGroupedBackground))
         .navigationTitle(item.sourceShortName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -75,26 +86,30 @@ struct CampusNoticeDetailView: View {
     }
 
     private var headerView: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             Text(item.title)
                 .font(.title3.weight(.bold))
+                .foregroundStyle(.primary)
                 .textSelection(.enabled)
 
             HStack(spacing: 10) {
                 Text(item.sourceName)
-                    .font(.caption.weight(.medium))
+                    .font(.caption.weight(.semibold))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(Color.accentColor.opacity(0.12))
-                    .foregroundStyle(Color.accentColor)
-                    .clipShape(Capsule())
+                    .background(Color.blue.opacity(0.12), in: Capsule())
+                    .foregroundStyle(.blue)
 
                 Text(item.publishedDate)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
+
+                Spacer(minLength: 0)
             }
         }
+        .padding(20)
+        .xCard(tint: .blue, tintStrength: 0.10)
     }
 
     @ViewBuilder
@@ -115,7 +130,7 @@ struct CampusNoticeDetailView: View {
                         image
                             .resizable()
                             .scaledToFit()
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .clipShape(RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
                     case .failure:
                         EmptyView()
                     case .empty:
@@ -159,9 +174,9 @@ struct CampusNoticeDetailView: View {
                     .background(rowIndex == 0 ? Color(.tertiarySystemGroupedBackground) : Color(.secondarySystemGroupedBackground))
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous)
                     .stroke(Color(.separator).opacity(0.6), lineWidth: 0.5)
             )
         }
@@ -174,12 +189,7 @@ struct CampusNoticeDetailView: View {
             }
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: attachmentIcon(for: ext))
-                    .font(.title3)
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 34, height: 34)
-                    .background(Color.accentColor.opacity(0.12))
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                XIconBadge(systemName: attachmentIcon(for: ext), tint: .blue, size: 36)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
@@ -192,15 +202,18 @@ struct CampusNoticeDetailView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Spacer()
+                Spacer(minLength: 8)
                 Image(systemName: "arrow.down.circle")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.blue)
             }
             .padding(12)
-            .background(Color(.secondarySystemGroupedBackground))
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
+            }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(XCardPressStyle())
     }
 
     private func attachmentIcon(for ext: String?) -> String {
@@ -233,6 +246,7 @@ struct CampusNoticeDetailView: View {
                         Task { await load(forceRefresh: true) }
                     } label: {
                         Text("重试")
+                            .lineLimit(1)
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
@@ -242,14 +256,14 @@ struct CampusNoticeDetailView: View {
                     showsOriginalWeb = true
                 } label: {
                     Label("查看原文", systemImage: "safari")
+                        .lineLimit(1)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
             }
         }
-        .padding(16)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(20)
+        .xCard(tint: .blue, tintStrength: 0.06)
     }
 
     private func load(forceRefresh: Bool = false) async {

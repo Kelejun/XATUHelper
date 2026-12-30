@@ -15,25 +15,65 @@ struct XgYjActivityDetailView: View {
     @State private var showsWebFallback = false
 
     var body: some View {
-        Group {
-            if isLoading && detail == nil {
-                ProgressView("正在加载活动详情…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let errorMessage, detail == nil {
-                ContentUnavailableView {
-                    Label("加载失败", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(errorMessage)
-                } actions: {
-                    Button("重试") {
-                        Task { await load() }
+        ZStack(alignment: .top) {
+            Color(.systemGroupedBackground)
+                .ignoresSafeArea()
+
+            XAmbientTopGlow(color: .teal, secondaryColor: .mint, height: 220)
+
+            Group {
+                if isLoading && detail == nil {
+                    ScrollView {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("正在加载活动详情…")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 48)
+                        .padding(.horizontal, 20)
+                        .xCard()
+                        .padding(.horizontal, 20)
+                        .padding(.top, 16)
+                        .frame(maxWidth: 760)
+                        .frame(maxWidth: .infinity)
                     }
-                    Button("在网页中打开") {
-                        showsWebFallback = true
+                } else if let errorMessage, detail == nil {
+                    ScrollView {
+                        VStack(spacing: 12) {
+                            XIconBadge(systemName: "exclamationmark.triangle.fill", tint: .orange, size: 52)
+                            Text("加载失败")
+                                .font(.headline)
+                            Text(errorMessage)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                            HStack(spacing: 10) {
+                                Button("重试") {
+                                    Task { await load() }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(.teal)
+                                Button("在网页中打开") {
+                                    showsWebFallback = true
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                            .padding(.top, 4)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 36)
+                        .padding(.horizontal, 20)
+                        .xCard(tint: .orange, tintStrength: 0.08)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 16)
+                        .frame(maxWidth: 760)
+                        .frame(maxWidth: .infinity)
                     }
+                } else if let detail {
+                    detailList(detail)
                 }
-            } else if let detail {
-                detailList(detail)
             }
         }
         .navigationTitle(detail?.name ?? initialTitle)
@@ -80,9 +120,9 @@ struct XgYjActivityDetailView: View {
     }
 
     private func detailList(_ d: XgYjActivityDetail) -> some View {
-        List {
-            Section {
-                VStack(alignment: .leading, spacing: 10) {
+        ScrollView {
+            VStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 12) {
                     if let logoURL = URL(string: d.logo), logoURL.scheme?.hasPrefix("http") == true {
                         AsyncImage(url: logoURL) { phase in
                             switch phase {
@@ -92,7 +132,7 @@ struct XgYjActivityDetailView: View {
                                     .scaledToFill()
                                     .frame(maxWidth: .infinity, maxHeight: 180)
                                     .clipped()
-                                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                                    .clipShape(RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
                             default:
                                 EmptyView()
                             }
@@ -100,7 +140,9 @@ struct XgYjActivityDetailView: View {
                     }
 
                     Text(d.name)
-                        .font(.title3.weight(.semibold))
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(.primary)
+                        .textSelection(.enabled)
 
                     HStack(spacing: 8) {
                         if !d.classifyName.isEmpty {
@@ -113,54 +155,88 @@ struct XgYjActivityDetailView: View {
                         if d.applyStatus != nil {
                             badge("已报名", color: .green)
                         }
+                        Spacer(minLength: 0)
                     }
                 }
-                .padding(.vertical, 4)
-            }
+                .padding(20)
+                .xCard(tint: .teal, tintStrength: 0.12)
 
-            Section("活动信息") {
-                if !d.startTime.isEmpty || !d.endTime.isEmpty {
-                    infoRow("活动时间", value: formatRange(start: d.startTime, end: d.endTime))
-                }
-                if !d.enrollStartTime.isEmpty || !d.enrollEndTime.isEmpty {
-                    infoRow("报名时间", value: formatRange(start: d.enrollStartTime, end: d.enrollEndTime))
-                }
-                if !d.address.isEmpty {
-                    infoRow("活动地点", value: d.address)
-                }
-                if let limit = d.limitCount, limit > 0 {
-                    let countText = d.enrollCount.map { "\($0) / \(limit)" } ?? "限 \(limit) 人"
-                    infoRow("人数名额", value: countText)
-                }
-                if !d.organizerRaw.isEmpty {
-                    infoRow("主办单位", value: d.organizerRaw)
-                }
-                if !d.manager.isEmpty {
-                    infoRow("负责人", value: d.manager)
-                }
-                if !d.contact.isEmpty {
-                    infoRow("联系方式", value: d.contact)
-                }
-            }
+                let rows = activityInfoRows(d)
+                if !rows.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        XCardHeader(systemName: "info.circle.fill", tint: .teal, title: "活动信息", showsChevron: false)
 
-            if !d.plainIntroduce.isEmpty {
-                Section("活动简介") {
-                    Text(d.plainIntroduce)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                }
-            }
+                        VStack(spacing: 0) {
+                            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                                infoRow(row.label, value: row.value)
+                                    .padding(.vertical, 9)
 
-            Section {
-                actionControls(d)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                                if index < rows.count - 1 {
+                                    Divider()
+                                }
+                            }
+                        }
+                    }
+                    .padding(20)
+                    .xCard()
+                }
+
+                if !d.plainIntroduce.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        XCardHeader(systemName: "doc.text.fill", tint: .secondary, title: "活动简介", showsChevron: false)
+
+                        Text(d.plainIntroduce)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineSpacing(4)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(20)
+                    .xCard()
+                }
+
+                VStack(spacing: 10) {
+                    actionControls(d)
+                }
+                .padding(.top, 4)
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 10)
+            .padding(.bottom, 24)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
         }
         .refreshable {
             await load()
         }
+    }
+
+    private func activityInfoRows(_ d: XgYjActivityDetail) -> [(label: String, value: String)] {
+        var rows: [(String, String)] = []
+        if !d.startTime.isEmpty || !d.endTime.isEmpty {
+            rows.append(("活动时间", formatRange(start: d.startTime, end: d.endTime)))
+        }
+        if !d.enrollStartTime.isEmpty || !d.enrollEndTime.isEmpty {
+            rows.append(("报名时间", formatRange(start: d.enrollStartTime, end: d.enrollEndTime)))
+        }
+        if !d.address.isEmpty {
+            rows.append(("活动地点", d.address))
+        }
+        if let limit = d.limitCount, limit > 0 {
+            let countText = d.enrollCount.map { "\($0) / \(limit)" } ?? "限 \(limit) 人"
+            rows.append(("人数名额", countText))
+        }
+        if !d.organizerRaw.isEmpty {
+            rows.append(("主办单位", d.organizerRaw))
+        }
+        if !d.manager.isEmpty {
+            rows.append(("负责人", d.manager))
+        }
+        if !d.contact.isEmpty {
+            rows.append(("联系方式", d.contact))
+        }
+        return rows
     }
 
     @ViewBuilder
@@ -170,9 +246,12 @@ struct XgYjActivityDetailView: View {
                 showsWebFallback = true
             } label: {
                 Label("在网页中查看 / 签到", systemImage: "safari")
+                    .lineLimit(1)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .tint(.teal)
 
             Button(role: .destructive) {
                 cancelReason = ""
@@ -181,29 +260,43 @@ struct XgYjActivityDetailView: View {
                 if actionInFlight {
                     ProgressView().frame(maxWidth: .infinity)
                 } else {
-                    Text("取消报名").frame(maxWidth: .infinity)
+                    Text("取消报名")
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity)
                 }
             }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .tint(.red)
             .disabled(actionInFlight)
         } else if d.enrollMaterial == 1 {
             Button {
                 showsWebFallback = true
             } label: {
                 Label("需提交材料，前往网页报名", systemImage: "doc.badge.plus")
+                    .lineLimit(1)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .tint(.teal)
         } else {
             Button {
                 Task { await performEnroll() }
             } label: {
                 if actionInFlight {
-                    ProgressView().frame(maxWidth: .infinity)
+                    ProgressView()
+                        .tint(.white)
+                        .frame(maxWidth: .infinity)
                 } else {
-                    Text("立即报名").frame(maxWidth: .infinity)
+                    Text("立即报名")
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity)
                 }
             }
             .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .tint(.teal)
             .disabled(actionInFlight)
         }
     }
@@ -216,17 +309,19 @@ struct XgYjActivityDetailView: View {
                 .frame(width: 72, alignment: .leading)
             Text(value)
                 .font(.subheadline)
+                .foregroundStyle(.primary)
                 .multilineTextAlignment(.leading)
                 .textSelection(.enabled)
+            Spacer(minLength: 0)
         }
     }
 
     private func badge(_ text: String, color: Color) -> some View {
         Text(text)
-            .font(.caption.weight(.medium))
+            .font(.caption.weight(.semibold))
             .foregroundStyle(color)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
             .background(color.opacity(0.12), in: Capsule())
     }
 
