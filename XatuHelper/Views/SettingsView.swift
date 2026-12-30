@@ -237,14 +237,23 @@ struct SettingsContent: View {
                 if !app.isDemoMode {
                     if !app.isStandaloneMode {
                         NavigationLink {
-                            Form {
-                                ElectricityRefreshSettingsSection()
-                                Section("教务信息") {
-                                    Toggle("降低教务信息更新频率", isOn: $reducedAcademicRefresh)
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: 14) {
+                                    ElectricityRefreshSettingsSection(asCard: true)
+                                    VStack(alignment: .leading, spacing: 12) {
+                                        XCardHeader(systemName: "graduationcap.fill", tint: .blue, title: "教务信息", showsChevron: false)
+                                        Toggle("降低教务信息更新频率", isOn: $reducedAcademicRefresh)
+                                    }
+                                    .padding(18)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .xCard(tint: .blue, tintStrength: 0.06, cornerRadius: XRadius.card)
                                 }
+                                .padding(.horizontal, 20)
+                                .padding(.top, 12)
+                                .padding(.bottom, 24)
+                                .frame(maxWidth: 720)
+                                .frame(maxWidth: .infinity)
                             }
-                            .formStyle(.grouped)
-                            .scrollContentBackground(.hidden)
                             .background {
                                 ZStack(alignment: .top) {
                                     Color(.systemGroupedBackground).ignoresSafeArea()
@@ -502,25 +511,45 @@ struct ScheduleSettingsContent: View {
     @AppStorage(ScheduleDisplaySettings.includeOnlineExamInNextExamKey) private var includeOnlineExamInNextExam = false
 
     var body: some View {
-        Form {
-            Section("显示") {
-                Toggle("考试安排显示线上考试", isOn: $includeOnlineExamInNextExam)
-            }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 12) {
+                    XCardHeader(systemName: "eye.fill", tint: .teal, title: "显示", showsChevron: false)
+                    Toggle("考试安排显示线上考试", isOn: $includeOnlineExamInNextExam)
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .xCard(tint: .teal, tintStrength: 0.06, cornerRadius: XRadius.card)
 
-            if !app.isDemoMode {
-                ScheduleCalendarSyncSettingsSection()
-                ReminderSyncSettingsSection()
-                Section {
+                if !app.isDemoMode {
+                    ScheduleCalendarSyncSettingsSection(asCard: true)
+                    ReminderSyncSettingsSection(asCard: true)
                     NavigationLink {
                         ReminderSettingsContent()
                     } label: {
-                        Text("提醒")
+                        HStack(spacing: 12) {
+                            XIconBadge(systemName: "bell.badge.fill", tint: .red, size: 30)
+                            Text("提醒")
+                                .font(.body)
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 14)
+                        .xCard(cornerRadius: XRadius.card)
                     }
+                    .buttonStyle(XCardPressStyle())
                 }
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+            .padding(.bottom, 24)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
         .background {
             ZStack(alignment: .top) {
                 Color(.systemGroupedBackground).ignoresSafeArea()
@@ -543,14 +572,19 @@ private struct ReminderSettingsContent: View {
     @EnvironmentObject private var app: AppState
 
     var body: some View {
-        Form {
-            ClassNotificationSection()
-            ExamNotificationSection()
-            DDLNotificationSection()
-            ScheduleEventNotificationSection()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                ClassNotificationSection(asCard: true)
+                ExamNotificationSection(asCard: true)
+                DDLNotificationSection(asCard: true)
+                ScheduleEventNotificationSection(asCard: true)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+            .padding(.bottom, 24)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
         .background {
             ZStack(alignment: .top) {
                 Color(.systemGroupedBackground).ignoresSafeArea()
@@ -654,11 +688,16 @@ private struct DiagnosticsSettingsSections: View {
 
             if showCheckinLocation && !app.isGraduateMode {
                 NavigationLink {
-                    Form {
-                        CheckinLocationSettingsSection()
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            CheckinLocationSettingsSection(asCard: true)
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.top, 12)
+                        .padding(.bottom, 24)
+                        .frame(maxWidth: 720)
+                        .frame(maxWidth: .infinity)
                     }
-                    .formStyle(.grouped)
-                    .scrollContentBackground(.hidden)
                     .background {
                         ZStack(alignment: .top) {
                             Color(.systemGroupedBackground).ignoresSafeArea()
@@ -719,64 +758,126 @@ struct TimetableSettingsContent: View {
     private static let weekRange = TimetableDates.weeks
 
     var body: some View {
-        Form {
-            Section("显示") {
-                Toggle("隐藏周末", isOn: $hideWeekend)
-                if !app.isStandaloneMode {
-                    Toggle("隐藏线上等课程", isOn: $hideRemoteCourses)
-                }
-                if let fetchedAt = app.fetchedAt {
-                    LabeledContent(
-                        "上次更新",
-                        value: fetchedAt.formatted(date: .abbreviated, time: .shortened)
-                    )
-                }
-            }
-
-            if app.isStandaloneMode {
-                Section("作息与学期") {
-                    NavigationLink {
-                        PeriodScheduleEditorView()
-                    } label: {
-                        LabeledContent("作息时间", value: "\(app.periodSchedule.periodCount) 节")
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 12) {
+                    XCardHeader(systemName: "eye.fill", tint: .blue, title: "显示", showsChevron: false)
+                    Toggle("隐藏周末", isOn: $hideWeekend)
+                    if !app.isStandaloneMode {
+                        Toggle("隐藏线上等课程", isOn: $hideRemoteCourses)
                     }
-                    NavigationLink {
-                        StandaloneSemesterManagerView()
-                    } label: {
-                        LabeledContent("学期管理", value: app.semesterName)
+                    if let fetchedAt = app.fetchedAt {
+                        HStack {
+                            Text("上次更新")
+                            Spacer()
+                            Text(fetchedAt.formatted(date: .abbreviated, time: .shortened))
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
-            }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .xCard(tint: .blue, tintStrength: 0.06, cornerRadius: XRadius.card)
 
-            if !app.isDemoMode {
-                CalendarSyncSettingsSection()
-                Section {
+                if app.isStandaloneMode {
+                    VStack(alignment: .leading, spacing: 12) {
+                        XCardHeader(systemName: "clock.fill", tint: .indigo, title: "作息与学期", showsChevron: false)
+                        NavigationLink {
+                            PeriodScheduleEditorView()
+                        } label: {
+                            HStack {
+                                Text("作息时间")
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                Text("\(app.periodSchedule.periodCount) 节")
+                                    .foregroundStyle(.secondary)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        Divider().opacity(0.6)
+                        NavigationLink {
+                            StandaloneSemesterManagerView()
+                        } label: {
+                            HStack {
+                                Text("学期管理")
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                Text(app.semesterName)
+                                    .foregroundStyle(.secondary)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .xCard(tint: .indigo, tintStrength: 0.06, cornerRadius: XRadius.card)
+                }
+
+                if !app.isDemoMode {
+                    CalendarSyncSettingsSection(asCard: true)
                     NavigationLink {
                         ReminderSettingsContent()
                     } label: {
-                        Text("提醒")
+                        HStack(spacing: 12) {
+                            XIconBadge(systemName: "bell.badge.fill", tint: .red, size: 30)
+                            Text("提醒")
+                                .font(.body)
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 14)
+                        .xCard(cornerRadius: XRadius.card)
                     }
+                    .buttonStyle(XCardPressStyle())
                 }
-            }
 
-            Section {
-                Picker("现在实际是第几周", selection: $draftWeek) {
-                    ForEach(Self.weekRange, id: \.self) { value in
-                        Text("第 \(value) 周").tag(value)
+                VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        XCardHeader(systemName: "calendar.badge.exclamationmark", tint: .cyan, title: "周次校正", showsChevron: false)
+                        HStack {
+                            Text("现在实际是第几周")
+                            Spacer()
+                            Picker("现在实际是第几周", selection: $draftWeek) {
+                                ForEach(Self.weekRange, id: \.self) { value in
+                                    Text("第 \(value) 周").tag(value)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            .labelsHidden()
+                        }
+                        Button("按这个周次校正") {
+                            app.calibrate(currentWeek: draftWeek)
+                            dismiss()
+                        }
+                        .font(.subheadline.weight(.semibold))
                     }
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .xCard(tint: .cyan, tintStrength: 0.06, cornerRadius: XRadius.card)
+                    Text(app.isStandaloneMode ? "如果当前周次与实际不符，在这里改一次就行。" : "学校校历如果和默认的不一样，在这里改一次就行。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
                 }
-                Button("按这个周次校正") {
-                    app.calibrate(currentWeek: draftWeek)
-                    dismiss()
-                }
-            } header: {
-                Text("周次校正")
-            } footer: {
-                Text(app.isStandaloneMode ? "如果当前周次与实际不符，在这里改一次就行。" : "学校校历如果和默认的不一样，在这里改一次就行。")
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+            .padding(.bottom, 24)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
         .background {
             ZStack(alignment: .top) {
                 Color(.systemGroupedBackground).ignoresSafeArea()

@@ -4,29 +4,65 @@ import SwiftUI
 struct CheckinLocationSettingsSection: View {
     @AppStorage(CheckinLocationSettings.enabledKey) private var enabled = false
     @AppStorage(CheckinLocationSettings.coordinateKey) private var coordinateData = Data()
+    var asCard = false
 
     private var coordinate: CheckinLocationSettings.Coordinate? {
         CheckinLocationSettings.Coordinate.decode(coordinateData)
     }
 
-    var body: some View {
-        Section {
-            Toggle("传入定位", isOn: $enabled)
-                .disabled(coordinate == nil)
-            NavigationLink {
-                CheckinLocationPicker(coordinate: coordinate) { selection in
-                    guard let data = try? JSONEncoder().encode(selection) else { return }
-                    coordinateData = data
-                }
-            } label: {
-                LabeledContent("选择位置", value: coordinate.map {
+    @ViewBuilder
+    private var innerContent: some View {
+        Toggle("传入定位", isOn: $enabled)
+            .disabled(coordinate == nil)
+        NavigationLink {
+            CheckinLocationPicker(coordinate: coordinate) { selection in
+                guard let data = try? JSONEncoder().encode(selection) else { return }
+                coordinateData = data
+            }
+        } label: {
+            HStack {
+                Text("选择位置")
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 8)
+                Text(coordinate.map {
                     String(format: "%.6f, %.6f", $0.latitude, $0.longitude)
                 } ?? "未选择")
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                if asCard {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
             }
-        } header: {
-            Text("签到测试")
-        } footer: {
-            Text("先选择位置，再开启传入定位。开启后，签到网页使用所选坐标；关闭后恢复实际定位。所选坐标会保存在本机。")
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    var body: some View {
+        if asCard {
+            VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 12) {
+                    XCardHeader(systemName: "location.fill", tint: .pink, title: "签到测试", showsChevron: false)
+                    innerContent
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .xCard(tint: .pink, tintStrength: 0.06, cornerRadius: XRadius.card)
+                Text("先选择位置，再开启传入定位。开启后，签到网页使用所选坐标；关闭后恢复实际定位。所选坐标会保存在本机。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+            }
+        } else {
+            Section {
+                innerContent
+            } header: {
+                Text("签到测试")
+            } footer: {
+                Text("先选择位置，再开启传入定位。开启后，签到网页使用所选坐标；关闭后恢复实际定位。所选坐标会保存在本机。")
+            }
         }
     }
 }

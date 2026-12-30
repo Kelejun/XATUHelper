@@ -32,16 +32,34 @@ struct ClassNotificationSection: View {
     @EnvironmentObject private var app: AppState
     @AppStorage(NotificationSettings.classEnabled) private var enabled = false
     @AppStorage(NotificationSettings.classLead) private var lead = NotificationSettings.defaultClassLead
+    var asCard = false
+
+    @ViewBuilder
+    private var inner: some View {
+        Toggle("上课提醒", isOn: $enabled)
+        if enabled {
+            LeadPicker(title: "提前", options: NotificationSettings.classLeadOptions, minutes: $lead)
+            NotificationSample(trigger: .course(lead))
+        }
+    }
 
     var body: some View {
-        Section {
-            Toggle("上课提醒", isOn: $enabled)
-            if enabled {
-                LeadPicker(title: "提前", options: NotificationSettings.classLeadOptions, minutes: $lead)
-                NotificationSample(trigger: .course(lead))
+        Group {
+            if asCard {
+                VStack(alignment: .leading, spacing: 12) {
+                    XCardHeader(systemName: "bell.fill", tint: .blue, title: "上课提醒", showsChevron: false)
+                    inner
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .xCard(tint: .blue, tintStrength: 0.06, cornerRadius: XRadius.card)
+            } else {
+                Section {
+                    inner
+                } header: {
+                    Text("上课提醒")
+                }
             }
-        } header: {
-            Text("上课提醒")
         }
         .onChange(of: enabled) { _, on in
             Task {
@@ -117,12 +135,30 @@ struct ExamNotificationSection: View {
     @EnvironmentObject private var app: AppState
     @AppStorage(NotificationSettings.examEnabled) private var enabled = false
     @State private var times = ExamTimes()
+    var asCard = false
+
+    @ViewBuilder
+    private var inner: some View {
+        Toggle("考试提醒", isOn: $enabled)
+        if enabled {
+            ExamTimeRows(times: $times, previews: true)
+        }
+    }
 
     var body: some View {
-        Section("考试提醒") {
-            Toggle("考试提醒", isOn: $enabled)
-            if enabled {
-                ExamTimeRows(times: $times, previews: true)
+        Group {
+            if asCard {
+                VStack(alignment: .leading, spacing: 12) {
+                    XCardHeader(systemName: "doc.text.fill", tint: CampusFeatureColors.exam, title: "考试提醒", showsChevron: false)
+                    inner
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .xCard(tint: CampusFeatureColors.exam, tintStrength: 0.06, cornerRadius: XRadius.card)
+            } else {
+                Section("考试提醒") {
+                    inner
+                }
             }
         }
         .onChange(of: enabled) { _, on in
@@ -153,23 +189,47 @@ struct DDLNotificationSection: View {
     @AppStorage(NotificationSettings.ddlLead) private var lead = NotificationSettings.defaultDDLLead
     @AppStorage(NotificationSettings.ddlMorning) private var morningOn = true
     @AppStorage(NotificationSettings.ddlMorningTime) private var morningMinutes = 9 * 60
+    var asCard = false
+
+    @ViewBuilder
+    private var inner: some View {
+        Toggle("待办截止提醒", isOn: $enabled)
+        if enabled {
+            LeadPicker(title: "截止前提前", options: NotificationSettings.ddlLeadOptions, minutes: $lead)
+            NotificationSample(trigger: .ddlLead(lead))
+            Toggle("当天早间提醒", isOn: $morningOn)
+            if morningOn {
+                ClockPicker(minutes: $morningMinutes)
+                NotificationSample(trigger: .ddlMorning(morningMinutes))
+            }
+        }
+    }
 
     var body: some View {
-        Section {
-            Toggle("待办截止提醒", isOn: $enabled)
-            if enabled {
-                LeadPicker(title: "截止前提前", options: NotificationSettings.ddlLeadOptions, minutes: $lead)
-                NotificationSample(trigger: .ddlLead(lead))
-                Toggle("当天早间提醒", isOn: $morningOn)
-                if morningOn {
-                    ClockPicker(minutes: $morningMinutes)
-                    NotificationSample(trigger: .ddlMorning(morningMinutes))
+        Group {
+            if asCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        XCardHeader(systemName: "checklist", tint: .orange, title: "待办提醒", showsChevron: false)
+                        inner
+                    }
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .xCard(tint: .orange, tintStrength: 0.06, cornerRadius: XRadius.card)
+                    Text("对未完成的作业、线上考试和线上学习按截止时间排期提醒。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                }
+            } else {
+                Section {
+                    inner
+                } header: {
+                    Text("待办提醒")
+                } footer: {
+                    Text("对未完成的作业、线上考试和线上学习按截止时间排期提醒。")
                 }
             }
-        } header: {
-            Text("待办提醒")
-        } footer: {
-            Text("对未完成的作业、线上考试和线上学习按截止时间排期提醒。")
         }
         .onChange(of: enabled) { _, on in
             Task {
@@ -187,18 +247,42 @@ struct ScheduleEventNotificationSection: View {
     @EnvironmentObject private var app: AppState
     @AppStorage(NotificationSettings.eventEnabled) private var enabled = false
     @AppStorage(NotificationSettings.eventLead) private var lead = NotificationSettings.defaultEventLead
+    var asCard = false
+
+    @ViewBuilder
+    private var inner: some View {
+        Toggle("日程提醒", isOn: $enabled)
+        if enabled {
+            LeadPicker(title: "开始前提前", options: NotificationSettings.eventLeadOptions, minutes: $lead)
+            NotificationSample(trigger: .scheduleEvent(lead))
+        }
+    }
 
     var body: some View {
-        Section {
-            Toggle("日程提醒", isOn: $enabled)
-            if enabled {
-                LeadPicker(title: "开始前提前", options: NotificationSettings.eventLeadOptions, minutes: $lead)
-                NotificationSample(trigger: .scheduleEvent(lead))
+        Group {
+            if asCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        XCardHeader(systemName: "calendar.badge.clock", tint: .teal, title: "日程提醒", showsChevron: false)
+                        inner
+                    }
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .xCard(tint: .teal, tintStrength: 0.06, cornerRadius: XRadius.card)
+                    Text("全天日程会在当天 08:30 提醒。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                }
+            } else {
+                Section {
+                    inner
+                } header: {
+                    Text("日程提醒")
+                } footer: {
+                    Text("全天日程会在当天 08:30 提醒。")
+                }
             }
-        } header: {
-            Text("日程提醒")
-        } footer: {
-            Text("全天日程会在当天 08:30 提醒。")
         }
         .onChange(of: enabled) { _, on in
             Task {

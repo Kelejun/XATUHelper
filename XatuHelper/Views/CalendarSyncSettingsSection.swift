@@ -81,51 +81,78 @@ struct CalendarSyncSettingsSection: View {
         )
     }
 
-    var body: some View {
-        Section {
-            Toggle("写入日历日程", isOn: enabledBinding)
-                .disabled(busy)
-            if isTimetableEnabled {
-                LabeledContent("日历方式") {
-                    Picker("日历方式", selection: layoutBinding) {
-                        ForEach(CalendarSyncLayout.allCases, id: \.self) { option in
-                            Text(option.label).tag(option)
-                        }
+    var asCard = false
+
+    @ViewBuilder
+    private var innerContent: some View {
+        Toggle("写入日历日程", isOn: enabledBinding)
+            .disabled(busy)
+        if isTimetableEnabled {
+            LabeledContent("日历方式") {
+                Picker("日历方式", selection: layoutBinding) {
+                    ForEach(CalendarSyncLayout.allCases, id: \.self) { option in
+                        Text(option.label).tag(option)
                     }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
                 }
+                .pickerStyle(.menu)
+                .labelsHidden()
+            }
+            .disabled(busy || app.calendarSyncing)
+
+            Toggle("写入课程", isOn: coursesBinding)
+                .disabled(busy || app.calendarSyncing)
+            Toggle("写入考试", isOn: examsBinding)
                 .disabled(busy || app.calendarSyncing)
 
-                Toggle("写入课程", isOn: coursesBinding)
-                    .disabled(busy || app.calendarSyncing)
-                Toggle("写入考试", isOn: examsBinding)
-                    .disabled(busy || app.calendarSyncing)
-
-                if authStatus != .fullAccess {
-                    Button("前往系统设置开启日历权限") {
-                        openSystemSettings()
-                    }
-                } else {
-                    Button {
-                        Task { await app.syncCalendarIfNeeded() }
-                    } label: {
-                        HStack {
-                            Text("立即更新日历")
-                            Spacer()
-                            if app.calendarSyncing {
-                                ProgressView()
-                            }
+            if authStatus != .fullAccess {
+                Button("前往系统设置开启日历权限") {
+                    openSystemSettings()
+                }
+            } else {
+                Button {
+                    Task { await app.syncCalendarIfNeeded() }
+                } label: {
+                    HStack {
+                        Text("立即更新日历")
+                        Spacer()
+                        if app.calendarSyncing {
+                            ProgressView()
                         }
                     }
-                    .disabled(busy || app.calendarSyncing)
                 }
+                .disabled(busy || app.calendarSyncing)
             }
-        } header: {
-            Text("写入日历日程")
-        } footer: {
-            if let footerText {
-                Text(footerText)
+        }
+    }
+
+    var body: some View {
+        Group {
+            if asCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        XCardHeader(systemName: "calendar.badge.plus", tint: .blue, title: "写入日历日程", showsChevron: false)
+                        innerContent
+                    }
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .xCard(tint: .blue, tintStrength: 0.06, cornerRadius: XRadius.card)
+                    if let footerText {
+                        Text(footerText)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                    }
+                }
+            } else {
+                Section {
+                    innerContent
+                } header: {
+                    Text("写入日历日程")
+                } footer: {
+                    if let footerText {
+                        Text(footerText)
+                    }
+                }
             }
         }
         .onAppear {
@@ -290,35 +317,62 @@ struct ScheduleCalendarSyncSettingsSection: View {
         )
     }
 
-    var body: some View {
-        Section {
-            Toggle("写入日程", isOn: enabledBinding)
-                .disabled(busy)
-            if isScheduleSyncEnabled {
-                if authStatus != .fullAccess {
-                    Button("前往系统设置开启日历权限") {
-                        openSystemSettings()
-                    }
-                } else {
-                    Button {
-                        Task { await app.syncCalendarIfNeeded() }
-                    } label: {
-                        HStack {
-                            Text("立即更新日历")
-                            Spacer()
-                            if app.calendarSyncing {
-                                ProgressView()
-                            }
+    var asCard = false
+
+    @ViewBuilder
+    private var innerContent: some View {
+        Toggle("写入日程", isOn: enabledBinding)
+            .disabled(busy)
+        if isScheduleSyncEnabled {
+            if authStatus != .fullAccess {
+                Button("前往系统设置开启日历权限") {
+                    openSystemSettings()
+                }
+            } else {
+                Button {
+                    Task { await app.syncCalendarIfNeeded() }
+                } label: {
+                    HStack {
+                        Text("立即更新日历")
+                        Spacer()
+                        if app.calendarSyncing {
+                            ProgressView()
                         }
                     }
-                    .disabled(busy || app.calendarSyncing)
                 }
+                .disabled(busy || app.calendarSyncing)
             }
-        } header: {
-            Text("写入日历日程")
-        } footer: {
-            if let footerText {
-                Text(footerText)
+        }
+    }
+
+    var body: some View {
+        Group {
+            if asCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        XCardHeader(systemName: "calendar.badge.plus", tint: .teal, title: "写入日历日程", showsChevron: false)
+                        innerContent
+                    }
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .xCard(tint: .teal, tintStrength: 0.06, cornerRadius: XRadius.card)
+                    if let footerText {
+                        Text(footerText)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                    }
+                }
+            } else {
+                Section {
+                    innerContent
+                } header: {
+                    Text("写入日历日程")
+                } footer: {
+                    if let footerText {
+                        Text(footerText)
+                    }
+                }
             }
         }
         .onAppear {
@@ -473,34 +527,59 @@ struct ReminderSyncSettingsSection: View {
         )
     }
 
-    var body: some View {
-        Section {
-            Toggle("待办写入系统提醒事项", isOn: enabledBinding)
-                .disabled(busy)
-            if enabled {
-                if authStatus != .fullAccess {
-                    Button("前往系统设置开启提醒事项权限") {
-                        openSystemSettings()
-                    }
-                } else {
-                    Button {
-                        Task { await app.syncRemindersIfNeeded() }
-                    } label: {
-                        HStack {
-                            Text("立即更新提醒事项")
-                            Spacer()
-                            if app.reminderSyncing {
-                                ProgressView()
-                            }
+    var asCard = false
+
+    @ViewBuilder
+    private var innerContent: some View {
+        Toggle("待办写入系统提醒事项", isOn: enabledBinding)
+            .disabled(busy)
+        if enabled {
+            if authStatus != .fullAccess {
+                Button("前往系统设置开启提醒事项权限") {
+                    openSystemSettings()
+                }
+            } else {
+                Button {
+                    Task { await app.syncRemindersIfNeeded() }
+                } label: {
+                    HStack {
+                        Text("立即更新提醒事项")
+                        Spacer()
+                        if app.reminderSyncing {
+                            ProgressView()
                         }
                     }
-                    .disabled(busy || app.reminderSyncing)
+                }
+                .disabled(busy || app.reminderSyncing)
+            }
+        }
+    }
+
+    var body: some View {
+        Group {
+            if asCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        XCardHeader(systemName: "checklist", tint: .orange, title: "写入系统提醒事项", showsChevron: false)
+                        innerContent
+                    }
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .xCard(tint: .orange, tintStrength: 0.06, cornerRadius: XRadius.card)
+                    Text(footerText)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                }
+            } else {
+                Section {
+                    innerContent
+                } header: {
+                    Text("写入系统提醒事项")
+                } footer: {
+                    Text(footerText)
                 }
             }
-        } header: {
-            Text("写入系统提醒事项")
-        } footer: {
-            Text(footerText)
         }
         .onAppear {
             refreshAuthorization(syncIfRecovered: false)

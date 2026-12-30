@@ -12,61 +12,90 @@ struct ElectricityRefreshSettingsSection: View {
     @State private var backgroundUnavailable = false
     @State private var testingNotification = false
     @State private var notificationFeedback: String?
+    var asCard = false
 
-    var body: some View {
-        Section {
-            Toggle("每日自动刷新电费余额", isOn: $automaticEnabled)
-            if automaticEnabled {
-                Toggle("后台自动刷新", isOn: $backgroundEnabled)
-                if backgroundEnabled {
-                    Toggle("退出时提醒", isOn: $exitReminderEnabled)
-                    if showDiagnostics && exitReminderEnabled {
-                        LabeledContent("最近退出回调", value: terminationCallbackText)
-                            .font(.footnote)
-                        if let status = BackgroundElectricityRefresh.lastExitNotificationStatus {
-                            Text(status).font(.footnote).foregroundStyle(.secondary)
-                        }
-                        Button("发送测试通知（5 秒后）") {
-                            Task { await testExitNotification() }
-                        }
-                        .disabled(testingNotification)
-                        if let feedback = notificationFeedback {
-                            Text(feedback).font(.footnote).foregroundStyle(.secondary)
-                        }
-                        if let error = BackgroundElectricityRefresh.lastExitNotificationError {
-                            Text("上次通知提交失败：\(error)")
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
+    @ViewBuilder
+    private var innerContent: some View {
+        Toggle("每日自动刷新电费余额", isOn: $automaticEnabled)
+        if automaticEnabled {
+            Toggle("后台自动刷新", isOn: $backgroundEnabled)
+            if backgroundEnabled {
+                Toggle("退出时提醒", isOn: $exitReminderEnabled)
+                if showDiagnostics && exitReminderEnabled {
+                    LabeledContent("最近退出回调", value: terminationCallbackText)
+                        .font(.footnote)
+                    if let status = BackgroundElectricityRefresh.lastExitNotificationStatus {
+                        Text(status).font(.footnote).foregroundStyle(.secondary)
                     }
-                    if backgroundUnavailable {
-                        Label("系统未允许后台 App 刷新", systemImage: "exclamationmark.circle")
-                            .font(.footnote)
-                            .foregroundStyle(.orange)
-                        Button("打开系统设置") { openSystemSettings() }
+                    Button("发送测试通知（5 秒后）") {
+                        Task { await testExitNotification() }
                     }
-                    if let error = app.backgroundElectricityScheduleError {
-                        Text(error)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                    .disabled(testingNotification)
+                    if let feedback = notificationFeedback {
+                        Text(feedback).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if let error = BackgroundElectricityRefresh.lastExitNotificationError {
+                        Text("上次通知提交失败：\(error)")
+                            .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
+                if backgroundUnavailable {
+                    Label("系统未允许后台 App 刷新", systemImage: "exclamationmark.circle")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                    Button("打开系统设置") { openSystemSettings() }
+                }
+                if let error = app.backgroundElectricityScheduleError {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
-        } header: {
-            Text("电费")
-        } footer: {
-            VStack(alignment: .leading, spacing: 6) {
-                if !automaticEnabled {
-                    Text("关闭后仅手动查询。")
-                } else if backgroundEnabled {
-                    Text("每天零点后由系统择机后台刷新，失败后待下次打开 App 补查恢复；请勿上划关闭 App。")
-                    if exitReminderEnabled {
-                        Text("退出提醒需通知权限，App 挂起后被划掉可能无法触发。")
-                        if showDiagnostics {
-                            Text("测试通知仅用于验证通知权限与投递。")
-                        }
+        }
+    }
+
+    @ViewBuilder
+    private var footerContent: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !automaticEnabled {
+                Text("关闭后仅手动查询。")
+            } else if backgroundEnabled {
+                Text("每天零点后由系统择机后台刷新，失败后待下次打开 App 补查恢复；请勿上划关闭 App。")
+                if exitReminderEnabled {
+                    Text("退出提醒需通知权限，App 挂起后被划掉可能无法触发。")
+                    if showDiagnostics {
+                        Text("测试通知仅用于验证通知权限与投递。")
                     }
-                } else {
-                    Text("每天首次打开 App 时自动刷新并记录余额。")
+                }
+            } else {
+                Text("每天首次打开 App 时自动刷新并记录余额。")
+            }
+        }
+    }
+
+    var body: some View {
+        Group {
+            if asCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        XCardHeader(systemName: "bolt.fill", tint: .orange, title: "电费", showsChevron: false)
+                        innerContent
+                    }
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .xCard(tint: .orange, tintStrength: 0.06, cornerRadius: XRadius.card)
+                    footerContent
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                }
+            } else {
+                Section {
+                    innerContent
+                } header: {
+                    Text("电费")
+                } footer: {
+                    footerContent
                 }
             }
         }
