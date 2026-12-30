@@ -432,16 +432,20 @@ struct HomeView: View {
                     homeOverview(width: 0, compactHeight: verticalSizeClass == .compact)
                 }
             }
-            .campusSidebarToolbar()
+            .campusSidebarToolbar(enabled: usesWorkspace)
             .navigationTitle("")
-            .navigationBarTitleDisplayMode(!usesWorkspace ? .large : .inline)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(usesWorkspace ? .visible : .hidden, for: .navigationBar)
             .navigationDestination(item: $destination) { dest in
-                switch dest {
-                case .electricity: ElectricityView()
-                case .calendar: SchoolCalendarView()
-                case .exam: ExamView()
-                case .schedule(let mode): ScheduleView(initialMode: mode)
+                Group {
+                    switch dest {
+                    case .electricity: ElectricityView()
+                    case .calendar: SchoolCalendarView()
+                    case .exam: ExamView()
+                    case .schedule(let mode): ScheduleView(initialMode: mode)
+                    }
                 }
+                .toolbar(.visible, for: .navigationBar)
             }
         }
         .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { next in
@@ -697,7 +701,7 @@ struct HomeView: View {
                 }
             }
             .padding(width >= 600 ? 28 : 20)
-            .padding(.top, compactHeight ? 24 : (usesWorkspace ? 100 : 48))
+            .padding(.top, compactHeight ? (usesWorkspace ? 24 : 56) : (usesWorkspace ? 100 : 144))
             .frame(maxWidth: 1180, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .top)
         }
