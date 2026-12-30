@@ -21,6 +21,7 @@ struct ScheduleView: View {
     @State private var now = Date()
     @State private var deadlineFilter: ScheduleItemKind? = nil
     @State private var showsCompletedDeadlines = false
+    @State private var completedDisplayLimit = 15
     @State private var showingEditor = false
     @State private var editorInitialKind: ScheduleItemKind? = nil
     @State private var showingAddCourse = false
@@ -541,7 +542,10 @@ struct ScheduleView: View {
     // MARK: - DDL 看板内容
 
     private var deadlineContent: some View {
-        VStack(spacing: 0) {
+        let buckets = deadlineBuckets
+        let completed = completedDeadlines
+
+        return VStack(spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     filterChip(title: "全部", kind: nil)
@@ -554,7 +558,7 @@ struct ScheduleView: View {
                 .padding(.bottom, 2)
             }
 
-            if deadlineBuckets.isEmpty && completedDeadlines.isEmpty {
+            if buckets.isEmpty && completed.isEmpty {
                 ScrollView {
                     if let bannerMessage = chaoxingBannerMessage {
                         chaoxingStatusBanner(bannerMessage)
@@ -604,12 +608,12 @@ struct ScheduleView: View {
                             chaoxingStatusBanner(bannerMessage)
                         }
 
-                        ForEach(deadlineBuckets, id: \.urgency.id) { bucket in
+                        ForEach(buckets, id: \.urgency.id) { bucket in
                             deadlineBucketCard(urgency: bucket.urgency, items: bucket.items)
                         }
 
-                        if !completedDeadlines.isEmpty {
-                            completedDeadlinesCard
+                        if !completed.isEmpty {
+                            completedDeadlinesCard(completed)
                         }
                     }
                     .frame(maxWidth: 760)
@@ -688,11 +692,14 @@ struct ScheduleView: View {
         )
     }
 
-    private var completedDeadlinesCard: some View {
-        VStack(alignment: .leading, spacing: showsCompletedDeadlines ? 12 : 0) {
+    private func completedDeadlinesCard(_ completed: [ScheduleItem]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                withAnimation(.snappy(duration: 0.24)) {
                     showsCompletedDeadlines.toggle()
+                    if !showsCompletedDeadlines {
+                        completedDisplayLimit = 15
+                    }
                 }
             } label: {
                 HStack(spacing: 8) {
@@ -703,7 +710,7 @@ struct ScheduleView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 4)
-                    Text("\(completedDeadlines.count) 项")
+                    Text("\(completed.count) 项")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
@@ -717,8 +724,11 @@ struct ScheduleView: View {
             .buttonStyle(.plain)
 
             if showsCompletedDeadlines {
+                let visibleItems = Array(completed.prefix(completedDisplayLimit))
+                let remaining = max(0, completed.count - visibleItems.count)
+
                 VStack(spacing: 0) {
-                    ForEach(Array(completedDeadlines.enumerated()), id: \.element.id) { index, item in
+                    ForEach(Array(visibleItems.enumerated()), id: \.element.id) { index, item in
                         if index > 0 {
                             Divider()
                                 .padding(.leading, 34)
@@ -736,13 +746,33 @@ struct ScheduleView: View {
                                 .padding(.vertical, 8)
                         }
                     }
+
+                    if remaining > 0 {
+                        Divider()
+                            .padding(.leading, 34)
+                        Button {
+                            withAnimation(.snappy(duration: 0.2)) {
+                                completedDisplayLimit += 30
+                            }
+                        } label: {
+                            Text("显示更多（还有 \(remaining) 项）")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(Color.accentColor)
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, 12)
+                                .padding(.bottom, 2)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .padding(.top, 12)
+                .transition(.opacity)
             }
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 18)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .clipped()
         .xCard(cornerRadius: XRadius.card)
     }
 
@@ -821,6 +851,7 @@ struct ScheduleView: View {
             UISelectionFeedbackGenerator().selectionChanged()
             withAnimation(.easeInOut(duration: 0.15)) {
                 deadlineFilter = kind
+                completedDisplayLimit = 15
             }
         } label: {
             HStack(spacing: 4) {

@@ -396,7 +396,7 @@ struct GradeView: View {
                         in: RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous)
                     )
                     .padding(.top, 8)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .transition(.opacity)
                 }
             }
         }

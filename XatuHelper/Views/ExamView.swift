@@ -281,7 +281,7 @@ struct ExamView: View {
                                         }
                                     }
                                     .padding(.top, 6)
-                                    .transition(.opacity.combined(with: .move(edge: .top)))
+                                    .transition(.opacity)
                                 }
                             }
                             .padding(.horizontal, 20)
