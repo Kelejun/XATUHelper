@@ -1017,15 +1017,34 @@ private struct AIImportSetupView: View {
                     .padding(.vertical, 4)
                 }
                 .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.roundedRectangle(radius: 12))
+                .buttonBorderShape(.roundedRectangle(radius: XRadius.inner))
                 .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
 
-                DisclosureGroup("查看提示词全文", isExpanded: $showPromptPreview) {
+                Button {
+                    withAnimation(.snappy(duration: 0.22)) {
+                        showPromptPreview.toggle()
+                    }
+                } label: {
+                    HStack {
+                        Text("查看提示词全文")
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .rotationEffect(.degrees(showPromptPreview ? 90 : 0))
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if showPromptPreview {
                     Text(AITimetableImport.prompt)
                         .font(.caption.monospaced())
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
                         .padding(.vertical, 4)
+                        .transition(.opacity)
                 }
             }
 
@@ -1085,26 +1104,28 @@ private struct AIImportSetupView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
         .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 0) {
-                Divider()
-                Button {
-                    parseAndContinue()
-                } label: {
-                    Text("解析并预览课表")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.roundedRectangle(radius: 16))
-                .controlSize(.large)
-                .disabled(responseText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 10)
+            Button {
+                parseAndContinue()
+            } label: {
+                Text("解析并预览课表")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 50)
+                    .background(
+                        RoundedRectangle(cornerRadius: XRadius.callout, style: .continuous)
+                            .fill(responseText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                  ? Color.secondary.opacity(0.35)
+                                  : Color.accentColor)
+                    )
             }
-            .background(.bar)
+            .buttonStyle(XCardPressStyle())
+            .disabled(responseText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 12)
         }
         .background {
             ZStack {
@@ -1413,15 +1434,34 @@ private struct SupplementAIInputView: View {
                     .padding(.vertical, 4)
                 }
                 .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.roundedRectangle(radius: 12))
+                .buttonBorderShape(.roundedRectangle(radius: XRadius.inner))
                 .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
 
-                DisclosureGroup("查看提示词全文", isExpanded: $showPromptPreview) {
+                Button {
+                    withAnimation(.snappy(duration: 0.22)) {
+                        showPromptPreview.toggle()
+                    }
+                } label: {
+                    HStack {
+                        Text("查看提示词全文")
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .rotationEffect(.degrees(showPromptPreview ? 90 : 0))
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if showPromptPreview {
                     Text(prompt)
                         .font(.caption.monospaced())
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
                         .padding(.vertical, 4)
+                        .transition(.opacity)
                 }
             }
 
@@ -1481,36 +1521,38 @@ private struct SupplementAIInputView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
         .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 0) {
-                Divider()
-                Button {
-                    do {
-                        let parsed = try AITimetableImport.parse(
-                            responseText,
-                            referenceSchedule: referenceSchedule,
-                            weekOneMonday: weekOneMonday
-                        )
-                        parseError = nil
-                        onParsed(parsed.result.courses)
-                    } catch {
-                        parseError = error.localizedDescription
-                    }
-                } label: {
-                    Text("解析并预览课程")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
+            Button {
+                do {
+                    let parsed = try AITimetableImport.parse(
+                        responseText,
+                        referenceSchedule: referenceSchedule,
+                        weekOneMonday: weekOneMonday
+                    )
+                    parseError = nil
+                    onParsed(parsed.result.courses)
+                } catch {
+                    parseError = error.localizedDescription
                 }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.roundedRectangle(radius: 16))
-                .controlSize(.large)
-                .disabled(responseText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 10)
+            } label: {
+                Text("解析并预览课程")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 50)
+                    .background(
+                        RoundedRectangle(cornerRadius: XRadius.callout, style: .continuous)
+                            .fill(responseText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                  ? Color.secondary.opacity(0.35)
+                                  : Color.accentColor)
+                    )
             }
-            .background(.bar)
+            .buttonStyle(XCardPressStyle())
+            .disabled(responseText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 12)
         }
         .background {
             ZStack {
@@ -1725,6 +1767,7 @@ private struct SupplementAIPreviewView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 0) {
                 Divider()

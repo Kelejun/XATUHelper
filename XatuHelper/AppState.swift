@@ -3447,7 +3447,7 @@ final class AppState: ObservableObject {
         endPeriod: Int,
         weeks: [Int]
     ) {
-        guard var target = peerTimetables.first(where: { $0.id == peerID && $0.isManualPeer }) else { return }
+        guard var target = peerTimetables.first(where: { $0.id == peerID }) else { return }
         target.addManualCourse(
             name: name,
             teacher: teacher,
@@ -3471,7 +3471,7 @@ final class AppState: ObservableObject {
         endPeriod: Int,
         weeks: [Int]
     ) {
-        guard var target = peerTimetables.first(where: { $0.id == peerID && $0.isManualPeer }) else { return }
+        guard var target = peerTimetables.first(where: { $0.id == peerID }) else { return }
         target.updateManualCourse(
             replacingOccurrenceIDs: oldIDs,
             name: name,
@@ -3486,7 +3486,7 @@ final class AppState: ObservableObject {
     }
 
     func removeManualPeerCourse(peerID: String, occurrenceIDs: [String]) {
-        guard var target = peerTimetables.first(where: { $0.id == peerID && $0.isManualPeer }) else { return }
+        guard var target = peerTimetables.first(where: { $0.id == peerID }) else { return }
         target.removeManualCourse(occurrenceIDs: occurrenceIDs)
         persistUpdatedPeer(target)
     }

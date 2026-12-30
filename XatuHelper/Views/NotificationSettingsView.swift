@@ -264,18 +264,14 @@ private struct PromptActions: View {
 
     var body: some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-        VStack(spacing: 0) {
-            Divider()
-            layout {
-                Button(action: skip) { Text("先不用").frame(maxWidth: .infinity) }
-                Button(action: enable) { Text(title).frame(maxWidth: .infinity) }.disabled(!canEnable)
-            }
-            .buttonStyle(.borderedProminent).tint(.blue).controlSize(.large)
-            .padding(.horizontal, 22)
-            .padding(.top, 12)
-            .padding(.bottom, 16)
+        layout {
+            Button(action: skip) { Text("先不用").frame(maxWidth: .infinity) }
+            Button(action: enable) { Text(title).frame(maxWidth: .infinity) }.disabled(!canEnable)
         }
-        .background(.bar)
+        .buttonStyle(.borderedProminent).tint(.blue).controlSize(.large)
+        .padding(.horizontal, 22)
+        .padding(.top, 12)
+        .padding(.bottom, 16)
     }
 }
 

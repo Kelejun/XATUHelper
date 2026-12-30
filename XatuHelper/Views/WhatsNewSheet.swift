@@ -242,31 +242,31 @@ struct WhatsNewSheet: View {
                     .padding(.bottom, 32)
                 }
 
-                VStack(spacing: 14) {
-                    HStack(spacing: 12) {
+                VStack(spacing: 12) {
+                    HStack(spacing: 10) {
                         Button {
                             showsFullChangelog = true
                         } label: {
                             Label("完整日志", systemImage: "list.bullet.rectangle.portrait")
-                                .font(.subheadline.weight(.medium))
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.blue)
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 10)
+                                .frame(height: 44)
+                                .xCard(tint: .blue, tintStrength: 0.08, cornerRadius: XRadius.callout)
                         }
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.roundedRectangle(radius: XRadius.inner))
-                        .tint(.blue)
+                        .buttonStyle(XCardPressStyle())
 
                         Button {
                             showsSupport = true
                         } label: {
                             Label("赞助支持", systemImage: "heart.fill")
-                                .font(.subheadline.weight(.medium))
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.pink)
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 10)
+                                .frame(height: 44)
+                                .xCard(tint: .pink, tintStrength: 0.08, cornerRadius: XRadius.callout)
                         }
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.roundedRectangle(radius: XRadius.inner))
-                        .tint(.pink)
+                        .buttonStyle(XCardPressStyle())
                     }
 
                     Button {
@@ -275,17 +275,27 @@ struct WhatsNewSheet: View {
                     } label: {
                         Text("继续")
                             .font(.headline)
+                            .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
+                            .frame(height: 50)
+                            .background(
+                                LinearGradient(
+                                    colors: [
+                                        Color(red: 0.08, green: 0.44, blue: 0.96),
+                                        Color(red: 0.01, green: 0.33, blue: 0.84)
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                in: RoundedRectangle(cornerRadius: XRadius.callout, style: .continuous)
+                            )
+                            .contentShape(RoundedRectangle(cornerRadius: XRadius.callout, style: .continuous))
                     }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.roundedRectangle(radius: XRadius.callout))
-                    .tint(.blue)
-                    .controlSize(.large)
+                    .buttonStyle(XCardPressStyle())
                 }
-                .padding(.horizontal, 24)
-                .padding(.top, 14)
-                .padding(.bottom, 22)
+                .padding(.horizontal, 20)
+                .padding(.top, 10)
+                .padding(.bottom, 20)
                 .frame(maxWidth: 520)
                 .frame(maxWidth: .infinity)
             }
@@ -295,7 +305,7 @@ struct WhatsNewSheet: View {
                     XAmbientTopGlow(color: .blue, secondaryColor: .indigo, height: 260)
                 }
             }
-            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $showsFullChangelog) {
                 WhatsNewFullChangelogView(release: release)
             }
@@ -355,6 +365,7 @@ struct WhatsNewFullChangelogView: View {
         }
         .navigationTitle("完整日志")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
     }
 }
 

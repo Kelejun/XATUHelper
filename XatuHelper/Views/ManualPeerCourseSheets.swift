@@ -139,9 +139,11 @@ struct ManualPeerCourseManagerSheet: View {
                                             dismiss()
                                         }
                                         .font(.subheadline)
+                                        .buttonStyle(.borderless)
                                     }
                                     Button("资料") { showEditMeta = true }
                                         .font(.subheadline)
+                                        .buttonStyle(.borderless)
                                 }
                             }
                         }
@@ -213,10 +215,8 @@ struct ManualPeerCourseManagerSheet: View {
                     }
                     .scrollContentBackground(.hidden)
                     .background {
-                        ZStack {
-                            Color(.systemGroupedBackground).ignoresSafeArea()
-                            XAmbientTopGlow(color: PeerPalette.color(for: peer.colorIndex), secondaryColor: .blue, height: 180)
-                        }
+                        XAmbientTopGlow(color: PeerPalette.color(for: peer.colorIndex), secondaryColor: .blue, height: 180)
+                            .opacity(0.75)
                     }
                     .navigationTitle("\(peer.nickname)的课程")
                 } else {

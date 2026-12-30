@@ -33,12 +33,12 @@ struct LoginView: View {
         NavigationStack {
             GeometryReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 24) {
+                    VStack(alignment: .leading, spacing: proxy.size.height < 740 ? 16 : 18) {
                         header
                             .opacity(appeared ? 1 : 0)
                             .offset(y: appeared ? 0 : 18)
 
-                        VStack(alignment: .leading, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 12) {
                             identityPicker
                             credentialsCard
                             submitButton
@@ -47,21 +47,20 @@ struct LoginView: View {
                         .opacity(appeared ? 1 : 0)
                         .offset(y: appeared ? 0 : 24)
 
-                        VStack(spacing: 12) {
+                        VStack(spacing: 10) {
                             standaloneCard
                             demoCard
                         }
                         .opacity(appeared ? 1 : 0)
                         .offset(y: appeared ? 0 : 28)
 
-                        Spacer(minLength: 20)
-
                         footerLinks
+                            .padding(.top, 4)
                             .opacity(appeared ? 1 : 0)
                     }
                     .padding(.horizontal, proxy.size.width >= 600 ? 28 : 20)
-                    .padding(.top, proxy.size.height < 640 ? 20 : 56)
-                    .padding(.bottom, 20)
+                    .padding(.top, proxy.size.height < 640 ? 12 : (proxy.size.height < 760 ? 20 : 32))
+                    .padding(.bottom, 16)
                     .frame(maxWidth: 460, minHeight: proxy.size.height, alignment: .top)
                     .frame(maxWidth: .infinity)
                 }
@@ -125,9 +124,9 @@ struct LoginView: View {
     // MARK: - 顶部品牌区
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
             brandMark
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text("XATune")
                     .font(.largeTitle.bold())
                 Text(selectedIdentity == .graduate ? "使用研究生管理信息系统登录" : "使用校园统一身份认证登录")

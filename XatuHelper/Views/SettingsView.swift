@@ -248,7 +248,7 @@ struct SettingsContent: View {
                             .background {
                                 ZStack(alignment: .top) {
                                     Color(.systemGroupedBackground).ignoresSafeArea()
-                                    XAmbientTopGlow(height: 160)
+                                    XAmbientTopGlow(color: .orange, secondaryColor: .blue, height: 180)
                                 }
                             }
                             .navigationTitle("信息更新")
@@ -275,7 +275,7 @@ struct SettingsContent: View {
                             .background {
                                 ZStack(alignment: .top) {
                                     Color(.systemGroupedBackground).ignoresSafeArea()
-                                    XAmbientTopGlow(height: 160)
+                                    XAmbientTopGlow(color: .indigo, secondaryColor: .blue, height: 180)
                                 }
                             }
                             .navigationTitle("实时活动与灵动岛")
@@ -535,7 +535,7 @@ struct ScheduleSettingsContent: View {
         .background {
             ZStack(alignment: .top) {
                 Color(.systemGroupedBackground).ignoresSafeArea()
-                XAmbientTopGlow(height: 160)
+                XAmbientTopGlow(color: .teal, secondaryColor: .blue, height: 180)
             }
         }
         .navigationTitle("日程与待办")
@@ -565,7 +565,7 @@ private struct ReminderSettingsContent: View {
         .background {
             ZStack(alignment: .top) {
                 Color(.systemGroupedBackground).ignoresSafeArea()
-                XAmbientTopGlow(height: 160)
+                XAmbientTopGlow(color: .orange, secondaryColor: .pink, height: 180)
             }
         }
         .navigationTitle("提醒")
@@ -673,7 +673,7 @@ private struct DiagnosticsSettingsSections: View {
                     .background {
                         ZStack(alignment: .top) {
                             Color(.systemGroupedBackground).ignoresSafeArea()
-                            XAmbientTopGlow(height: 160)
+                            XAmbientTopGlow(color: .pink, secondaryColor: .blue, height: 180)
                         }
                     }
                     .navigationTitle("签到位置")
@@ -791,7 +791,7 @@ struct TimetableSettingsContent: View {
         .background {
             ZStack(alignment: .top) {
                 Color(.systemGroupedBackground).ignoresSafeArea()
-                XAmbientTopGlow(height: 160)
+                XAmbientTopGlow(color: .blue, secondaryColor: .cyan, height: 180)
             }
         }
         .navigationTitle("课程表设置")

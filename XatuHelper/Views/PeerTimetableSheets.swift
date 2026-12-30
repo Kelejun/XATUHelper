@@ -80,13 +80,11 @@ struct PeerSelectorSheet: View {
                                         )
 
                                         Menu {
-                                            if peer.isManualPeer {
-                                                Button {
-                                                    onOpenManualManage(peer)
-                                                    dismiss()
-                                                } label: {
-                                                    Label("管理课程", systemImage: "calendar.badge.plus")
-                                                }
+                                            Button {
+                                                onOpenManualManage(peer)
+                                                dismiss()
+                                            } label: {
+                                                Label("管理课程", systemImage: "calendar.badge.plus")
                                             }
                                             Button {
                                                 onOpenScanner(peer)

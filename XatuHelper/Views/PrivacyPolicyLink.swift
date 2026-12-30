@@ -32,23 +32,38 @@ struct PrivacyPolicyView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 14) {
                 if Self.paragraphs.isEmpty {
                     Text("暂时无法读取隐私政策。")
+                        .foregroundStyle(.secondary)
                 }
                 ForEach(Self.paragraphs, id: \.self) { paragraph in
                     if paragraph.hasPrefix("#") {
                         Text(paragraph.trimmingCharacters(in: CharacterSet(charactersIn: "# ")))
                             .font(.headline)
+                            .padding(.top, 4)
                             .accessibilityAddTraits(.isHeader)
                     } else {
                         Text(.init(paragraph))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineSpacing(3)
                     }
                 }
             }
-            .frame(maxWidth: 640, alignment: .leading)
-            .padding()
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .xCard(cornerRadius: XRadius.card)
+            .frame(maxWidth: 680)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
             .frame(maxWidth: .infinity)
+        }
+        .background {
+            ZStack(alignment: .top) {
+                Color(.systemGroupedBackground).ignoresSafeArea()
+                XAmbientTopGlow(color: .blue, secondaryColor: .indigo, height: 180)
+            }
         }
         .navigationTitle("隐私政策")
         .navigationBarTitleDisplayMode(.inline)
