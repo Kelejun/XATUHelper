@@ -12,6 +12,7 @@ struct HomeView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.campusNavigation) private var navigate
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.scenePhase) private var scenePhase
     @State private var now = Date()
     @State private var calendarInfo: CalendarService.Info?
@@ -418,20 +419,22 @@ struct HomeView: View {
 
     var body: some View {
         NavigationStack {
-            GeometryReader { proxy in
-                homeOverview(width: proxy.size.width, height: proxy.size.height)
-            }
-            .background {
-                ZStack(alignment: .top) {
-                    Color(.systemGroupedBackground)
-                    homeBackground
+            ZStack(alignment: .top) {
+                Color(.systemGroupedBackground)
+                    .ignoresSafeArea()
+                homeBackground
+
+                if usesWorkspace {
+                    GeometryReader { proxy in
+                        homeOverview(width: proxy.size.width, compactHeight: proxy.size.height < 500)
+                    }
+                } else {
+                    homeOverview(width: 0, compactHeight: verticalSizeClass == .compact)
                 }
-                .ignoresSafeArea()
             }
-            .toolbarBackground(.hidden, for: .navigationBar)
             .campusSidebarToolbar()
             .navigationTitle("")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(!usesWorkspace ? .large : .inline)
             .navigationDestination(item: $destination) { dest in
                 switch dest {
                 case .electricity: ElectricityView()
@@ -605,7 +608,7 @@ struct HomeView: View {
         .foregroundStyle(.primary)
     }
 
-    private func homeOverview(width: CGFloat, height: CGFloat) -> some View {
+    private func homeOverview(width: CGFloat, compactHeight: Bool) -> some View {
         let snapshot = cachedSnapshot ?? computeSnapshot(for: currentSnapshotKey, at: now)
         let isStandaloneEmpty = app.isStandaloneMode && app.reminderOccurrences.isEmpty && app.scheduleItems.isEmpty
         let hasSupporting = !isStandaloneEmpty
@@ -694,7 +697,7 @@ struct HomeView: View {
                 }
             }
             .padding(width >= 600 ? 28 : 20)
-            .padding(.top, height < 500 ? 24 : 100)
+            .padding(.top, compactHeight ? 24 : (usesWorkspace ? 100 : 48))
             .frame(maxWidth: 1180, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .top)
         }
