@@ -484,38 +484,33 @@ struct TimetableView: View {
                 GeometryReader { visible in
                     GeometryReader { full in
                         pager(width: full.size.width, height: full.size.height, visibleHeight: visible.size.height)
+                            .background(Color(.secondarySystemGroupedBackground), in: sheetShape)
+                            .clipShape(sheetShape)
+                            .overlay {
+                                sheetShape.strokeBorder(
+                                    LinearGradient(
+                                        stops: [
+                                            .init(
+                                                color: isDark ? Color.white.opacity(0.14) : Color.white.opacity(0.95),
+                                                location: 0
+                                            ),
+                                            .init(
+                                                color: isDark ? Color.white.opacity(0.02) : Color.black.opacity(0.04),
+                                                location: 0.25
+                                            ),
+                                            .init(color: .clear, location: 0.5)
+                                        ],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    ),
+                                    lineWidth: 0.5
+                                )
+                                .allowsHitTesting(false)
+                            }
+                            .shadow(color: isDark ? .clear : .black.opacity(0.04), radius: 10, x: 0, y: -2)
                     }
                     .ignoresSafeArea(.container, edges: navigate == nil ? .bottom : [])
                 }
-                .background {
-                    sheetShape
-                        .fill(Color(.secondarySystemGroupedBackground))
-                        .ignoresSafeArea(.container, edges: navigate == nil || UIDevice.current.userInterfaceIdiom == .pad ? .bottom : [])
-                        .shadow(color: isDark ? .clear : .black.opacity(0.04), radius: 10, x: 0, y: -2)
-                }
-                .overlay {
-                    sheetShape.strokeBorder(
-                        LinearGradient(
-                            stops: [
-                                .init(
-                                    color: isDark ? Color.white.opacity(0.14) : Color.white.opacity(0.95),
-                                    location: 0
-                                ),
-                                .init(
-                                    color: isDark ? Color.white.opacity(0.02) : Color.black.opacity(0.04),
-                                    location: 0.25
-                                ),
-                                .init(color: .clear, location: 0.5)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 0.5
-                    )
-                    .ignoresSafeArea(.container, edges: navigate == nil || UIDevice.current.userInterfaceIdiom == .pad ? .bottom : [])
-                    .allowsHitTesting(false)
-                }
-                .clipShape(sheetShape)
             }
         }
         // iPad 没有底部标签栏，让课表视口延伸到手势区底边，避免残留白条。
