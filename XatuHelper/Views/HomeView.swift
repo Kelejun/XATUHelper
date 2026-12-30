@@ -432,10 +432,13 @@ struct HomeView: View {
                     homeOverview(width: 0, compactHeight: verticalSizeClass == .compact)
                 }
             }
-            .toolbarBackground(.hidden, for: .navigationBar)
+            .background {
+                HomeTransparentTitleConfigurator(active: !usesWorkspace)
+                    .allowsHitTesting(false)
+            }
             .campusSidebarToolbar(enabled: usesWorkspace)
-            .navigationTitle("")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(!usesWorkspace ? "首页" : "")
+            .navigationBarTitleDisplayMode(!usesWorkspace ? .large : .inline)
             .navigationDestination(for: HomeDestination.self) { dest in
                 switch dest {
                 case .electricity: ElectricityView()
@@ -698,7 +701,7 @@ struct HomeView: View {
                 }
             }
             .padding(width >= 600 ? 28 : 20)
-            .padding(.top, compactHeight ? 24 : 100)
+            .padding(.top, compactHeight ? 24 : (usesWorkspace ? 100 : 48))
             .frame(maxWidth: 1180, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .top)
         }
@@ -1503,5 +1506,66 @@ private struct AlignedHomeColumns: Layout {
                           proposal: ProposedViewSize(width: columns.main, height: bounds.height))
         subviews[1].place(at: CGPoint(x: bounds.minX + columns.main + spacing, y: bounds.minY), anchor: .topLeading,
                           proposal: ProposedViewSize(width: columns.secondary, height: bounds.height))
+    }
+}
+
+/// 仅对首页根节点的 `navigationItem` 应用透明背景与透明标题外观，
+/// 保持原生 `.large` 导航栏高度以对齐子页面，同时不影响任何推入页面的导航栏样式。
+private struct HomeTransparentTitleConfigurator: UIViewControllerRepresentable {
+    var active: Bool
+
+    func makeUIViewController(context: Context) -> Controller {
+        let controller = Controller()
+        controller.isActive = active
+        return controller
+    }
+
+    func updateUIViewController(_ uiViewController: Controller, context: Context) {
+        uiViewController.isActive = active
+        uiViewController.applyAppearanceIfNeeded()
+    }
+
+    final class Controller: UIViewController {
+        var isActive: Bool = false
+
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            applyAppearanceIfNeeded()
+        }
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            applyAppearanceIfNeeded()
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            applyAppearanceIfNeeded()
+        }
+
+        func applyAppearanceIfNeeded() {
+            var current: UIViewController? = self
+            while let vc = current {
+                if vc.parent is UINavigationController {
+                    if isActive {
+                        let appearance = UINavigationBarAppearance()
+                        appearance.configureWithTransparentBackground()
+                        appearance.titleTextAttributes = [.foregroundColor: UIColor.clear]
+                        appearance.largeTitleTextAttributes = [.foregroundColor: UIColor.clear]
+                        vc.navigationItem.standardAppearance = appearance
+                        vc.navigationItem.scrollEdgeAppearance = appearance
+                        vc.navigationItem.compactAppearance = appearance
+                        vc.navigationItem.compactScrollEdgeAppearance = appearance
+                    } else {
+                        vc.navigationItem.standardAppearance = nil
+                        vc.navigationItem.scrollEdgeAppearance = nil
+                        vc.navigationItem.compactAppearance = nil
+                        vc.navigationItem.compactScrollEdgeAppearance = nil
+                    }
+                    return
+                }
+                current = vc.parent
+            }
+        }
     }
 }
