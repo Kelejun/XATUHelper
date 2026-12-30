@@ -6,73 +6,101 @@ struct SupportView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        Form {
-            Section {
-                VStack(spacing: 12) {
-                    Image(systemName: "heart.fill")
-                        .font(.system(size: 32, weight: .semibold))
-                        .foregroundStyle(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 1.0, green: 0.40, blue: 0.58),
-                                    Color(red: 0.95, green: 0.18, blue: 0.42)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
+        ZStack(alignment: .top) {
+            Color(.systemGroupedBackground)
+                .ignoresSafeArea()
+
+            XAmbientTopGlow(color: .pink, secondaryColor: .orange, height: 220)
+
+            ScrollView {
+                VStack(spacing: 14) {
+                    VStack(spacing: 12) {
+                        Image(systemName: "heart.fill")
+                            .font(.system(size: 32, weight: .semibold))
+                            .foregroundStyle(
+                                LinearGradient(
+                                    colors: [
+                                        Color(red: 1.0, green: 0.40, blue: 0.58),
+                                        Color(red: 0.95, green: 0.18, blue: 0.42)
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
                             )
-                        )
-                        .frame(width: 64, height: 64)
-                        .background {
-                            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .fill(Color.pink.opacity(colorScheme == .dark ? 0.20 : 0.11).gradient)
-                        }
-                        .accessibilityHidden(true)
+                            .frame(width: 64, height: 64)
+                            .background {
+                                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                    .fill(Color.pink.opacity(colorScheme == .dark ? 0.20 : 0.11).gradient)
+                            }
+                            .accessibilityHidden(true)
 
-                    Text("感谢喜欢 XATune")
-                        .font(.title3.weight(.semibold))
+                        Text("感谢喜欢 XATune")
+                            .font(.title3.weight(.bold))
 
-                    Text("XATune 是个用爱发电的非官方个人项目，承诺不添加广告，也不设会员专属功能。除了业余时间与精力，维护与运营也投入了不少经济成本。\n\n如果它帮到了你的校园生活，欢迎随心给开发者回回血；赞助纯属自愿，不影响任何功能与体验。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-            }
-
-            Section {
-                ForEach(TipTier.allCases) { tier in
-                    TipTierRow(
-                        tier: tier,
-                        product: tipJar.products[tier],
-                        isLoadingProducts: tipJar.isLoading,
-                        isPurchasingThis: tipJar.purchasingTier == tier,
-                        isAnyPurchasing: tipJar.purchasingTier != nil
-                    ) {
-                        Task { await tipJar.purchase(tier) }
-                    }
-                }
-
-                if let error = tipJar.loadErrorMessage, tipJar.products.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(error)
+                        Text("XATune 是个用爱发电的非官方个人项目，承诺不添加广告，也不设会员专属功能。除了业余时间与精力，维护与运营也投入了不少经济成本。\n\n如果它帮到了你的校园生活，欢迎随心给开发者回回血；赞助纯属自愿，不影响任何功能与体验。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
-                        Button("重新加载") {
-                            Task { await tipJar.loadProducts(force: true) }
-                        }
-                        .font(.footnote.weight(.medium))
+                            .lineSpacing(3)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(.vertical, 4)
+                    .frame(maxWidth: .infinity)
+                    .padding(20)
+                    .xCard(tint: .pink, tintStrength: 0.12)
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        XCardHeader(systemName: "gift.fill", tint: .pink, title: "选择一份心意", showsChevron: false)
+
+                        VStack(spacing: 0) {
+                            let tiers = Array(TipTier.allCases)
+                            ForEach(Array(tiers.enumerated()), id: \.element.id) { index, tier in
+                                TipTierRow(
+                                    tier: tier,
+                                    product: tipJar.products[tier],
+                                    isLoadingProducts: tipJar.isLoading,
+                                    isPurchasingThis: tipJar.purchasingTier == tier,
+                                    isAnyPurchasing: tipJar.purchasingTier != nil
+                                ) {
+                                    Task { await tipJar.purchase(tier) }
+                                }
+
+                                if index < tiers.count - 1 {
+                                    Divider()
+                                }
+                            }
+                        }
+
+                        if let error = tipJar.loadErrorMessage, tipJar.products.isEmpty {
+                            Divider()
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text(error)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                Button("重新加载") {
+                                    Task { await tipJar.loadProducts(force: true) }
+                                }
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.pink)
+                            }
+                            .padding(.top, 4)
+                        }
+                    }
+                    .padding(20)
+                    .xCard()
+
+                    Text("通过 Apple App Store 安全结算，感谢每一位支持者。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 12)
                 }
-            } header: {
-                Text("选择一份心意")
-            } footer: {
-                Text("通过 Apple App Store 安全结算，感谢每一位支持者。")
+                .padding(.horizontal, 20)
+                .padding(.top, 10)
+                .padding(.bottom, 24)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
             }
         }
-        .formStyle(.grouped)
         .navigationTitle("赞助支持")
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -107,14 +135,14 @@ private struct TipTierRow: View {
                     .font(.system(size: 24))
                     .frame(width: badgeSize, height: badgeSize)
                     .background {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous)
                             .fill(tier.accentColor.opacity(colorScheme == .dark ? 0.22 : 0.12))
                     }
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(tier.title)
-                        .font(.body.weight(.medium))
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                     Text(tier.subtitle)
                         .font(.caption)
@@ -124,7 +152,7 @@ private struct TipTierRow: View {
 
                 priceBadge
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, 10)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -142,6 +170,8 @@ private struct TipTierRow: View {
             Text(product.displayPrice)
                 .font(.subheadline.weight(.semibold))
                 .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(.white)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
@@ -154,6 +184,8 @@ private struct TipTierRow: View {
         } else {
             Text("重试")
                 .font(.subheadline.weight(.medium))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)

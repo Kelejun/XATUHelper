@@ -25,7 +25,7 @@ struct AnnouncementMarkdownView: View {
                 case .code(let value):
                     ScrollView(.horizontal) {
                         Text(value).font(.system(.callout, design: .monospaced)).padding(14)
-                    }.background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                    }.background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
                 case .divider: Divider()
                 }
             }

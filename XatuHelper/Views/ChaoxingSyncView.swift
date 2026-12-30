@@ -7,6 +7,7 @@ struct ChaoxingSyncView: View {
     @State private var showingLogin = false
     @State private var showingDisconnectDialog = false
     @State private var showsCompletedCourses = false
+    @State private var expandedCourseIDs: Set<String> = []
 
     private var courseSyncReasons: [String: ChaoxingCourseSyncReason] {
         app.chaoxingCourseSyncReasons()
@@ -40,81 +41,79 @@ struct ChaoxingSyncView: View {
     }
 
     var body: some View {
-        List {
-            connectionSection
+        ZStack(alignment: .top) {
+            Color(.systemGroupedBackground)
+                .ignoresSafeArea()
 
-            if let error = app.chaoxingError, !error.isEmpty {
-                Section {
-                    Label(error, systemImage: "exclamationmark.triangle.fill")
-                        .font(.footnote)
-                        .foregroundStyle(app.chaoxingAuthExpired ? .orange : .red)
-                }
-            }
+            XAmbientTopGlow(color: .teal, secondaryColor: .cyan, height: 220)
 
-            if !app.chaoxingWarnings.isEmpty {
-                Section("部分课程同步提示") {
-                    ForEach(app.chaoxingWarnings, id: \.self) { warning in
-                        Text(warning)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+            ScrollView {
+                VStack(spacing: 14) {
+                    connectionCard
+
+                    if let error = app.chaoxingError, !error.isEmpty {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(app.chaoxingAuthExpired ? .orange : .red)
+                                .font(.subheadline)
+                                .padding(.top, 1)
+                            Text(error)
+                                .font(.footnote)
+                                .foregroundStyle(.primary)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(14)
+                        .xCard(
+                            tint: app.chaoxingAuthExpired ? .orange : .red,
+                            tintStrength: 0.12,
+                            cornerRadius: XRadius.callout
+                        )
                     }
-                }
-            }
 
-            if !pendingCourses.isEmpty {
-                Section {
-                    ForEach(pendingCourses) { course in
-                        courseDisclosureRow(course)
-                    }
-                } header: {
-                    HStack {
-                        Text("待完成任务点")
-                        Spacer()
-                        Text("共 \(totalPendingTasks) 个")
-                            .monospacedDigit()
-                    }
-                    .textCase(nil)
-                }
-            }
+                    if !app.chaoxingWarnings.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            XCardHeader(
+                                systemName: "info.circle.fill",
+                                tint: .orange,
+                                title: "部分课程同步提示",
+                                showsChevron: false
+                            )
 
-            if !completedCourses.isEmpty {
-                Section {
-                    DisclosureGroup(isExpanded: $showsCompletedCourses) {
-                        ForEach(completedCourses) { course in
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(course.courseName)
-                                        .font(.subheadline)
-                                    if !course.clazzName.isEmpty && course.clazzName != course.courseName {
-                                        Text(course.clazzName)
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                    }
+                            VStack(alignment: .leading, spacing: 5) {
+                                ForEach(app.chaoxingWarnings, id: \.self) { warning in
+                                    Text(warning)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
                                 }
-                                Spacer()
                             }
                         }
-                    } label: {
-                        HStack {
-                            Text("已清零任务点课程")
-                            Spacer()
-                            Text("\(completedCourses.count) 门")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .xCard(tint: .orange, tintStrength: 0.08, cornerRadius: XRadius.callout)
                     }
-                    .tint(.secondary)
+
+                    if !pendingCourses.isEmpty {
+                        pendingCoursesCard
+                    }
+
+                    if !completedCourses.isEmpty {
+                        completedCoursesCard
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 10)
+                .padding(.bottom, 24)
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
+            }
+            .refreshable {
+                if app.isChaoxingConnected {
+                    await app.syncChaoxing(force: true)
                 }
             }
         }
-        .listStyle(.insetGrouped)
         .navigationTitle("学习通同步")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable {
-            if app.isChaoxingConnected {
-                await app.syncChaoxing(force: true)
-            }
-        }
         .sheet(isPresented: $showingLogin) {
             ChaoxingLoginSheet()
         }
@@ -131,126 +130,299 @@ struct ChaoxingSyncView: View {
         }
     }
 
-    private var connectionSection: some View {
-        Section("连接状态") {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 12) {
-                    Image(systemName: statusIconName)
-                        .font(.title2)
-                        .foregroundStyle(statusTint)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(statusTitle)
-                            .font(.headline)
-                        Text(statusSubtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
+    private var connectionCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 14) {
+                XIconBadge(systemName: statusIconName, tint: statusTint, size: 46)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(statusTitle)
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    Text(statusSubtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
 
-                if app.chaoxingSyncing {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                        Text(app.chaoxingSyncProgress ?? "正在同步学习通…")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }
+
+            if app.chaoxingSyncing {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(app.chaoxingSyncProgress ?? "正在同步学习通…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Divider()
+
+            VStack(spacing: 0) {
+                if app.isChaoxingConnected {
+                    NavigationLink {
+                        ChaoxingCourseSelectionView()
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "line.3.horizontal.decrease.circle")
+                                .foregroundStyle(.teal)
+                                .frame(width: 24, alignment: .center)
+                            Text("管理同步课程")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            if !app.chaoxingCourses.isEmpty {
+                                Text("已开启 \(activeSyncedCourseCount)/\(app.chaoxingCourses.count) 门")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(.vertical, 10)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+
+                    Divider()
+
+                    Button {
+                        Task { await app.syncChaoxing(force: true) }
+                    } label: {
+                        actionRow("立即同步", systemImage: "arrow.triangle.2.circlepath", tint: .teal)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(app.chaoxingSyncing)
+
+                    Divider()
+
+                    Button {
+                        showingLogin = true
+                    } label: {
+                        actionRow("重新登录学习通", systemImage: "person.badge.key", tint: .blue)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(app.chaoxingSyncing)
+
+                    Divider()
+
+                    Button(role: .destructive) {
+                        showingDisconnectDialog = true
+                    } label: {
+                        actionRow(
+                            "退出学习通",
+                            systemImage: "rectangle.portrait.and.arrow.right",
+                            tint: app.chaoxingSyncing ? .red.opacity(0.4) : .red,
+                            textColor: app.chaoxingSyncing ? .red.opacity(0.4) : .red
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(app.chaoxingSyncing)
+                } else {
+                    Button {
+                        showingLogin = true
+                    } label: {
+                        Label(
+                            app.chaoxingAuthExpired ? "重新登录学习通" : "登录学习通",
+                            systemImage: "person.crop.circle.badge.plus"
+                        )
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .tint(.teal)
                     .padding(.top, 2)
                 }
             }
-            .padding(.vertical, 4)
+        }
+        .padding(20)
+        .xCard(tint: statusTint, tintStrength: 0.12)
+    }
 
-            if app.isChaoxingConnected {
-                NavigationLink {
-                    ChaoxingCourseSelectionView()
-                } label: {
-                    HStack(spacing: 8) {
-                        actionLabel("管理同步课程", systemImage: "line.3.horizontal.decrease.circle")
-                        Spacer()
-                        if !app.chaoxingCourses.isEmpty {
-                            Text("已开启 \(activeSyncedCourseCount)/\(app.chaoxingCourses.count) 门")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                        }
+    private func actionRow(
+        _ title: String,
+        systemImage: String,
+        tint: Color,
+        textColor: Color = .primary
+    ) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: systemImage)
+                .foregroundStyle(tint)
+                .frame(width: 24, alignment: .center)
+            Text(title)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(textColor)
+            Spacer()
+        }
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+    }
+
+    private var pendingCoursesCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            XCardHeader(
+                systemName: "checklist",
+                tint: .teal,
+                title: "待完成任务点",
+                trailing: "共 \(totalPendingTasks) 个",
+                showsChevron: false
+            )
+
+            VStack(spacing: 0) {
+                ForEach(Array(pendingCourses.enumerated()), id: \.element.id) { index, course in
+                    courseExpandableRow(course)
+
+                    if index < pendingCourses.count - 1 {
+                        Divider()
                     }
-                }
-
-                Button {
-                    Task { await app.syncChaoxing(force: true) }
-                } label: {
-                    actionLabel("立即同步", systemImage: "arrow.triangle.2.circlepath")
-                }
-                .disabled(app.chaoxingSyncing)
-
-                Button {
-                    showingLogin = true
-                } label: {
-                    actionLabel("重新登录学习通", systemImage: "person.badge.key")
-                }
-                .disabled(app.chaoxingSyncing)
-
-                Button(role: .destructive) {
-                    showingDisconnectDialog = true
-                } label: {
-                    actionLabel("退出学习通", systemImage: "rectangle.portrait.and.arrow.right")
-                        .foregroundStyle(app.chaoxingSyncing ? .red.opacity(0.4) : .red)
-                }
-                .tint(.red)
-                .disabled(app.chaoxingSyncing)
-            } else {
-                Button {
-                    showingLogin = true
-                } label: {
-                    actionLabel(app.chaoxingAuthExpired ? "重新登录学习通" : "登录学习通", systemImage: "person.crop.circle.badge.plus")
                 }
             }
         }
+        .padding(20)
+        .xCard()
     }
 
-    private func actionLabel(_ title: String, systemImage: String) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: systemImage)
-                .frame(width: 24, alignment: .center)
-            Text(title)
-        }
-    }
+    private func courseExpandableRow(_ course: ChaoxingCourseProgress) -> some View {
+        let isExpanded = expandedCourseIDs.contains(course.id)
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    if isExpanded {
+                        expandedCourseIDs.remove(course.id)
+                    } else {
+                        expandedCourseIDs.insert(course.id)
+                    }
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(course.courseName)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.primary)
+                            .multilineTextAlignment(.leading)
+                        if !course.clazzName.isEmpty && course.clazzName != course.courseName {
+                            Text(course.clazzName)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
 
-    private func courseDisclosureRow(_ course: ChaoxingCourseProgress) -> some View {
-        DisclosureGroup {
-            ForEach(course.leaves) { leaf in
-                HStack(spacing: 8) {
-                    Text(leafTitle(leaf))
-                        .font(.caption)
-                        .foregroundStyle(.primary)
                     Spacer(minLength: 8)
-                    Text("\(leaf.pendingCount) 个")
+
+                    Text("\(course.pendingTaskPoints)")
                         .font(.caption.weight(.semibold))
                         .monospacedDigit()
                         .foregroundStyle(.teal)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.teal.opacity(0.12), in: Capsule())
+
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
                 }
+                .padding(.vertical, 10)
+                .contentShape(Rectangle())
             }
-        } label: {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(course.courseName)
-                        .font(.body.weight(.medium))
-                    if !course.clazzName.isEmpty && course.clazzName != course.courseName {
-                        Text(course.clazzName)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+            .buttonStyle(.plain)
+
+            if isExpanded {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(course.leaves) { leaf in
+                        HStack(spacing: 10) {
+                            RoundedRectangle(cornerRadius: 1)
+                                .fill(Color.teal.opacity(0.45))
+                                .frame(width: 2, height: 14)
+
+                            Text(leafTitle(leaf))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+
+                            Spacer(minLength: 8)
+
+                            Text("\(leaf.pendingCount) 个")
+                                .font(.caption.weight(.medium))
+                                .monospacedDigit()
+                                .foregroundStyle(.primary)
+                        }
                     }
                 }
-                Spacer(minLength: 8)
-                Text("\(course.pendingTaskPoints)")
-                    .font(.caption.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(.teal)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Color.teal.opacity(0.12), in: Capsule())
+                .padding(.leading, 4)
+                .padding(.bottom, 10)
+                .transition(.opacity)
+                .clipped()
             }
         }
+        .clipped()
+    }
+
+    private var completedCoursesCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    showsCompletedCourses.toggle()
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.green)
+                    Text("已清零任务点课程")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(completedCourses.count) 门")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(showsCompletedCourses ? 90 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if showsCompletedCourses {
+                Divider()
+                    .padding(.vertical, 10)
+
+                VStack(spacing: 0) {
+                    ForEach(Array(completedCourses.enumerated()), id: \.element.id) { index, course in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(course.courseName)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.primary)
+                                if !course.clazzName.isEmpty && course.clazzName != course.courseName {
+                                    Text(course.clazzName)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                        }
+                        .padding(.vertical, 8)
+
+                        if index < completedCourses.count - 1 {
+                            Divider()
+                        }
+                    }
+                }
+                .transition(.opacity)
+                .clipped()
+            }
+        }
+        .padding(20)
+        .xCard()
+        .clipped()
     }
 
     private func leafTitle(_ leaf: ChaoxingTaskPointLeaf) -> String {
@@ -354,65 +526,73 @@ private struct ChaoxingCourseSelectionView: View {
         let active = filteredCourses.filter { reasons[$0.id]?.shouldFetch == true }
         let skipped = filteredCourses.filter { reasons[$0.id]?.shouldFetch != true }
 
-        List {
-            Section {
-                Button {
-                    Task { await app.syncChaoxing(force: true, includeAllActive: true) }
-                } label: {
-                    HStack(spacing: 8) {
-                        Label("扫描全部未结课课程", systemImage: "sparkle.magnifyingglass")
-                        Spacer()
-                        if app.chaoxingSyncing {
-                            ProgressView()
-                                .controlSize(.small)
+        ZStack(alignment: .top) {
+            Color(.systemGroupedBackground)
+                .ignoresSafeArea()
+
+            XAmbientTopGlow(color: .teal, secondaryColor: .cyan, height: 160)
+
+            List {
+                Section {
+                    Button {
+                        Task { await app.syncChaoxing(force: true, includeAllActive: true) }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Label("扫描全部未结课课程", systemImage: "sparkle.magnifyingglass")
+                            Spacer()
+                            if app.chaoxingSyncing {
+                                ProgressView()
+                                    .controlSize(.small)
+                            }
                         }
                     }
-                }
-                .disabled(app.chaoxingSyncing)
-
-                if !app.chaoxingTrackedCourseIDs.isEmpty || !app.chaoxingExcludedCourseIDs.isEmpty {
-                    Button {
-                        Task { await app.resetChaoxingCourseSelection() }
-                    } label: {
-                        Label("恢复智能默认筛选", systemImage: "arrow.counterclockwise")
-                    }
                     .disabled(app.chaoxingSyncing)
-                }
-            } footer: {
-                Text("默认仅同步本学期课表、有进行中作业/考试及手动开启的课程；若漏掉纯网课可点击一次全量扫描。")
-            }
 
-            if !active.isEmpty {
-                Section {
-                    ForEach(active) { course in
-                        courseToggleRow(
-                            course: course,
-                            reason: reasons[course.id] ?? .currentTimetable,
-                            isOn: true
-                        )
+                    if !app.chaoxingTrackedCourseIDs.isEmpty || !app.chaoxingExcludedCourseIDs.isEmpty {
+                        Button {
+                            Task { await app.resetChaoxingCourseSelection() }
+                        } label: {
+                            Label("恢复智能默认筛选", systemImage: "arrow.counterclockwise")
+                        }
+                        .disabled(app.chaoxingSyncing)
                     }
-                } header: {
-                    Text("正在同步（\(active.count) 门）")
-                        .textCase(nil)
+                } footer: {
+                    Text("默认仅同步本学期课表、有进行中作业/考试及手动开启的课程；若漏掉纯网课可点击一次全量扫描。")
                 }
-            }
 
-            if !skipped.isEmpty {
-                Section {
-                    ForEach(skipped) { course in
-                        courseToggleRow(
-                            course: course,
-                            reason: reasons[course.id] ?? .inactiveHistory,
-                            isOn: false
-                        )
+                if !active.isEmpty {
+                    Section {
+                        ForEach(active) { course in
+                            courseToggleRow(
+                                course: course,
+                                reason: reasons[course.id] ?? .currentTimetable,
+                                isOn: true
+                            )
+                        }
+                    } header: {
+                        Text("正在同步（\(active.count) 门）")
+                            .textCase(nil)
                     }
-                } header: {
-                    Text("未同步 / 历史课程（\(skipped.count) 门）")
-                        .textCase(nil)
+                }
+
+                if !skipped.isEmpty {
+                    Section {
+                        ForEach(skipped) { course in
+                            courseToggleRow(
+                                course: course,
+                                reason: reasons[course.id] ?? .inactiveHistory,
+                                isOn: false
+                            )
+                        }
+                    } header: {
+                        Text("未同步 / 历史课程（\(skipped.count) 门）")
+                            .textCase(nil)
+                    }
                 }
             }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
         }
-        .listStyle(.insetGrouped)
         .navigationTitle("同步课程范围")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, prompt: "搜索课程或班级")

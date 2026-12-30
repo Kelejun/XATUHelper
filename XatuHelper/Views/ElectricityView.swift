@@ -378,7 +378,7 @@ struct ElectricityView: View {
                         }
                         .font(.subheadline)
                         .padding(8)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: XRadius.badge, style: .continuous))
                         .accessibilityElement(children: .combine)
                         .allowsHitTesting(false)
                     }

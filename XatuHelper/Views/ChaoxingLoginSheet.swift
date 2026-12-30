@@ -181,7 +181,7 @@ struct ChaoxingLoginSheet: View {
                             .foregroundStyle(.secondary)
                     }
                     .padding(20)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: XRadius.callout, style: .continuous))
                 }
             }
             .navigationTitle("登录学习通")
@@ -219,24 +219,30 @@ struct ChaoxingLoginSheet: View {
 
     private var pasteCookieSheet: some View {
         NavigationStack {
-            Form {
-                Section {
-                    TextEditor(text: $pastedCookieText)
-                        .font(.caption.monospaced())
-                        .frame(minHeight: 140)
-                } header: {
-                    Text("学习通 Cookie")
-                } footer: {
-                    Text("支持从浏览器开发者工具复制完整 Cookie 请求头（须包含 _uid）。")
-                }
+            ZStack(alignment: .top) {
+                XAmbientTopGlow(color: .teal, secondaryColor: .cyan, height: 140)
+                    .opacity(0.75)
 
-                if let pasteError {
+                Form {
                     Section {
-                        Text(pasteError)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
+                        TextEditor(text: $pastedCookieText)
+                            .font(.caption.monospaced())
+                            .frame(minHeight: 140)
+                    } header: {
+                        Text("学习通 Cookie")
+                    } footer: {
+                        Text("支持从浏览器开发者工具复制完整 Cookie 请求头（须包含 _uid）。")
+                    }
+
+                    if let pasteError {
+                        Section {
+                            Text(pasteError)
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                        }
                     }
                 }
+                .scrollContentBackground(.hidden)
             }
             .navigationTitle("粘贴 Cookie")
             .navigationBarTitleDisplayMode(.inline)

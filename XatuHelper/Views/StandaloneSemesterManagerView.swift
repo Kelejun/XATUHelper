@@ -26,7 +26,13 @@ struct StandaloneSemesterManagerView: View {
     @State private var editingSemester: StandaloneSemester?
 
     var body: some View {
-        List {
+        ZStack(alignment: .top) {
+            Color(.systemGroupedBackground)
+                .ignoresSafeArea()
+
+            XAmbientTopGlow(color: .blue, secondaryColor: .indigo, height: 160)
+
+            List {
             Section {
                 ForEach(app.standaloneSemesters) { semester in
                     let isSelected = semester.id == app.selectedSemesterID
@@ -79,6 +85,8 @@ struct StandaloneSemesterManagerView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        }
         .navigationTitle("学期管理")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showingCreate) {
@@ -128,20 +136,26 @@ private struct StandaloneSemesterEditorSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    TextField("学期名称（如 2026-2027学年 第1学期）", text: $name)
-                        .onChange(of: name) { _, newValue in
-                            if newValue.count > 40 { name = String(newValue.prefix(40)) }
-                        }
-                    DatePicker("第 1 周日期", selection: $weekOneDate, displayedComponents: .date)
-                } header: {
-                    Text("学期信息")
-                } footer: {
-                    Text("将自动对齐到所在周的周一（\(StandaloneSemester.formatDayKey(alignedMonday))）作为第 1 周起点。")
+            ZStack(alignment: .top) {
+                XAmbientTopGlow(color: .blue, secondaryColor: .indigo, height: 140)
+                    .opacity(0.75)
+
+                Form {
+                    Section {
+                        TextField("学期名称（如 2026-2027学年 第1学期）", text: $name)
+                            .onChange(of: name) { _, newValue in
+                                if newValue.count > 40 { name = String(newValue.prefix(40)) }
+                            }
+                        DatePicker("第 1 周日期", selection: $weekOneDate, displayedComponents: .date)
+                    } header: {
+                        Text("学期信息")
+                    } footer: {
+                        Text("将自动对齐到所在周的周一（\(StandaloneSemester.formatDayKey(alignedMonday))）作为第 1 周起点。")
+                    }
                 }
+                .formStyle(.grouped)
+                .scrollContentBackground(.hidden)
             }
-            .formStyle(.grouped)
             .navigationTitle(editing == nil ? "新建学期" : "编辑学期")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

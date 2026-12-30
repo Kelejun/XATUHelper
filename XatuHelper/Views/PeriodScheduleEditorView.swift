@@ -76,7 +76,13 @@ struct PeriodScheduleEditorView: View {
     }
 
     var body: some View {
-        Form {
+        ZStack(alignment: .top) {
+            Color(.systemGroupedBackground)
+                .ignoresSafeArea()
+
+            XAmbientTopGlow(color: .blue, secondaryColor: .cyan, height: 160)
+
+            Form {
             Section {
                 Stepper(
                     "每天总节数：\(draft.periodCount) 节",
@@ -161,6 +167,8 @@ struct PeriodScheduleEditorView: View {
             }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        }
         .navigationTitle("作息时间")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

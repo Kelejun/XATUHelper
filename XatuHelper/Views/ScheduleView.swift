@@ -1928,7 +1928,7 @@ private struct ScheduleTimelineCard<Content: View>: View {
         .padding(.vertical, 14)
         .background {
             if highlighted {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous)
                     .fill(
                         LinearGradient(
                             colors: [accent.opacity(0.11), accent.opacity(0.05)],
@@ -1937,7 +1937,7 @@ private struct ScheduleTimelineCard<Content: View>: View {
                         )
                     )
                     .overlay {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous)
                             .strokeBorder(accent.opacity(0.22), lineWidth: 0.5)
                     }
                     .padding(.horizontal, 8)
@@ -1993,7 +1993,7 @@ private struct DeadlineSwipeRow<Content: View>: View {
                             }
                             .foregroundStyle(.white)
                             .frame(width: 50, height: 44)
-                            .background(Color.orange, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .background(Color.orange, in: RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
                         }
                         .buttonStyle(.plain)
                     }
@@ -2006,7 +2006,7 @@ private struct DeadlineSwipeRow<Content: View>: View {
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(.white)
                             .frame(width: 50, height: 44)
-                            .background(Color.red, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .background(Color.red, in: RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
                     }
                     .buttonStyle(.plain)
                 }

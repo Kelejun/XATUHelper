@@ -22,7 +22,13 @@ struct SiriShortcutsSettingsView: View {
     }
 
     var body: some View {
-        Form {
+        ZStack(alignment: .top) {
+            Color(.systemGroupedBackground)
+                .ignoresSafeArea()
+
+            XAmbientTopGlow(color: .indigo, secondaryColor: .blue, height: 160)
+
+            Form {
             Section {
                 ShortcutsLink()
                     .shortcutsLinkStyle(.automatic)
@@ -114,7 +120,7 @@ struct SiriShortcutsSettingsView: View {
                     }
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(.tint.opacity(0.08), in: RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
 
                     VStack(alignment: .leading, spacing: 8) {
                         Text("也可用以下别名唤醒")
@@ -154,9 +160,9 @@ struct SiriShortcutsSettingsView: View {
                     }
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous)
                             .strokeBorder(Color(.separator).opacity(0.35), lineWidth: 0.5)
                     )
                 }
@@ -257,6 +263,8 @@ struct SiriShortcutsSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        }
         .navigationTitle("Siri 与快捷指令")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -273,7 +281,7 @@ struct SiriShortcutsSettingsView: View {
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.white)
                 .frame(width: 30, height: 30)
-                .background(tint, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .background(tint, in: RoundedRectangle(cornerRadius: XRadius.badge, style: .continuous))
                 .padding(.top, 2)
                 .accessibilityHidden(true)
 

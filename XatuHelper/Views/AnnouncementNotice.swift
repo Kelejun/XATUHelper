@@ -137,7 +137,13 @@ struct AnnouncementHistoryView: View {
     @State private var blocker = UUID()
 
     var body: some View {
-        List {
+        ZStack(alignment: .top) {
+            Color(.systemGroupedBackground)
+                .ignoresSafeArea()
+
+            XAmbientTopGlow(color: .orange, secondaryColor: .yellow, height: 160)
+
+            List {
             if center.history.isEmpty {
                 ContentUnavailableView("暂无历史公告", systemImage: "megaphone")
             } else {
@@ -162,6 +168,8 @@ struct AnnouncementHistoryView: View {
                     Button("清除本地所有公告", role: .destructive) { confirmsClear = true }
                 }
             }
+        }
+        .scrollContentBackground(.hidden)
         }
         .navigationTitle("历史公告")
         .navigationBarTitleDisplayMode(.inline)

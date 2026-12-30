@@ -41,7 +41,13 @@ struct OpenSourceLicensesView: View {
     }
 
     var body: some View {
-        List {
+        ZStack(alignment: .top) {
+            Color(.systemGroupedBackground)
+                .ignoresSafeArea()
+
+            XAmbientTopGlow(color: .indigo, secondaryColor: .blue, height: 160)
+
+            List {
             Section("开源项目与许可") {
                 if let url = URL(string: "https://github.com/ShiGuangSchedule/shiguang_warehouse") {
                     Link(destination: url) {
@@ -89,6 +95,8 @@ struct OpenSourceLicensesView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        }
         .navigationTitle("开源许可与致谢")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: "搜索贡献者或学校")
@@ -99,12 +107,25 @@ private struct UpstreamLicenseDetailView: View {
     let licenseText: String
 
     var body: some View {
-        ScrollView {
-            Text(licenseText.isEmpty ? "暂时无法读取许可证内容。" : licenseText)
-                .font(.footnote.monospaced())
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
+        ZStack(alignment: .top) {
+            Color(.systemGroupedBackground)
+                .ignoresSafeArea()
+
+            XAmbientTopGlow(color: .indigo, secondaryColor: .blue, height: 160)
+
+            ScrollView {
+                Text(licenseText.isEmpty ? "暂时无法读取许可证内容。" : licenseText)
+                    .font(.footnote.monospaced())
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(20)
+                    .xCard()
+                    .padding(.horizontal, 20)
+                    .padding(.top, 10)
+                    .padding(.bottom, 24)
+                    .frame(maxWidth: 760)
+                    .frame(maxWidth: .infinity)
+            }
         }
         .navigationTitle("MIT 许可证")
         .navigationBarTitleDisplayMode(.inline)
