@@ -14,63 +14,128 @@ struct ElectricityView: View {
     @State private var selectedUsageDate: Date?
 
     var body: some View {
-        List {
-            if let dorm = app.dorm {
-                Section {
-                    balanceCard
-                        .listRowBackground(
-                            LinearGradient(
-                                colors: [Color.orange.opacity(0.09), Color(uiColor: .secondarySystemGroupedBackground)],
-                                startPoint: .topLeading, endPoint: .bottomTrailing
+        ZStack(alignment: .top) {
+            Color(.systemGroupedBackground)
+                .ignoresSafeArea()
+            XAmbientTopGlow(
+                color: .orange,
+                secondaryColor: Color.orange.opacity(0.45),
+                height: 220
+            )
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let dorm = app.dorm {
+                        balanceCard
+
+                        VStack(alignment: .leading, spacing: 14) {
+                            XCardHeader(
+                                systemName: "chart.xyaxis.line",
+                                tint: .orange,
+                                title: app.isAmountElectricity ? "近30天消费" : "近30天用量",
+                                showsChevron: false
                             )
-                        )
-                }
 
-                Section {
-                    trendChart
-                    NavigationLink {
-                        ElectricityHistoryView()
-                    } label: {
-                        Label("历史余额", systemImage: "clock.arrow.circlepath")
-                    }
-                } header: {
-                    Text(app.isAmountElectricity ? "近30天消费" : "近30天用量")
-                } footer: {
-                    Text("每天第一次查到余额时记一条，同一天刷新多次只留一条。")
-                }
+                            trendChart
 
-                Section("宿舍") {
-                    LabeledContent("房间", value: dorm.displayName)
-                    if !dorm.areaName.isEmpty, dorm.areaName != dorm.buildName {
-                        LabeledContent("校区", value: dorm.areaName)
-                    }
-                    Button { editing = true } label: {
-                        Label("换一个宿舍", systemImage: "arrow.left.arrow.right")
-                    }
-                }
+                            Divider().opacity(0.65)
 
-                if let error = app.electricityError {
-                    Section {
-                        Label(error, systemImage: "exclamationmark.circle")
+                            NavigationLink {
+                                ElectricityHistoryView()
+                            } label: {
+                                HStack(spacing: 12) {
+                                    XIconBadge(systemName: "clock.arrow.circlepath", tint: .orange, size: 30)
+                                    Text("历史余额")
+                                        .font(.body.weight(.medium))
+                                        .foregroundStyle(.primary)
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(.tertiary)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 18)
+                        .xCard(cornerRadius: XRadius.card)
+
+                        Text("每天第一次查到余额时记一条，同一天刷新多次只留一条。")
                             .font(.footnote)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.top, -6)
+
+                        VStack(alignment: .leading, spacing: 12) {
+                            XCardHeader(
+                                systemName: "building.2.fill",
+                                tint: .orange,
+                                title: "宿舍",
+                                showsChevron: false
+                            )
+
+                            LabeledContent("房间", value: dorm.displayName)
+                            if !dorm.areaName.isEmpty, dorm.areaName != dorm.buildName {
+                                Divider().opacity(0.65)
+                                LabeledContent("校区", value: dorm.areaName)
+                            }
+                            Divider().opacity(0.65)
+                            Button { editing = true } label: {
+                                HStack(spacing: 12) {
+                                    XIconBadge(systemName: "arrow.left.arrow.right", tint: .orange, size: 30)
+                                    Text("换一个宿舍")
+                                        .font(.body.weight(.medium))
+                                        .foregroundStyle(.primary)
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(.tertiary)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 18)
+                        .xCard(cornerRadius: XRadius.card)
+
+                        if let error = app.electricityError {
+                            Label(error, systemImage: "exclamationmark.circle")
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 20)
+                                .padding(.vertical, 14)
+                                .xCard(tint: .red, tintStrength: 0.06, cornerRadius: XRadius.card)
+                        }
+                    } else {
+                        VStack(spacing: 12) {
+                            XIconBadge(systemName: "building.2.fill", tint: .orange, size: 52)
+                            Text("选择宿舍")
+                                .font(.title3.weight(.semibold))
+                            Text("选择楼栋和房间后，即可查看电费余额。")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                            Button("选择宿舍") { editing = true }
+                                .buttonStyle(.borderedProminent)
+                                .tint(.orange)
+                                .padding(.top, 4)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 28)
+                        .xCard(cornerRadius: XRadius.card)
                     }
                 }
-            } else {
-                Section {
-                    ContentUnavailableView {
-                        Label("选择宿舍", systemImage: "building.2")
-                    } description: {
-                        Text("选择楼栋和房间后，即可查看电费余额。")
-                    } actions: {
-                        Button("选择宿舍") { editing = true }
-                            .buttonStyle(.borderedProminent)
-                            .tint(.orange)
-                    }
-                }
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
             }
         }
-        .listStyle(.insetGrouped)
         .navigationTitle("电费")
         .navigationBarTitleDisplayMode(.large)
         .sheet(isPresented: $editing) {
@@ -158,12 +223,7 @@ struct ElectricityView: View {
                     .font(.title2.bold())
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                Image(systemName: "bolt.fill")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(.orange)
-                    .frame(width: 48, height: 48)
-                    .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
-                    .accessibilityHidden(true)
+                XIconBadge(systemName: "bolt.fill", tint: .orange, size: 46)
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -191,7 +251,8 @@ struct ElectricityView: View {
                 }
             }
         }
-        .padding(.vertical, 8)
+        .padding(20)
+        .xCard(tint: .orange, tintStrength: 0.11, cornerRadius: XRadius.card)
     }
 
     @ViewBuilder
@@ -222,9 +283,7 @@ struct ElectricityView: View {
 
         if points.isEmpty {
             VStack(spacing: 10) {
-                Image(systemName: "chart.xyaxis.line")
-                    .font(.title2)
-                    .foregroundStyle(.orange)
+                XIconBadge(systemName: "chart.xyaxis.line", tint: .orange, size: 40)
                 Text(isAmount ? "再攒几天就能看到每天花多少了" : "再攒几天就能看到每天用多少了")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -504,39 +563,97 @@ struct DormPickerView: View {
     @State private var error: String?
 
     var body: some View {
-        List {
-            if let error {
-                Section {
-                    Text(error).font(.footnote).foregroundStyle(.red)
-                    Button("重试") { Task { await loadSections() } }
-                    if showDiagnostics {
-                        DiagnosticExportButton(filenamePrefix: "XATune-electricity-diagnostics") {
-                            [
-                                PayService.lastLogin ?? "(没有登录记录)",
-                                PayService.lastRaw ?? "(没有接口返回)",
-                                PayService.lastError ?? "(没有错误记录)"
-                            ].joined(separator: "\n\n")
-                        }
-                    }
-                }
-            }
+        ZStack(alignment: .top) {
+            Color(.systemGroupedBackground)
+                .ignoresSafeArea()
+            XAmbientTopGlow(
+                color: .orange,
+                secondaryColor: Color.orange.opacity(0.4),
+                height: 160
+            )
 
-            if loading && sections.isEmpty {
-                Section("楼栋") {
-                    ProgressView()
-                }
-            } else {
-                ForEach(sections) { section in
-                    Section(sectionTitle(for: section)) {
-                        ForEach(section.buildings) { option in
-                            NavigationLink(option.name) {
-                                RoomPickerPage(project: section.project, area: section.area, build: option) { room in
-                                    save(project: section.project, area: section.area, build: option, room: room)
+            ScrollView {
+                VStack(spacing: 14) {
+                    if let error {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(error)
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                            Button("重试") { Task { await loadSections() } }
+                                .font(.subheadline.weight(.medium))
+                            if showDiagnostics {
+                                DiagnosticExportButton(filenamePrefix: "XATune-electricity-diagnostics") {
+                                    [
+                                        PayService.lastLogin ?? "(没有登录记录)",
+                                        PayService.lastRaw ?? "(没有接口返回)",
+                                        PayService.lastError ?? "(没有错误记录)"
+                                    ].joined(separator: "\n\n")
                                 }
                             }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 18)
+                        .xCard(tint: .red, tintStrength: 0.06, cornerRadius: XRadius.card)
+                    }
+
+                    if loading && sections.isEmpty {
+                        VStack(alignment: .leading, spacing: 12) {
+                            XCardHeader(systemName: "building.2.fill", tint: .orange, title: "楼栋", showsChevron: false)
+                            ProgressView()
+                                .frame(maxWidth: .infinity, alignment: .center)
+                                .padding(.vertical, 12)
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 18)
+                        .xCard(cornerRadius: XRadius.card)
+                    } else {
+                        ForEach(sections) { section in
+                            VStack(alignment: .leading, spacing: 12) {
+                                XCardHeader(
+                                    systemName: "building.2.fill",
+                                    tint: .orange,
+                                    title: sectionTitle(for: section),
+                                    showsChevron: false
+                                )
+
+                                VStack(spacing: 0) {
+                                    ForEach(Array(section.buildings.enumerated()), id: \.element.id) { idx, option in
+                                        if idx > 0 {
+                                            Divider()
+                                                .opacity(0.65)
+                                                .padding(.vertical, 10)
+                                        }
+                                        NavigationLink {
+                                            RoomPickerPage(project: section.project, area: section.area, build: option) { room in
+                                                save(project: section.project, area: section.area, build: option, room: room)
+                                            }
+                                        } label: {
+                                            HStack {
+                                                Text(option.name)
+                                                    .foregroundStyle(.primary)
+                                                Spacer()
+                                                Image(systemName: "chevron.right")
+                                                    .font(.system(size: 12, weight: .semibold))
+                                                    .foregroundStyle(.tertiary)
+                                            }
+                                            .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 18)
+                            .xCard(cornerRadius: XRadius.card)
+                        }
                     }
                 }
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
             }
         }
         .navigationTitle("选择宿舍")
@@ -608,23 +725,68 @@ private struct RoomPickerPage: View {
     }
 
     var body: some View {
-        List {
-            if let error {
-                Section {
-                    Text(error).font(.footnote).foregroundStyle(.red)
-                    Button("重试") { Task { await load() } }
+        ZStack(alignment: .top) {
+            Color(.systemGroupedBackground)
+                .ignoresSafeArea()
+            XAmbientTopGlow(
+                color: .orange,
+                secondaryColor: Color.orange.opacity(0.4),
+                height: 160
+            )
+
+            ScrollView {
+                LazyVStack(spacing: 14) {
+                    if let error {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(error)
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                            Button("重试") { Task { await load() } }
+                                .font(.subheadline.weight(.medium))
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 18)
+                        .xCard(tint: .red, tintStrength: 0.06, cornerRadius: XRadius.card)
+                    }
+
+                    if loading && rooms.isEmpty {
+                        ProgressView()
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.vertical, 24)
+                            .xCard(cornerRadius: XRadius.card)
+                    } else if !filtered.isEmpty {
+                        LazyVStack(spacing: 0) {
+                            ForEach(Array(filtered.enumerated()), id: \.element.id) { idx, option in
+                                if idx > 0 {
+                                    Divider()
+                                        .opacity(0.65)
+                                        .padding(.vertical, 10)
+                                }
+                                Button {
+                                    onPick(option)
+                                    dismiss()
+                                } label: {
+                                    HStack {
+                                        Text(option.name)
+                                            .foregroundStyle(.primary)
+                                        Spacer()
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 14)
+                        .xCard(cornerRadius: XRadius.card)
+                    }
                 }
-            }
-            if loading && rooms.isEmpty {
-                Section { ProgressView() }
-            }
-            ForEach(filtered) { option in
-                Button {
-                    onPick(option)
-                    dismiss()
-                } label: {
-                    Text(option.name).foregroundStyle(.primary)
-                }
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
             }
         }
         .navigationTitle(build.name)

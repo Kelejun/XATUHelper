@@ -112,166 +112,200 @@ struct ExamView: View {
     }
 
     var body: some View {
-        Group {
-            if showsStandaloneEmptyState {
-                ScrollView {
-                    VStack(spacing: 12) {
-                        if supportsOfficialExams, let error = app.examsError {
-                            Label(error, systemImage: "exclamationmark.circle")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(12)
-                                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
-                                .padding(.horizontal, 16)
-                                .padding(.top, 8)
-                        } else if supportsOfficialExams, let notice = app.examsNotice {
-                            Label(notice, systemImage: "exclamationmark.circle")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(12)
-                                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
-                                .padding(.horizontal, 16)
-                                .padding(.top, 8)
-                        }
-                        if !supportsOfficialExams, let bannerMessage = chaoxingBannerMessage {
-                            chaoxingBannerButton(bannerMessage)
-                                .padding(12)
-                                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
-                                .padding(.horizontal, 16)
-                                .padding(.top, 8)
-                        }
-                        if supportsOfficialExams && app.examsLoading {
-                            HStack(spacing: 10) {
-                                ProgressView()
-                                Text("正在查考试安排…").foregroundStyle(.secondary)
-                            }
-                            .padding(.top, 64)
-                        } else if !supportsOfficialExams && app.chaoxingSyncing {
-                            HStack(spacing: 10) {
-                                ProgressView()
-                                Text(app.chaoxingSyncProgress ?? "正在同步学习通…").foregroundStyle(.secondary)
-                            }
-                            .padding(.top, 64)
-                        } else if !supportsOfficialExams || app.examsError == nil {
-                            examEmptyStateView
-                                .padding(.top, 56)
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-                .background(Color(.systemGroupedBackground))
-            } else {
-                List {
+        ZStack(alignment: .top) {
+            Color(.systemGroupedBackground)
+                .ignoresSafeArea()
+            XAmbientTopGlow(
+                color: CampusFeatureColors.exam,
+                secondaryColor: CampusFeatureColors.exam.opacity(0.45),
+                height: 220
+            )
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
                     if supportsOfficialExams, let error = app.examsError {
-                        Section {
-                            Label(error, systemImage: "exclamationmark.circle")
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
+                        Label(error, systemImage: "exclamationmark.circle")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 14)
+                            .xCard(tint: .orange, tintStrength: 0.06, cornerRadius: XRadius.card)
                     } else if supportsOfficialExams, let notice = app.examsNotice {
-                        Section {
-                            Label(notice, systemImage: "exclamationmark.circle")
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
+                        Label(notice, systemImage: "exclamationmark.circle")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 14)
+                            .xCard(tint: .orange, tintStrength: 0.06, cornerRadius: XRadius.card)
                     }
+
                     if !supportsOfficialExams, let bannerMessage = chaoxingBannerMessage {
-                        Section {
-                            chaoxingBannerButton(bannerMessage)
-                        }
+                        chaoxingBannerButton(bannerMessage)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 14)
+                            .xCard(tint: .orange, tintStrength: 0.06, cornerRadius: XRadius.card)
                     }
 
                     if mergedItems.isEmpty {
                         if supportsOfficialExams && app.examsLoading {
-                            Section {
-                                HStack {
-                                    ProgressView()
-                                    Text("正在查考试安排…").foregroundStyle(.secondary)
-                                }
+                            HStack(spacing: 10) {
+                                ProgressView()
+                                Text("正在查考试安排…")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
                             }
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 24)
+                            .xCard(cornerRadius: XRadius.card)
                         } else if !supportsOfficialExams && app.chaoxingSyncing {
-                            Section {
-                                HStack {
-                                    ProgressView()
-                                    Text(app.chaoxingSyncProgress ?? "正在同步学习通…").foregroundStyle(.secondary)
-                                }
+                            HStack(spacing: 10) {
+                                ProgressView()
+                                Text(app.chaoxingSyncProgress ?? "正在同步学习通…")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
                             }
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 24)
+                            .xCard(cornerRadius: XRadius.card)
                         } else if !supportsOfficialExams || app.examsError == nil {
-                            Section {
-                                examEmptyStateView
-                                    .listRowBackground(Color.clear)
-                            }
+                            examEmptyStateView
                         }
+
                         if supportsOfficialExams {
                             debugSection
                         }
                     } else {
                         if let item = nextExam {
-                            Section {
-                                nextExamRow(item)
-                                    .listRowBackground(
-                                        LinearGradient(
-                                            colors: [CampusFeatureColors.exam.opacity(0.09), Color(uiColor: .secondarySystemGroupedBackground)],
-                                            startPoint: .topLeading, endPoint: .bottomTrailing
-                                        )
-                                    )
-                            }
+                            nextExamRow(item)
                         }
+
                         if !laterGroups.isEmpty {
-                            Section {
-                                ForEach(laterGroups, id: \.key) { group in
-                                    dateGroup(group.key, items: group.items)
-                                }
-                            } header: {
-                                sectionHeading("后续考试", count: laterGroups.reduce(0) { $0 + $1.items.count })
-                            }
-                        }
-                        if !pendingExams.isEmpty {
-                            Section {
-                                ForEach(pendingExams) { item in
-                                    examInteractiveRow(item, pending: true)
-                                }
-                            } header: {
-                                sectionHeading("时间待定", count: pendingExams.count)
-                            }
-                        }
-                        if !completedExams.isEmpty {
-                            Section {
-                                DisclosureGroup(isExpanded: $showsCompleted) {
-                                    ForEach(completedExams) { item in
-                                        VStack(alignment: .leading, spacing: 5) {
-                                            if !item.exam.dateKey.isEmpty {
-                                                Text(dateText(item.exam.dateKey, format: "M月d日 EEEE"))
-                                                    .font(.caption).foregroundStyle(.secondary)
-                                            }
-                                            examInteractiveRow(item)
+                            let count = laterGroups.reduce(0) { $0 + $1.items.count }
+                            VStack(alignment: .leading, spacing: 14) {
+                                XCardHeader(
+                                    systemName: "calendar",
+                                    tint: CampusFeatureColors.exam,
+                                    title: "后续考试",
+                                    trailing: "\(count) 场",
+                                    showsChevron: false
+                                )
+
+                                VStack(alignment: .leading, spacing: 0) {
+                                    ForEach(Array(laterGroups.enumerated()), id: \.element.key) { idx, group in
+                                        if idx > 0 {
+                                            Divider()
+                                                .opacity(0.65)
+                                                .padding(.vertical, 10)
                                         }
-                                        .padding(.vertical, 5)
+                                        dateGroup(group.key, items: group.items)
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 18)
+                            .xCard(cornerRadius: XRadius.card)
+                        }
+
+                        if !pendingExams.isEmpty {
+                            VStack(alignment: .leading, spacing: 14) {
+                                XCardHeader(
+                                    systemName: "clock",
+                                    tint: .orange,
+                                    title: "时间待定",
+                                    trailing: "\(pendingExams.count) 场",
+                                    showsChevron: false
+                                )
+
+                                VStack(alignment: .leading, spacing: 0) {
+                                    ForEach(Array(pendingExams.enumerated()), id: \.element.id) { idx, item in
+                                        if idx > 0 {
+                                            Divider()
+                                                .opacity(0.65)
+                                                .padding(.vertical, 10)
+                                        }
+                                        examInteractiveRow(item, pending: true)
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 18)
+                            .xCard(cornerRadius: XRadius.card)
+                        }
+
+                        if !completedExams.isEmpty {
+                            VStack(alignment: .leading, spacing: 0) {
+                                Button {
+                                    withAnimation(.snappy(duration: 0.25)) {
+                                        showsCompleted.toggle()
                                     }
                                 } label: {
                                     HStack(spacing: 8) {
-                                        Text("已结束").foregroundStyle(.primary)
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .font(.system(size: 14, weight: .semibold))
+                                            .foregroundStyle(.secondary)
+                                        Text("已结束")
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(.secondary)
+                                        Spacer()
                                         Text("\(completedExams.count) 场")
-                                            .font(.caption).foregroundStyle(.secondary)
+                                            .font(.subheadline.weight(.medium))
+                                            .foregroundStyle(.secondary)
+                                            .monospacedDigit()
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundStyle(.tertiary)
+                                            .rotationEffect(.degrees(showsCompleted ? 90 : 0))
                                     }
+                                    .contentShape(Rectangle())
                                 }
-                                .tint(.secondary)
+                                .buttonStyle(.plain)
+
+                                if showsCompleted {
+                                    VStack(alignment: .leading, spacing: 0) {
+                                        ForEach(Array(completedExams.enumerated()), id: \.element.id) { idx, item in
+                                            Divider()
+                                                .opacity(0.65)
+                                                .padding(.vertical, 10)
+                                            VStack(alignment: .leading, spacing: 5) {
+                                                if !item.exam.dateKey.isEmpty {
+                                                    Text(dateText(item.exam.dateKey, format: "M月d日 EEEE"))
+                                                        .font(.caption)
+                                                        .foregroundStyle(.secondary)
+                                                }
+                                                examInteractiveRow(item)
+                                            }
+                                        }
+                                    }
+                                    .padding(.top, 6)
+                                    .transition(.opacity.combined(with: .move(edge: .top)))
+                                }
                             }
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 18)
+                            .xCard(cornerRadius: XRadius.card)
                         }
                     }
                 }
-                .listStyle(.insetGrouped)
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
+            }
+            .refreshable {
+                if supportsOfficialExams {
+                    await app.refreshExams(semesterID: effectiveSemesterID)
+                } else if !app.isDemoMode && app.isChaoxingConnected {
+                    await app.syncChaoxing(force: true)
+                }
             }
         }
         .navigationTitle("考试安排")
         .navigationBarTitleDisplayMode(.large)
-        .refreshable {
-            if supportsOfficialExams {
-                await app.refreshExams(semesterID: effectiveSemesterID)
-            } else if !app.isDemoMode && app.isChaoxingConnected {
-                await app.syncChaoxing(force: true)
-            }
-        }
         .toolbar {
             if supportsOfficialExams {
                 ToolbarItem(placement: .topBarLeading) {
@@ -401,12 +435,16 @@ struct ExamView: View {
 
     @ViewBuilder
     private var examEmptyStateView: some View {
-        if hiddenOnlineExamCount > 0 {
-            ContentUnavailableView {
-                Label("有 \(hiddenOnlineExamCount) 场线上考试未在此显示", systemImage: "laptopcomputer")
-            } description: {
+        VStack(spacing: 12) {
+            if hiddenOnlineExamCount > 0 {
+                XIconBadge(systemName: "laptopcomputer", tint: CampusFeatureColors.exam, size: 52)
+                Text("有 \(hiddenOnlineExamCount) 场线上考试未在此显示")
+                    .font(.title3.weight(.semibold))
+                    .multilineTextAlignment(.center)
                 Text("当前未开启「考试安排显示线上考试」，仅在日程与待办中展示。")
-            } actions: {
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
                 VStack(spacing: 10) {
                     Button {
                         includeOnlineExamInNextExam = true
@@ -427,15 +465,17 @@ struct ExamView: View {
                     }
                     .buttonStyle(.bordered)
                 }
-            }
-        } else {
-            ContentUnavailableView {
-                Label("还没有考试安排", systemImage: "calendar.badge.clock")
-            } description: {
+                .padding(.top, 4)
+            } else {
+                XIconBadge(systemName: "calendar.badge.clock", tint: CampusFeatureColors.exam, size: 52)
+                Text("还没有考试安排")
+                    .font(.title3.weight(.semibold))
                 Text(supportsOfficialExams
                      ? "学校排考后会出现在这里，也可点击右上角 + 添加四六级或线上考试"
                      : "可点击右上角 + 手动添加考试，或同步学习通自动获取线上考试")
-            } actions: {
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
                 VStack(spacing: 10) {
                     Button {
                         showsAddExam = true
@@ -453,8 +493,13 @@ struct ExamView: View {
                         .buttonStyle(.bordered)
                     }
                 }
+                .padding(.top, 4)
             }
         }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 28)
+        .xCard(cornerRadius: XRadius.card)
     }
 
     private func emptyActionLabel(_ title: String, systemImage: String) -> some View {
@@ -497,9 +542,9 @@ struct ExamView: View {
     private func nextExamRow(_ item: ExamDisplayItem) -> some View {
         if let custom = item.scheduleItem {
             nextExamCard(item)
-                .contentShape(Rectangle())
+                .contentShape(RoundedRectangle(cornerRadius: XRadius.card, style: .continuous))
                 .onTapGesture { editingCustomExam = custom }
-                .swipeActions(edge: .trailing) {
+                .contextMenu {
                     Button("删除", role: .destructive) {
                         app.deleteScheduleItem(id: custom.id)
                     }
@@ -542,12 +587,7 @@ struct ExamView: View {
                         }
                     }
                 } else {
-                    Image(systemName: "calendar.badge.clock")
-                        .font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(tint)
-                        .frame(width: 48, height: 48)
-                        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
-                        .accessibilityHidden(true)
+                    XIconBadge(systemName: "calendar.badge.clock", tint: tint, size: 46)
                 }
             }
 
@@ -584,7 +624,8 @@ struct ExamView: View {
                 Text(exam.note).font(.caption).foregroundStyle(.secondary)
             }
         }
-        .padding(.vertical, 8)
+        .padding(20)
+        .xCard(tint: tint, tintStrength: 0.11, cornerRadius: XRadius.card)
     }
 
     private func locationField(_ title: String, value: String, alignment: HorizontalAlignment = .leading) -> some View {
@@ -637,7 +678,7 @@ struct ExamView: View {
                     }
                 }
             }
-            .swipeActions(edge: .trailing) {
+            .contextMenu {
                 Button("删除", role: .destructive) {
                     app.deleteScheduleItem(id: custom.id)
                 }
@@ -676,7 +717,14 @@ struct ExamView: View {
         let shell = EamsService.lastExamShellRaw
         let batchSummary = EamsService.lastExamBatchSummary
         if showDiagnostics {
-            Section {
+            VStack(alignment: .leading, spacing: 10) {
+                XCardHeader(
+                    systemName: "wrench.and.screwdriver",
+                    tint: .secondary,
+                    title: "诊断",
+                    showsChevron: false
+                )
+
                 Text("外壳 \(shell.count) 字符 · 考试表 \(raw.count) 字符")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -712,11 +760,15 @@ struct ExamView: View {
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }
-            } header: {
-                Text("诊断")
-            } footer: {
+
                 Text("可导出诊断文件给开发者排查页面解析问题。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 18)
+            .xCard(cornerRadius: XRadius.card)
         }
     }
 

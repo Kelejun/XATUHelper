@@ -20,23 +20,64 @@ struct ElectricityHistoryView: View {
     }
 
     var body: some View {
-        List {
-            if app.electricityHistory.isEmpty {
-                Section {
-                    ContentUnavailableView(
-                        "还没有记录",
-                        systemImage: "bolt.slash",
-                        description: Text("选好宿舍后每天查一次余额，这里就会攒起来")
-                    )
-                }
-            } else {
-                ForEach(grouped, id: \.month) { group in
-                    Section(group.month) {
-                        ForEach(group.records) { record in
-                            row(record)
+        ZStack(alignment: .top) {
+            Color(.systemGroupedBackground)
+                .ignoresSafeArea()
+            XAmbientTopGlow(
+                color: .orange,
+                secondaryColor: Color.orange.opacity(0.4),
+                height: 180
+            )
+
+            ScrollView {
+                LazyVStack(spacing: 14) {
+                    if app.electricityHistory.isEmpty {
+                        VStack(spacing: 12) {
+                            XIconBadge(systemName: "bolt.slash.fill", tint: .orange, size: 52)
+                            Text("还没有记录")
+                                .font(.title3.weight(.semibold))
+                            Text("选好宿舍后每天查一次余额，这里就会攒起来")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 28)
+                        .xCard(cornerRadius: XRadius.card)
+                    } else {
+                        ForEach(grouped, id: \.month) { group in
+                            VStack(alignment: .leading, spacing: 12) {
+                                XCardHeader(
+                                    systemName: "calendar",
+                                    tint: .orange,
+                                    title: group.month,
+                                    trailing: "\(group.records.count) 条",
+                                    showsChevron: false
+                                )
+
+                                VStack(spacing: 0) {
+                                    ForEach(Array(group.records.enumerated()), id: \.element.id) { idx, record in
+                                        if idx > 0 {
+                                            Divider()
+                                                .opacity(0.65)
+                                                .padding(.vertical, 10)
+                                        }
+                                        row(record)
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 18)
+                            .xCard(cornerRadius: XRadius.card)
                         }
                     }
                 }
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
             }
         }
         .navigationTitle("历史余额")

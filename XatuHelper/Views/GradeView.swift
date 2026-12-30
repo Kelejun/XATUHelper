@@ -58,89 +58,123 @@ struct GradeView: View {
     }
 
     var body: some View {
-        List {
-            if !app.isGraduateMode {
-                Section {
-                    Picker("范围", selection: Binding(
-                        get: { app.gradeScope },
-                        set: { scope in
-                            guard scope != app.gradeScope, !app.gradesLoading else { return }
-                            expanded = []
-                            app.gradeScope = scope
-                            guard !app.isDemoMode else { return }
-                            app.grades = []
-                            Task { await app.refreshGrades(semesterID: effectiveSemesterID, scope: scope) }
-                        }
-                    )) {
-                        ForEach(GradeScope.allCases) { scope in
-                            Text(scope == .current ? "学期成绩" : "全部成绩").tag(scope)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .disabled(app.gradesLoading)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                    .listRowBackground(Color.clear)
-                }
-                .listSectionSpacing(.custom(12))
-            }
+        ZStack(alignment: .top) {
+            Color(.systemGroupedBackground)
+                .ignoresSafeArea()
+            XAmbientTopGlow(
+                color: CampusFeatureColors.grade,
+                secondaryColor: CampusFeatureColors.grade.opacity(0.4),
+                height: 220
+            )
 
-            if !app.grades.isEmpty && !isSearching {
-                overview
-            }
-
-            if let error = app.gradesError {
-                Section {
-                    Text(error)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            if app.grades.isEmpty {
-                if app.gradesLoading {
-                    Section {
-                        HStack {
-                            ProgressView()
-                            Text("正在查成绩…")
-                                .foregroundStyle(.secondary)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    if !app.isGraduateMode {
+                        Picker("范围", selection: Binding(
+                            get: { app.gradeScope },
+                            set: { scope in
+                                guard scope != app.gradeScope, !app.gradesLoading else { return }
+                                expanded = []
+                                app.gradeScope = scope
+                                guard !app.isDemoMode else { return }
+                                app.grades = []
+                                Task { await app.refreshGrades(semesterID: effectiveSemesterID, scope: scope) }
+                            }
+                        )) {
+                            ForEach(GradeScope.allCases) { scope in
+                                Text(scope == .current ? "学期成绩" : "全部成绩").tag(scope)
+                            }
                         }
+                        .pickerStyle(.segmented)
+                        .disabled(app.gradesLoading)
                     }
-                } else if app.gradesError == nil {
-                    Section {
-                        ContentUnavailableView(
-                            "还没有成绩",
-                            systemImage: "chart.bar.doc.horizontal",
-                            description: Text("出成绩后会出现在这里")
-                        )
+
+                    if !app.grades.isEmpty && !isSearching {
+                        overview
                     }
-                    debugSection
-                }
-            } else {
-                Section {
-                    if filteredGrades.isEmpty {
-                        ContentUnavailableView.search(text: searchText)
+
+                    if let error = app.gradesError {
+                        Text(error)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 14)
+                            .xCard(tint: .orange, tintStrength: 0.06, cornerRadius: XRadius.card)
+                    }
+
+                    if app.grades.isEmpty {
+                        if app.gradesLoading {
+                            HStack(spacing: 10) {
+                                ProgressView()
+                                Text("正在查成绩…")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 24)
+                            .xCard(cornerRadius: XRadius.card)
+                        } else if app.gradesError == nil {
+                            VStack(spacing: 12) {
+                                XIconBadge(systemName: "chart.bar.doc.horizontal", tint: accent, size: 52)
+                                Text("还没有成绩")
+                                    .font(.title3.weight(.semibold))
+                                Text("出成绩后会出现在这里")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 28)
+                            .xCard(cornerRadius: XRadius.card)
+
+                            debugSection
+                        }
                     } else {
-                        ForEach(filteredGrades) { grade in
-                            gradeRow(grade)
+                        VStack(alignment: .leading, spacing: 14) {
+                            XCardHeader(
+                                systemName: "list.bullet.rectangle.portrait",
+                                tint: accent,
+                                title: isSearching ? "搜索结果" : "课程成绩",
+                                trailing: "\(filteredGrades.count) 门",
+                                showsChevron: false
+                            )
+
+                            if filteredGrades.isEmpty {
+                                ContentUnavailableView.search(text: searchText)
+                                    .padding(.vertical, 12)
+                            } else {
+                                LazyVStack(spacing: 0) {
+                                    ForEach(Array(filteredGrades.enumerated()), id: \.element.id) { idx, grade in
+                                        if idx > 0 {
+                                            Divider()
+                                                .opacity(0.65)
+                                                .padding(.vertical, 10)
+                                        }
+                                        gradeRow(grade)
+                                    }
+                                }
+                            }
                         }
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 18)
+                        .xCard(cornerRadius: XRadius.card)
                     }
-                } header: {
-                    HStack {
-                        Text(isSearching ? "搜索结果" : "课程成绩")
-                        Spacer()
-                        Text("\(filteredGrades.count) 门").monospacedDigit()
-                    }
-                    .textCase(nil)
                 }
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
             }
+            .scrollDismissesKeyboard(.interactively)
+            .refreshable { await app.refreshGrades(semesterID: effectiveSemesterID, scope: app.gradeScope) }
         }
-        .listStyle(.insetGrouped)
         .navigationTitle("成绩")
         .navigationBarTitleDisplayMode(.large)
         .modifier(CourseNativeSearch(text: $searchText))
         .modifier(CourseSearchToolbarBehavior())
-        .scrollDismissesKeyboard(.interactively)
-        .refreshable { await app.refreshGrades(semesterID: effectiveSemesterID, scope: app.gradeScope) }
         .toolbar {
             if !app.isGraduateMode {
                 ToolbarItem(placement: .topBarLeading) {
@@ -257,19 +291,14 @@ struct GradeView: View {
 
     private var overview: some View {
         let tint = CampusFeatureColors.grade
-        return Section {
+        return VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 20) {
                 HStack(alignment: .top, spacing: 12) {
                     Text(overviewTitle)
                         .font(.title2.bold())
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    Image(systemName: "chart.bar.fill")
-                        .font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(accent)
-                        .frame(width: 48, height: 48)
-                        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
-                        .accessibilityHidden(true)
+                    XIconBadge(systemName: "chart.bar.fill", tint: accent, size: 46)
                 }
                 if app.isGraduateMode {
                     VStack(alignment: .leading, spacing: 6) {
@@ -301,13 +330,13 @@ struct GradeView: View {
                     }
                 }
             }
-            .padding(.vertical, 8)
-            .listRowBackground(
-                LinearGradient(colors: [tint.opacity(0.09), Color(uiColor: .secondarySystemGroupedBackground)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-            )
-        } footer: {
+            .padding(20)
+            .xCard(tint: tint, tintStrength: 0.11, cornerRadius: XRadius.card)
+
             Text(app.isGraduateMode ? "数据取自研究生管理信息系统" : (hasPageSummary ? "数据取自教务页面" : "平均绩点按学分加权"))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
         }
     }
 
@@ -325,22 +354,47 @@ struct GradeView: View {
         if grade.components.isEmpty {
             gradeLabel(grade)
         } else {
-            DisclosureGroup(isExpanded: Binding(
-                get: { expanded.contains(grade.id) },
-                set: { open in
-                    if open { expanded.insert(grade.id) } else { expanded.remove(grade.id) }
+            let isOpen = expanded.contains(grade.id)
+            VStack(alignment: .leading, spacing: 0) {
+                Button {
+                    withAnimation(.snappy(duration: 0.24)) {
+                        if isOpen {
+                            expanded.remove(grade.id)
+                        } else {
+                            expanded.insert(grade.id)
+                        }
+                    }
+                } label: {
+                    HStack(alignment: .center, spacing: 10) {
+                        gradeLabel(grade)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(accent.opacity(0.85))
+                            .rotationEffect(.degrees(isOpen ? 180 : 0))
+                    }
+                    .contentShape(Rectangle())
                 }
-            )) {
-                if !grade.code.isEmpty {
-                    gradeDetail("课程序号", value: grade.code)
+                .buttonStyle(.plain)
+
+                if isOpen {
+                    VStack(spacing: 8) {
+                        if !grade.code.isEmpty {
+                            gradeDetail("课程序号", value: grade.code)
+                        }
+                        ForEach(grade.components) { component in
+                            gradeDetail(component.name, value: component.score)
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(
+                        Color(.tertiarySystemGroupedBackground),
+                        in: RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous)
+                    )
+                    .padding(.top, 8)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
                 }
-                ForEach(grade.components) { component in
-                    gradeDetail(component.name, value: component.score)
-                }
-            } label: {
-                gradeLabel(grade)
             }
-            .tint(accent)
         }
     }
 
@@ -392,7 +446,14 @@ struct GradeView: View {
     private var debugSection: some View {
         let raw = app.isGraduateMode ? GraduateService.lastGradeRaw : EamsService.lastGradeRaw
         if showDiagnostics {
-            Section {
+            VStack(alignment: .leading, spacing: 10) {
+                XCardHeader(
+                    systemName: "wrench.and.screwdriver",
+                    tint: .secondary,
+                    title: "诊断",
+                    showsChevron: false
+                )
+
                 Text("接口返回 \(raw.count) 个字符")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -439,11 +500,14 @@ struct GradeView: View {
                     \(raw.isEmpty ? "(空)" : raw)
                     """
                 }
-            } header: {
-                Text("诊断")
-            } footer: {
                 Text("可导出诊断文件给开发者排查页面解析问题。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 18)
+            .xCard(cornerRadius: XRadius.card)
         }
     }
 

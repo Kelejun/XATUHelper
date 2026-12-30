@@ -10,45 +10,99 @@ struct PlanView: View {
     @State private var termFilter: String?
 
     var body: some View {
-        List {
-            if app.planLoading && app.plan.sections.isEmpty {
-                Section {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text("正在读学业完成情况…").foregroundStyle(.secondary)
+        ZStack(alignment: .top) {
+            Color(.systemGroupedBackground)
+                .ignoresSafeArea()
+            XAmbientTopGlow(
+                color: .green,
+                secondaryColor: Color.green.opacity(0.4),
+                height: 220
+            )
+
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    if app.planLoading && app.plan.sections.isEmpty {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("正在读学业完成情况…")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 24)
+                        .xCard(cornerRadius: XRadius.card)
                     }
-                }
-            }
 
-            if let error = app.planError, !app.planLoading {
-                Section {
-                    Text(error).font(.footnote).foregroundStyle(.secondary)
-                    Button("重新读一次") { Task { await app.refreshPlan() } }
-                    Button("在网页里打开") { showWebPage = true }
-                } header: {
-                    Text("没读出来")
-                }
-            }
+                    if let error = app.planError, !app.planLoading {
+                        VStack(alignment: .leading, spacing: 12) {
+                            XCardHeader(
+                                systemName: "exclamationmark.triangle.fill",
+                                tint: .orange,
+                                title: "没读出来",
+                                showsChevron: false
+                            )
+                            Text(error)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            HStack(spacing: 12) {
+                                Button("重新读一次") { Task { await app.refreshPlan() } }
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(.green)
+                                Button("在网页里打开") { showWebPage = true }
+                                    .buttonStyle(.bordered)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 18)
+                        .xCard(tint: .orange, tintStrength: 0.06, cornerRadius: XRadius.card)
+                    }
 
-            if !app.plan.sections.isEmpty {
-                if searchText.isEmpty {
-                    overview
-                    Section("各板块完成情况") {
-                        ForEach(filteredSections) { section in
-                            moduleRow(section)
+                    if !app.plan.sections.isEmpty {
+                        if searchText.isEmpty {
+                            overview
+
+                            VStack(alignment: .leading, spacing: 14) {
+                                XCardHeader(
+                                    systemName: "square.stack.3d.up.fill",
+                                    tint: .green,
+                                    title: "各板块完成情况",
+                                    trailing: "\(filteredSections.count) 项",
+                                    showsChevron: false
+                                )
+
+                                VStack(spacing: 0) {
+                                    ForEach(Array(filteredSections.enumerated()), id: \.element.id) { idx, section in
+                                        if idx > 0 {
+                                            Divider()
+                                                .opacity(0.65)
+                                                .padding(.vertical, 10)
+                                        }
+                                        moduleRow(section)
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 18)
+                            .xCard(cornerRadius: XRadius.card)
+                        } else {
+                            searchResults
                         }
                     }
-                } else {
-                    searchResults
                 }
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
             }
+            .scrollDismissesKeyboard(.interactively)
         }
-        .listStyle(.insetGrouped)
         .modifier(CourseNativeSearch(text: $searchText))
         .modifier(CourseSearchToolbarBehavior())
         .navigationTitle("学业完成情况")
         .navigationBarTitleDisplayMode(.large)
-        .scrollDismissesKeyboard(.interactively)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -106,57 +160,47 @@ struct PlanView: View {
     private var overview: some View {
         let tint: Color = .green
 
-        return Section {
-            VStack(alignment: .leading, spacing: 20) {
-                HStack(alignment: .top, spacing: 12) {
-                    Text(app.plan.major.isEmpty ? "学业进度" : app.plan.major)
-                        .font(.title2.bold())
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                    Image(systemName: "graduationcap.fill")
-                        .font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(tint)
-                        .frame(width: 48, height: 48)
-                        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
-                        .accessibilityHidden(true)
-                }
+        return VStack(alignment: .leading, spacing: 20) {
+            HStack(alignment: .top, spacing: 12) {
+                Text(app.plan.major.isEmpty ? "学业进度" : app.plan.major)
+                    .font(.title2.bold())
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                XIconBadge(systemName: "graduationcap.fill", tint: tint, size: 46)
+            }
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("毕业学分")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(tint)
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("毕业学分")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(tint)
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        earnedCredits(tint: tint)
+                        Text("/ \(number(app.plan.totalRequired)) 学分")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                    Spacer(minLength: 0)
+                    if !app.plan.gpa.isEmpty {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            earnedCredits(tint: tint)
-                            Text("/ \(number(app.plan.totalRequired)) 学分")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                            Text("GPA").font(.subheadline).foregroundStyle(.secondary)
+                            Text(app.plan.gpa)
+                                .font(.headline)
+                                .monospacedDigit()
+                                .foregroundStyle(tint)
                         }
                         .accessibilityElement(children: .combine)
-                        Spacer(minLength: 0)
-                        if !app.plan.gpa.isEmpty {
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Text("GPA").font(.subheadline).foregroundStyle(.secondary)
-                                Text(app.plan.gpa)
-                                    .font(.headline)
-                                    .monospacedDigit()
-                                    .foregroundStyle(tint)
-                            }
-                            .accessibilityElement(children: .combine)
-                        }
                     }
                 }
-
-                ProgressView(value: app.plan.progress)
-                    .tint(tint)
-                    .accessibilityLabel("毕业学分进度")
             }
-            .padding(.vertical, 8)
-            .listRowBackground(
-                LinearGradient(colors: [tint.opacity(0.09), Color(uiColor: .secondarySystemGroupedBackground)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-            )
+
+            ProgressView(value: app.plan.progress)
+                .tint(tint)
+                .accessibilityLabel("毕业学分进度")
         }
+        .padding(20)
+        .xCard(tint: tint, tintStrength: 0.11, cornerRadius: XRadius.card)
     }
 
     private func earnedCredits(tint: Color) -> some View {
@@ -168,22 +212,42 @@ struct PlanView: View {
 
     private var searchResults: some View {
         let found = searchMatches
-        return Section {
+        return VStack(alignment: .leading, spacing: 14) {
+            XCardHeader(
+                systemName: "magnifyingglass",
+                tint: .green,
+                title: "搜索结果",
+                trailing: "\(found.count) 门",
+                showsChevron: false
+            )
+
             if found.isEmpty {
-                Text("没搜到这门课").font(.footnote).foregroundStyle(.secondary)
+                Text("没搜到这门课")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 16)
             } else {
-                ForEach(found, id: \.id) { item in
-                    VStack(alignment: .leading, spacing: 3) {
-                        courseRow(item.course)
-                        Text(item.path)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(found.enumerated()), id: \.element.id) { idx, item in
+                        if idx > 0 {
+                            Divider()
+                                .opacity(0.65)
+                                .padding(.vertical, 10)
+                        }
+                        VStack(alignment: .leading, spacing: 3) {
+                            courseRow(item.course)
+                            Text(item.path)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
-        } header: {
-            Text("搜到 \(found.count) 门课")
         }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 18)
+        .xCard(cornerRadius: XRadius.card)
     }
 
     private func moduleRow(_ section: PlanSection) -> some View {

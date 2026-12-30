@@ -30,76 +30,140 @@ struct SchoolCalendarView: View {
     }()
 
     var body: some View {
-        List {
-            if isLoading && info == nil {
-                Section {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text("正在认校历上的日期…").foregroundStyle(.secondary)
-                    }
-                }
-            } else if let info {
-                if let semester = highlightedSemester(info) {
-                    semesterSummary(semester)
-                }
-                semestersSection(info)
-                if !breakRows(info).isEmpty {
-                    breaksSection(info)
-                }
-                if !info.notes.isEmpty {
-                    notesSection(info)
-                }
-                Section {
-                    Button {
-                        if let data = CalendarCache.loadImage(for: info.imageURL) {
-                            cachedImage = UIImage(data: data)
-                            showsCachedImage = true
-                        } else {
-                            showsOriginal = true
+        ZStack(alignment: .top) {
+            Color(.systemGroupedBackground)
+                .ignoresSafeArea()
+            XAmbientTopGlow(
+                color: .blue,
+                secondaryColor: Color.indigo.opacity(0.4),
+                height: 220
+            )
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if isLoading && info == nil {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("正在认校历上的日期…")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
                         }
-                    } label: {
-                        Label("查看校历原图", systemImage: "photo")
-                            .font(.body.weight(.medium))
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 24)
+                        .xCard(cornerRadius: XRadius.card)
+                    } else if let info {
+                        if let semester = highlightedSemester(info) {
+                            semesterSummary(semester)
+                        }
+                        semestersSection(info)
+                        if !breakRows(info).isEmpty {
+                            breaksSection(info)
+                        }
+                        if !info.notes.isEmpty {
+                            notesSection(info)
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            VStack(spacing: 0) {
+                                Button {
+                                    if let data = CalendarCache.loadImage(for: info.imageURL) {
+                                        cachedImage = UIImage(data: data)
+                                        showsCachedImage = true
+                                    } else {
+                                        showsOriginal = true
+                                    }
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        XIconBadge(systemName: "photo", tint: .blue, size: 30)
+                                        Text("查看校历原图")
+                                            .font(.body.weight(.medium))
+                                            .foregroundStyle(.primary)
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+
+                                Divider()
+                                    .opacity(0.65)
+                                    .padding(.vertical, 12)
+
+                                Button {
+                                    correctionTarget = CorrectionTarget(info: info)
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        XIconBadge(systemName: "square.and.pencil", tint: .indigo, size: 30)
+                                        Text("手动校正")
+                                            .font(.body.weight(.medium))
+                                            .foregroundStyle(.primary)
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+
+                                if diagnosticsEnabled {
+                                    Divider()
+                                        .opacity(0.65)
+                                        .padding(.vertical, 12)
+                                    DiagnosticExportButton(filenamePrefix: "XATune-calendar-diagnostics") { info.rawText }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 18)
+                            .xCard(cornerRadius: XRadius.card)
+
+                            Text("图片 \(info.title) · 识别于 \(info.fetchedAt.formatted(date: .abbreviated, time: .shortened))")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 6)
+                        }
+                    } else {
+                        VStack(spacing: 12) {
+                            XIconBadge(systemName: "calendar.badge.exclamationmark", tint: .blue, size: 52)
+                            Text("暂时无法加载校历")
+                                .font(.title3.weight(.semibold))
+                            Text("请稍后重试。")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                            Button("重新加载") { Task { await load(force: true) } }
+                                .buttonStyle(.borderedProminent)
+                                .padding(.top, 4)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 28)
+                        .xCard(cornerRadius: XRadius.card)
                     }
-                    Button {
-                        correctionTarget = CorrectionTarget(info: info)
-                    } label: {
-                        Label("手动校正", systemImage: "square.and.pencil")
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let errorText {
+                            Text(errorText)
+                        }
+                        Text("校历放在教务处的网站上，只有连校内网才打得开。")
                     }
-                    if diagnosticsEnabled {
-                        DiagnosticExportButton(filenamePrefix: "XATune-calendar-diagnostics") { info.rawText }
-                    }
-                } footer: {
-                    Text("图片 \(info.title) · 识别于 \(info.fetchedAt.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
                 }
-            } else {
-                Section {
-                    ContentUnavailableView {
-                        Label("暂时无法加载校历", systemImage: "calendar.badge.exclamationmark")
-                    } description: {
-                        Text("请稍后重试。")
-                    } actions: {
-                        Button("重新加载") { Task { await load(force: true) } }
-                            .buttonStyle(.borderedProminent)
-                    }
-                }
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
             }
-            Section {
-                EmptyView()
-            } footer: {
-                VStack(alignment: .leading, spacing: 6) {
-                    if let errorText {
-                        Text(errorText)
-                    }
-                    Text("校历放在教务处的网站上，只有连校内网才打得开。")
-                }
-            }
+            .refreshable { await load(force: true) }
         }
-        .listStyle(.insetGrouped)
         .navigationTitle("校历")
         .navigationBarTitleDisplayMode(.large)
         .task { await load(force: false) }
-        .refreshable { await load(force: true) }
         .sheet(isPresented: $showsCachedImage) {
             NavigationStack {
                 ScrollView([.horizontal, .vertical]) {
@@ -168,60 +232,50 @@ struct SchoolCalendarView: View {
         let active = !upcoming && (untilEnd ?? -1) >= 0
         let tint: Color = active ? .blue : .indigo
 
-        return Section {
-            VStack(alignment: .leading, spacing: 20) {
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(active ? "当前学期" : upcoming ? "即将开学" : "学期回顾")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(tint)
-                        Text(span.label)
-                            .font(.title2.bold())
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "calendar")
-                        .font(.system(size: 22, weight: .semibold))
+        return VStack(alignment: .leading, spacing: 20) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(active ? "当前学期" : upcoming ? "即将开学" : "学期回顾")
+                        .font(.subheadline.weight(.medium))
                         .foregroundStyle(tint)
-                        .frame(width: 48, height: 48)
-                        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
-                        .accessibilityHidden(true)
+                    Text(span.label)
+                        .font(.title2.bold())
                 }
+                Spacer(minLength: 0)
+                XIconBadge(systemName: "calendar", tint: tint, size: 46)
+            }
 
-                if let days = upcoming ? untilStart : active ? untilEnd : nil {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(upcoming ? "距开学" : "距结课")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        Text("\(days)")
-                            .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                            .monospacedDigit()
-                            .foregroundStyle(tint)
-                        Text("天")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.secondary)
-                    }
-                    .accessibilityElement(children: .combine)
+            if let days = upcoming ? untilStart : active ? untilEnd : nil {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(upcoming ? "距开学" : "距结课")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text("\(days)")
+                        .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(tint)
+                    Text("天")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
                 }
+                .accessibilityElement(children: .combine)
+            }
 
-                VStack(spacing: 10) {
-                    if let progress = semesterProgress(span) {
-                        ProgressView(value: progress)
-                            .tint(tint)
-                            .accessibilityLabel("学期进度")
-                    }
-                    HStack(alignment: .top) {
-                        summaryDate("开学", date: span.start, alignment: .leading)
-                        Spacer(minLength: 16)
-                        summaryDate("结课", date: span.end, alignment: .trailing)
-                    }
+            VStack(spacing: 10) {
+                if let progress = semesterProgress(span) {
+                    ProgressView(value: progress)
+                        .tint(tint)
+                        .accessibilityLabel("学期进度")
+                }
+                HStack(alignment: .top) {
+                    summaryDate("开学", date: span.start, alignment: .leading)
+                    Spacer(minLength: 16)
+                    summaryDate("结课", date: span.end, alignment: .trailing)
                 }
             }
-            .padding(.vertical, 8)
-            .listRowBackground(
-                LinearGradient(colors: [tint.opacity(0.09), Color(uiColor: .secondarySystemGroupedBackground)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-            )
         }
+        .padding(20)
+        .xCard(tint: tint, tintStrength: 0.11, cornerRadius: XRadius.card)
     }
 
     private func summaryDate(_ title: String, date: String, alignment: HorizontalAlignment) -> some View {
@@ -243,36 +297,47 @@ struct SchoolCalendarView: View {
     }
 
     private func calendarIcon(_ symbol: String, tint: Color) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: 18, weight: .semibold))
-            .foregroundStyle(tint)
-            .frame(width: 38, height: 38)
-            .background(tint.opacity(0.11), in: RoundedRectangle(cornerRadius: 11))
-            .accessibilityHidden(true)
+        XIconBadge(systemName: symbol, tint: tint, size: 36)
     }
 
     @ViewBuilder
     private func semestersSection(_ info: CalendarService.Info) -> some View {
-        Section("学期安排") {
-            ForEach(info.semesters, id: \.self) { span in
-                let tint: Color = span == info.semesters.first ? .blue : .indigo
-                HStack(alignment: .top, spacing: 12) {
-                    calendarIcon("book.closed.fill", tint: tint)
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(span.label).font(.headline)
-                        Text("\(dayText(span.start)) — \(dayText(span.end))")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        if let status = semesterStatus(span) {
-                            statusBadge(status.text, tint: status.finished ? .secondary : tint)
-                        }
+        VStack(alignment: .leading, spacing: 14) {
+            XCardHeader(
+                systemName: "book.closed.fill",
+                tint: .blue,
+                title: "学期安排",
+                showsChevron: false
+            )
+
+            VStack(spacing: 0) {
+                ForEach(Array(info.semesters.enumerated()), id: \.element) { idx, span in
+                    if idx > 0 {
+                        Divider()
+                            .opacity(0.65)
+                            .padding(.vertical, 10)
                     }
-                    Spacer(minLength: 0)
+                    let tint: Color = span == info.semesters.first ? .blue : .indigo
+                    HStack(alignment: .top, spacing: 12) {
+                        calendarIcon("book.closed.fill", tint: tint)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(span.label).font(.headline)
+                            Text("\(dayText(span.start)) — \(dayText(span.end))")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                            if let status = semesterStatus(span) {
+                                statusBadge(status.text, tint: status.finished ? .secondary : tint)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .accessibilityElement(children: .combine)
                 }
-                .padding(.vertical, 6)
-                .accessibilityElement(children: .combine)
             }
         }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 18)
+        .xCard(cornerRadius: XRadius.card)
     }
 
     /// 学期状态：还没开学 / 已经开学 N 天 / 学期已结束 N 天
@@ -296,33 +361,50 @@ struct SchoolCalendarView: View {
 
     @ViewBuilder
     private func breaksSection(_ info: CalendarService.Info) -> some View {
-        Section("假期安排") {
-            ForEach(breakRows(info), id: \.title) { row in
-                let winter = row.title == "寒假"
-                let tint: Color = winter ? .teal : .orange
-                HStack(alignment: .top, spacing: 12) {
-                    calendarIcon(winter ? "snowflake" : "sun.max.fill", tint: tint)
-                    VStack(alignment: .leading, spacing: 8) {
-                        ViewThatFits(in: .horizontal) {
-                            HStack(alignment: .firstTextBaseline) {
-                                Text(row.title).font(.headline)
-                                Spacer(minLength: 12)
-                                breakStatus(row, tint: tint)
-                            }
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(row.title).font(.headline)
-                                breakStatus(row, tint: tint)
-                            }
-                        }
-                        Text("\(dayText(row.start)) — \(dayText(row.end))")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+        let rows = breakRows(info)
+        VStack(alignment: .leading, spacing: 14) {
+            XCardHeader(
+                systemName: "sun.max.fill",
+                tint: .orange,
+                title: "假期安排",
+                showsChevron: false
+            )
+
+            VStack(spacing: 0) {
+                ForEach(Array(rows.enumerated()), id: \.element.title) { idx, row in
+                    if idx > 0 {
+                        Divider()
+                            .opacity(0.65)
+                            .padding(.vertical, 10)
                     }
+                    let winter = row.title == "寒假"
+                    let tint: Color = winter ? .teal : .orange
+                    HStack(alignment: .top, spacing: 12) {
+                        calendarIcon(winter ? "snowflake" : "sun.max.fill", tint: tint)
+                        VStack(alignment: .leading, spacing: 8) {
+                            ViewThatFits(in: .horizontal) {
+                                HStack(alignment: .firstTextBaseline) {
+                                    Text(row.title).font(.headline)
+                                    Spacer(minLength: 12)
+                                    breakStatus(row, tint: tint)
+                                }
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text(row.title).font(.headline)
+                                    breakStatus(row, tint: tint)
+                                }
+                            }
+                            Text("\(dayText(row.start)) — \(dayText(row.end))")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
                 }
-                .padding(.vertical, 6)
-                .accessibilityElement(children: .combine)
             }
         }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 18)
+        .xCard(cornerRadius: XRadius.card)
     }
 
     @ViewBuilder
@@ -337,23 +419,42 @@ struct SchoolCalendarView: View {
 
     @ViewBuilder
     private func notesSection(_ info: CalendarService.Info) -> some View {
-        Section {
-            ForEach(info.notes, id: \.self) { note in
-                Label {
-                    Text(note)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                } icon: {
-                    Image(systemName: "text.alignleft")
-                        .font(.subheadline)
-                        .foregroundStyle(.indigo)
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 12) {
+                XCardHeader(
+                    systemName: "text.alignleft",
+                    tint: .indigo,
+                    title: "校历备注",
+                    showsChevron: false
+                )
+
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(info.notes.enumerated()), id: \.offset) { idx, note in
+                        if idx > 0 {
+                            Divider()
+                                .opacity(0.65)
+                                .padding(.vertical, 10)
+                        }
+                        Label {
+                            Text(note)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        } icon: {
+                            Image(systemName: "text.alignleft")
+                                .font(.subheadline)
+                                .foregroundStyle(.indigo)
+                        }
+                    }
                 }
-                .padding(.vertical, 4)
             }
-        } header: {
-            Text("校历备注")
-        } footer: {
+            .padding(.horizontal, 20)
+            .padding(.vertical, 18)
+            .xCard(cornerRadius: XRadius.card)
+
             Text("这一节是从校历图上自动识别出来的文字，可能有识别错误，仅供参考。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
         }
     }
 
@@ -521,49 +622,120 @@ private struct SchoolCalendarCorrectionView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                ForEach($semesters) { $semester in
-                    Section {
-                        TextField("学期名称", text: $semester.label)
-                        DatePicker("开学日期", selection: $semester.start, displayedComponents: .date)
-                        DatePicker("结课日期", selection: $semester.end, displayedComponents: .date)
-                        Button("删除学期", role: .destructive) {
-                            semesters.removeAll { $0.id == semester.id }
+            ZStack(alignment: .top) {
+                Color(.systemGroupedBackground)
+                    .ignoresSafeArea()
+                XAmbientTopGlow(
+                    color: .blue,
+                    secondaryColor: Color.indigo.opacity(0.4),
+                    height: 160
+                )
+
+                ScrollView {
+                    VStack(spacing: 14) {
+                        ForEach($semesters) { $semester in
+                            VStack(alignment: .leading, spacing: 12) {
+                                XCardHeader(
+                                    systemName: "calendar",
+                                    tint: .blue,
+                                    title: semester.label.isEmpty ? "学期" : semester.label,
+                                    showsChevron: false
+                                )
+
+                                TextField("学期名称", text: $semester.label)
+                                Divider().opacity(0.65)
+                                DatePicker("开学日期", selection: $semester.start, displayedComponents: .date)
+                                Divider().opacity(0.65)
+                                DatePicker("结课日期", selection: $semester.end, displayedComponents: .date)
+                                Divider().opacity(0.65)
+                                Button(role: .destructive) {
+                                    semesters.removeAll { $0.id == semester.id }
+                                } label: {
+                                    Label("删除学期", systemImage: "trash")
+                                        .font(.subheadline.weight(.medium))
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 18)
+                            .xCard(cornerRadius: XRadius.card)
+                        }
+
+                        VStack(alignment: .leading, spacing: 8) {
+                            Button {
+                                let start = semesters.map(\.end).max()
+                                    .flatMap { Calendar.current.date(byAdding: .day, value: 1, to: $0) } ?? Date()
+                                let end = Calendar.current.date(byAdding: .day, value: 139, to: start) ?? start
+                                semesters.append(SemesterDraft(label: "第\(semesters.count + 1)学期", start: start, end: end))
+                            } label: {
+                                HStack(spacing: 10) {
+                                    XIconBadge(systemName: "plus", tint: .blue, size: 28)
+                                    Text("添加学期")
+                                        .font(.body.weight(.medium))
+                                        .foregroundStyle(.primary)
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 20)
+                                .padding(.vertical, 14)
+                                .xCard(cornerRadius: XRadius.card)
+                            }
+                            .buttonStyle(XCardPressStyle())
+
+                            Text("假期日期根据学期起止日期自动计算。")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 6)
+                        }
+
+                        VStack(alignment: .leading, spacing: 12) {
+                            XCardHeader(
+                                systemName: "text.alignleft",
+                                tint: .indigo,
+                                title: "校历备注",
+                                showsChevron: false
+                            )
+                            TextEditor(text: $notes)
+                                .frame(minHeight: 120)
+                                .scrollContentBackground(.hidden)
+                                .accessibilityLabel("校历备注")
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 18)
+                        .xCard(cornerRadius: XRadius.card)
+
+                        if let error = correction.validationError {
+                            Label(error, systemImage: "exclamationmark.circle")
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 20)
+                                .padding(.vertical, 14)
+                                .xCard(tint: .red, tintStrength: 0.06, cornerRadius: XRadius.card)
+                        }
+
+                        if let original = CalendarCache.original(), original.imageURL == info.imageURL {
+                            Button {
+                                semesters = original.semesters.map(SemesterDraft.init)
+                                notes = original.notes.joined(separator: "\n")
+                            } label: {
+                                Text("恢复识别结果")
+                                    .font(.body.weight(.medium))
+                                    .foregroundStyle(.blue)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.horizontal, 20)
+                                    .padding(.vertical, 14)
+                                    .xCard(cornerRadius: XRadius.card)
+                            }
+                            .buttonStyle(XCardPressStyle())
                         }
                     }
+                    .frame(maxWidth: 720)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    .padding(.bottom, 28)
                 }
-                Section {
-                    Button {
-                        let start = semesters.map(\.end).max()
-                            .flatMap { Calendar.current.date(byAdding: .day, value: 1, to: $0) } ?? Date()
-                        let end = Calendar.current.date(byAdding: .day, value: 139, to: start) ?? start
-                        semesters.append(SemesterDraft(label: "第\(semesters.count + 1)学期", start: start, end: end))
-                    } label: {
-                        Label("添加学期", systemImage: "plus.circle.fill")
-                    }
-                } footer: {
-                    Text("假期日期根据学期起止日期自动计算。")
-                }
-                Section("校历备注") {
-                    TextEditor(text: $notes)
-                        .frame(minHeight: 120)
-                        .accessibilityLabel("校历备注")
-                }
-                if let error = correction.validationError {
-                    Section {
-                        Label(error, systemImage: "exclamationmark.circle")
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                    }
-                }
-                if let original = CalendarCache.original(), original.imageURL == info.imageURL {
-                    Section {
-                        Button("恢复识别结果") {
-                            semesters = original.semesters.map(SemesterDraft.init)
-                            notes = original.notes.joined(separator: "\n")
-                        }
-                    }
-                }
+                .scrollDismissesKeyboard(.interactively)
             }
             .navigationTitle("手动校正")
             .navigationBarTitleDisplayMode(.inline)
