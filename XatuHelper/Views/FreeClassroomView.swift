@@ -2,7 +2,16 @@ import SwiftUI
 
 struct FreeClassroomView: View {
     @EnvironmentObject var app: AppState
+    @Environment(\.colorScheme) private var colorScheme
     @AppStorage("freeClassroom.lastCampusID") private var lastCampusID = "4"
+
+    private var accentTint: Color {
+        colorScheme == .dark ? .mint : Color(red: 0.0, green: 0.58, blue: 0.53)
+    }
+
+    private var solidTint: Color {
+        Color(red: 0.0, green: 0.58, blue: 0.53)
+    }
 
     @State private var options: FreeClassroomOptions = .fallback
     @State private var selectedCampusID = "4"
@@ -172,15 +181,18 @@ struct FreeClassroomView: View {
             Color(.systemGroupedBackground)
                 .ignoresSafeArea()
 
-            XAmbientTopGlow(color: .teal, secondaryColor: .cyan, height: 220)
+            XAmbientTopGlow(color: .mint, secondaryColor: Color.mint.opacity(0.45), height: 220)
 
             VStack(spacing: 0) {
                 controlHeader
+                    .zIndex(1)
                 resultList
             }
         }
         .navigationTitle("空教室")
         .navigationBarTitleDisplayMode(.inline)
+        .modifier(CourseNativeSearch(text: $searchText, prompt: "筛选教室名称、教学楼或设备配置"))
+        .modifier(CourseSearchToolbarBehavior())
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Menu {
@@ -274,9 +286,6 @@ struct FreeClassroomView: View {
 
     private var controlHeader: some View {
         VStack(spacing: 8) {
-            searchBar
-                .frame(maxWidth: 760)
-                .frame(maxWidth: .infinity)
             campusAndDateRow
             periodStrip
             if showsCustomTimeEditor {
@@ -290,33 +299,8 @@ struct FreeClassroomView: View {
                 buildingStrip
             }
         }
-        .padding(.bottom, 8)
-    }
-
-    private var searchBar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
-                .font(.subheadline)
-            TextField("筛选教室名称、教学楼或设备配置", text: $searchText)
-                .textFieldStyle(.plain)
-                .submitLabel(.search)
-            if !searchText.isEmpty {
-                Button {
-                    searchText = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
-                        .font(.subheadline)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .xCard(cornerRadius: XRadius.callout)
-        .padding(.horizontal, 20)
         .padding(.top, 8)
+        .padding(.bottom, 2)
     }
 
     private var campusAndDateRow: some View {
@@ -470,13 +454,13 @@ struct FreeClassroomView: View {
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
                     .buttonStyle(.borderedProminent)
-                    .tint(.teal)
+                    .tint(solidTint)
                     .controlSize(.small)
                 }
             }
         }
         .padding(16)
-        .xCard(tint: .teal, tintStrength: 0.08, cornerRadius: XRadius.callout)
+        .xCard(tint: accentTint, tintStrength: 0.08, cornerRadius: XRadius.callout)
         .padding(.horizontal, 20)
     }
 
@@ -505,10 +489,10 @@ struct FreeClassroomView: View {
                 .font(.caption2.weight(.semibold))
         }
         .font(.subheadline.weight(.medium))
-        .foregroundStyle(.teal)
+        .foregroundStyle(accentTint)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(Color.teal.opacity(0.12), in: RoundedRectangle(cornerRadius: XRadius.badge, style: .continuous))
+        .background(accentTint.opacity(0.12), in: RoundedRectangle(cornerRadius: XRadius.badge, style: .continuous))
         .fixedSize(horizontal: true, vertical: false)
     }
 
@@ -520,7 +504,7 @@ struct FreeClassroomView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .background(
-                    isSelected ? Color.teal : Color(.secondarySystemGroupedBackground),
+                    isSelected ? solidTint : Color(.secondarySystemGroupedBackground),
                     in: Capsule()
                 )
                 .overlay {
@@ -595,19 +579,21 @@ struct FreeClassroomView: View {
                 }
             }
             .padding(.horizontal, 20)
-            .padding(.top, 4)
+            .padding(.top, 14)
             .padding(.bottom, 24)
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
         }
+        .scrollDismissesKeyboard(.interactively)
         .refreshable {
             await performSearch()
         }
+        .xTopScrollFade(height: 14)
     }
 
     private var emptyStateCard: some View {
         VStack(spacing: 12) {
-            XIconBadge(systemName: "door.left.hand.closed", tint: .teal, size: 52)
+            XIconBadge(systemName: "door.left.hand.closed", tint: accentTint, size: 52)
             Text(hasLocalFilters ? "没有符合筛选条件的空教室" : "当前时段暂无空闲教室")
                 .font(.headline)
                 .foregroundStyle(.primary)
@@ -620,14 +606,14 @@ struct FreeClassroomView: View {
                     clearLocalFilters()
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(.teal)
+                .tint(solidTint)
                 .padding(.top, 4)
             }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 36)
         .padding(.horizontal, 20)
-        .xCard(tint: .teal, tintStrength: 0.06)
+        .xCard(tint: accentTint, tintStrength: 0.06)
     }
 
     private func summaryBanner(result: FreeClassroomSearchResult) -> some View {
@@ -637,7 +623,7 @@ struct FreeClassroomView: View {
                     Text("\(filteredItems.count)")
                         .font(.title2.weight(.bold))
                         .monospacedDigit()
-                        .foregroundStyle(.teal)
+                        .foregroundStyle(accentTint)
                     Text("间空闲教室")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
@@ -678,14 +664,14 @@ struct FreeClassroomView: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 16)
-        .xCard(tint: .teal, tintStrength: 0.10)
+        .xCard(tint: accentTint, tintStrength: 0.10)
     }
 
     private func buildingCard(title: String, items: [FreeClassroom]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             XCardHeader(
                 systemName: "building.2.fill",
-                tint: .teal,
+                tint: accentTint,
                 title: title,
                 trailing: "\(items.count) 间",
                 showsChevron: false
@@ -715,8 +701,8 @@ struct FreeClassroomView: View {
             .font(.caption.weight(.medium))
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(Color.teal.opacity(0.12), in: Capsule())
-            .foregroundStyle(.teal)
+            .background(accentTint.opacity(0.12), in: Capsule())
+            .foregroundStyle(accentTint)
         }
         .buttonStyle(.plain)
     }
@@ -753,10 +739,10 @@ struct FreeClassroomView: View {
                 Text("\(room.capacity) 座")
                     .font(.caption.weight(.semibold))
                     .monospacedDigit()
-                    .foregroundStyle(.teal)
+                    .foregroundStyle(accentTint)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 4)
-                    .background(Color.teal.opacity(0.12), in: Capsule())
+                    .background(accentTint.opacity(0.12), in: Capsule())
                     .fixedSize(horizontal: true, vertical: false)
             }
         }

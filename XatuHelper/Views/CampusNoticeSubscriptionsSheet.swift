@@ -22,7 +22,7 @@ struct CampusNoticeSubscriptionsSheet: View {
                 Color(.systemGroupedBackground)
                     .ignoresSafeArea()
 
-                XAmbientTopGlow(color: .blue, secondaryColor: .indigo, height: 160)
+                XAmbientTopGlow(color: .indigo, secondaryColor: Color.indigo.opacity(0.45), height: 160)
 
                 List {
                     ForEach(CampusNoticeCategory.allCases) { category in
@@ -42,7 +42,7 @@ struct CampusNoticeSubscriptionsSheet: View {
                                             Spacer()
                                             Image(systemName: service.isSubscribed(source.id) ? "checkmark.circle.fill" : "circle")
                                                 .font(.title3)
-                                                .foregroundStyle(service.isSubscribed(source.id) ? Color.blue : Color.secondary.opacity(0.45))
+                                                .foregroundStyle(service.isSubscribed(source.id) ? Color.indigo : Color.secondary.opacity(0.45))
                                         }
                                         .contentShape(Rectangle())
                                     }

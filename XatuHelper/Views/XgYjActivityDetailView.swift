@@ -19,7 +19,7 @@ struct XgYjActivityDetailView: View {
             Color(.systemGroupedBackground)
                 .ignoresSafeArea()
 
-            XAmbientTopGlow(color: .teal, secondaryColor: .mint, height: 220)
+            XAmbientTopGlow(color: .purple, secondaryColor: Color.purple.opacity(0.45), height: 220)
 
             Group {
                 if isLoading && detail == nil {
@@ -54,7 +54,7 @@ struct XgYjActivityDetailView: View {
                                     Task { await load() }
                                 }
                                 .buttonStyle(.borderedProminent)
-                                .tint(.teal)
+                                .tint(.purple)
                                 Button("在网页中打开") {
                                     showsWebFallback = true
                                 }
@@ -146,7 +146,7 @@ struct XgYjActivityDetailView: View {
 
                     HStack(spacing: 8) {
                         if !d.classifyName.isEmpty {
-                            badge(d.classifyName, color: .teal)
+                            badge(d.classifyName, color: .purple)
                         }
                         if !d.hoursText.isEmpty {
                             let unit = service.userInfo?.effectiveHourUnit ?? "学时"
@@ -159,12 +159,12 @@ struct XgYjActivityDetailView: View {
                     }
                 }
                 .padding(20)
-                .xCard(tint: .teal, tintStrength: 0.12)
+                .xCard(tint: .purple, tintStrength: 0.12)
 
                 let rows = activityInfoRows(d)
                 if !rows.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
-                        XCardHeader(systemName: "info.circle.fill", tint: .teal, title: "活动信息", showsChevron: false)
+                        XCardHeader(systemName: "info.circle.fill", tint: .purple, title: "活动信息", showsChevron: false)
 
                         VStack(spacing: 0) {
                             ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
@@ -251,7 +251,7 @@ struct XgYjActivityDetailView: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            .tint(.teal)
+            .tint(.purple)
 
             Button(role: .destructive) {
                 cancelReason = ""
@@ -279,7 +279,7 @@ struct XgYjActivityDetailView: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            .tint(.teal)
+            .tint(.purple)
         } else {
             Button {
                 Task { await performEnroll() }
@@ -296,7 +296,7 @@ struct XgYjActivityDetailView: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            .tint(.teal)
+            .tint(.purple)
             .disabled(actionInFlight)
         }
     }

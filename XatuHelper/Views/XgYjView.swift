@@ -37,7 +37,7 @@ struct XgYjView: View {
             Color(.systemGroupedBackground)
                 .ignoresSafeArea()
 
-            XAmbientTopGlow(color: .teal, secondaryColor: .mint, height: 220)
+            XAmbientTopGlow(color: .purple, secondaryColor: Color.purple.opacity(0.45), height: 220)
 
             Group {
                 if !service.isConfigured {
@@ -103,9 +103,10 @@ struct XgYjView: View {
             .pickerStyle(.segmented)
             .padding(.horizontal, 20)
             .padding(.top, 8)
-            .padding(.bottom, 10)
+            .padding(.bottom, 2)
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
+            .zIndex(1)
 
             tabContent
         }
@@ -122,43 +123,20 @@ struct XgYjView: View {
         case .score:
             scoreList
         case .activities:
-            VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                        .font(.subheadline)
-                    TextField("搜索二课活动", text: $searchText)
-                        .textFieldStyle(.plain)
-                        .submitLabel(.search)
-                        .onSubmit {
-                            Task { await loadActivities() }
-                        }
-                    if !searchText.isEmpty {
-                        Button {
-                            searchText = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                                .font(.subheadline)
-                        }
-                        .buttonStyle(.plain)
+            activityList
+                .modifier(CourseNativeSearch(
+                    text: $searchText,
+                    prompt: "搜索二课活动",
+                    onSubmit: {
+                        Task { await loadActivities() }
+                    }
+                ))
+                .modifier(CourseSearchToolbarBehavior())
+                .onChange(of: searchText) { _, newValue in
+                    if newValue.isEmpty {
+                        Task { await loadActivities() }
                     }
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .xCard(cornerRadius: XRadius.callout)
-                .padding(.horizontal, 20)
-                .padding(.bottom, 10)
-                .frame(maxWidth: 760)
-                .frame(maxWidth: .infinity)
-
-                activityList
-            }
-            .onChange(of: searchText) { _, newValue in
-                if newValue.isEmpty {
-                    Task { await loadActivities() }
-                }
-            }
         case .mine:
             myActivityList
         case .waitSign:
@@ -264,7 +242,7 @@ struct XgYjView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 14) {
-                    XCardHeader(systemName: "square.grid.2x2.fill", tint: .teal, title: "常用功能", showsChevron: false)
+                    XCardHeader(systemName: "square.grid.2x2.fill", tint: .purple, title: "常用功能", showsChevron: false)
 
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 14) {
                         ForEach(quickModules) { module in
@@ -347,7 +325,7 @@ struct XgYjView: View {
                 .xCard()
             }
             .padding(.horizontal, 20)
-            .padding(.top, 4)
+            .padding(.top, 16)
             .padding(.bottom, 24)
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
@@ -355,11 +333,12 @@ struct XgYjView: View {
         .refreshable {
             await loadHome()
         }
+        .xTopScrollFade()
     }
 
     private func userProfileCard(_ info: XgYjUserInfo) -> some View {
         HStack(spacing: 14) {
-            XIconBadge(systemName: "person.fill", tint: .teal, size: 46)
+            XIconBadge(systemName: "person.fill", tint: .purple, size: 46)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(info.name.isEmpty ? (service.account ?? "同学") : info.name)
@@ -376,7 +355,7 @@ struct XgYjView: View {
             Spacer(minLength: 0)
         }
         .padding(20)
-        .xCard(tint: .teal, tintStrength: 0.12)
+        .xCard(tint: .purple, tintStrength: 0.12)
     }
 
     private var scoreList: some View {
@@ -391,7 +370,7 @@ struct XgYjView: View {
                 }
 
                 HStack(alignment: .top, spacing: 12) {
-                    XIconBadge(systemName: "info", tint: .teal, size: 28)
+                    XIconBadge(systemName: "info", tint: .purple, size: 28)
 
                     Text("毕业必修要求的是教务系统的「第二课堂（创新创业）学分」，而非西工印迹里的学分/学时。「西工印迹」是校团委用于记录二课活动、生成第二课堂成绩单及统计综测分的平台。")
                         .font(.footnote)
@@ -401,12 +380,12 @@ struct XgYjView: View {
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .xCard(tint: .teal, tintStrength: 0.08, cornerRadius: XRadius.callout)
+                .xCard(tint: .purple, tintStrength: 0.08, cornerRadius: XRadius.callout)
 
                 if let summary {
                     let unit = service.userInfo?.effectiveHourUnit ?? "学时"
                     VStack(alignment: .leading, spacing: 14) {
-                        XCardHeader(systemName: "chart.bar.fill", tint: .teal, title: "学分概览", showsChevron: false)
+                        XCardHeader(systemName: "chart.bar.fill", tint: .purple, title: "学分概览", showsChevron: false)
 
                         HStack(alignment: .bottom) {
                             VStack(alignment: .leading, spacing: 3) {
@@ -416,7 +395,7 @@ struct XgYjView: View {
                                 Text(summary.totalScore)
                                     .font(.system(size: 34, weight: .bold, design: .rounded))
                                     .monospacedDigit()
-                                    .foregroundStyle(.teal)
+                                    .foregroundStyle(.purple)
                             }
                             Spacer()
                             if !summary.requiredScore.isEmpty {
@@ -460,7 +439,7 @@ struct XgYjView: View {
                                         }
                                         if item.target > 0 {
                                             ProgressView(value: min(1.0, max(0.0, item.earned / item.target)))
-                                                .tint(item.isQualified ? .green : .teal)
+                                                .tint(item.isQualified ? .green : .purple)
                                         }
                                     }
                                     .padding(.vertical, 10)
@@ -487,7 +466,7 @@ struct XgYjView: View {
                                         }
                                         if module.target > 0 {
                                             ProgressView(value: min(1.0, max(0.0, module.earned / module.target)))
-                                                .tint(module.earned >= module.target ? .green : .teal)
+                                                .tint(module.earned >= module.target ? .green : .purple)
                                         }
                                     }
                                     .padding(.vertical, 10)
@@ -500,7 +479,7 @@ struct XgYjView: View {
                         }
                     }
                     .padding(20)
-                    .xCard(tint: .teal, tintStrength: 0.12)
+                    .xCard(tint: .purple, tintStrength: 0.12)
                 } else if isLoading {
                     loadingCard("正在加载二课成绩…")
                 }
@@ -509,7 +488,7 @@ struct XgYjView: View {
                     webRoute = WebDestination(title: "二课成绩单", url: "https://win.9xueqi.com/#/scoreReport")
                 } label: {
                     HStack(spacing: 12) {
-                        XIconBadge(systemName: "safari.fill", tint: .teal, size: 32)
+                        XIconBadge(systemName: "safari.fill", tint: .purple, size: 32)
                         Text("在网页中查看完整成绩单")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.primary)
@@ -524,7 +503,7 @@ struct XgYjView: View {
                 .buttonStyle(XCardPressStyle())
             }
             .padding(.horizontal, 20)
-            .padding(.top, 4)
+            .padding(.top, 16)
             .padding(.bottom, 24)
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
@@ -532,6 +511,7 @@ struct XgYjView: View {
         .refreshable {
             await loadScores()
         }
+        .xTopScrollFade()
     }
 
     private var activityList: some View {
@@ -546,7 +526,7 @@ struct XgYjView: View {
                     } else {
                         emptyCard(
                             icon: "calendar.badge.exclamationmark",
-                            tint: .teal,
+                            tint: .purple,
                             title: "暂无活动",
                             message: "稍后再来查看，或换个关键词搜索"
                         )
@@ -570,14 +550,16 @@ struct XgYjView: View {
                 }
             }
             .padding(.horizontal, 20)
-            .padding(.top, 2)
+            .padding(.top, 16)
             .padding(.bottom, 24)
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
         }
+        .scrollDismissesKeyboard(.interactively)
         .refreshable {
             await loadActivities()
         }
+        .xTopScrollFade()
     }
 
     private var myActivityList: some View {
@@ -616,7 +598,7 @@ struct XgYjView: View {
                 }
             }
             .padding(.horizontal, 20)
-            .padding(.top, 4)
+            .padding(.top, 16)
             .padding(.bottom, 24)
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
@@ -624,6 +606,7 @@ struct XgYjView: View {
         .refreshable {
             await loadMyActivities()
         }
+        .xTopScrollFade()
     }
 
     private var waitSignList: some View {
@@ -694,7 +677,7 @@ struct XgYjView: View {
                 }
             }
             .padding(.horizontal, 20)
-            .padding(.top, 4)
+            .padding(.top, 16)
             .padding(.bottom, 24)
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
@@ -702,6 +685,7 @@ struct XgYjView: View {
         .refreshable {
             await loadWaitSign()
         }
+        .xTopScrollFade()
     }
 
     private func activityRow(_ item: XgYjActivityItem) -> some View {
@@ -733,7 +717,7 @@ struct XgYjView: View {
                 }
                 if !item.hoursText.isEmpty {
                     Text("\(item.hoursText) \(service.userInfo?.effectiveHourUnit ?? "学时")")
-                        .foregroundStyle(.teal)
+                        .foregroundStyle(.purple)
                         .fontWeight(.medium)
                 }
                 if !item.organizerName.isEmpty {
@@ -929,7 +913,7 @@ private struct XgYjLoginView: View {
         ScrollView {
             VStack(spacing: 14) {
                 VStack(spacing: 12) {
-                    XIconBadge(systemName: "leaf.fill", tint: .teal, size: 52)
+                    XIconBadge(systemName: "leaf.fill", tint: .purple, size: 52)
 
                     Text("登录西工印迹（第二课堂）")
                         .font(.title3.weight(.bold))
@@ -943,10 +927,10 @@ private struct XgYjLoginView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 26)
                 .padding(.horizontal, 20)
-                .xCard(tint: .teal, tintStrength: 0.12)
+                .xCard(tint: .purple, tintStrength: 0.12)
 
                 VStack(alignment: .leading, spacing: 12) {
-                    XCardHeader(systemName: "person.badge.key.fill", tint: .teal, title: "账号信息", showsChevron: false)
+                    XCardHeader(systemName: "person.badge.key.fill", tint: .purple, title: "账号信息", showsChevron: false)
 
                     VStack(spacing: 0) {
                         HStack(spacing: 10) {
@@ -1003,7 +987,7 @@ private struct XgYjLoginView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                .tint(.teal)
+                .tint(.purple)
                 .disabled(isSubmitting || account.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty)
 
                 Button {

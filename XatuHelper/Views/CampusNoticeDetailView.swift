@@ -15,7 +15,7 @@ struct CampusNoticeDetailView: View {
             Color(.systemGroupedBackground)
                 .ignoresSafeArea()
 
-            XAmbientTopGlow(color: .blue, secondaryColor: .indigo, height: 200)
+            XAmbientTopGlow(color: .indigo, secondaryColor: Color.indigo.opacity(0.45), height: 200)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -97,8 +97,8 @@ struct CampusNoticeDetailView: View {
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(Color.blue.opacity(0.12), in: Capsule())
-                    .foregroundStyle(.blue)
+                    .background(Color.indigo.opacity(0.12), in: Capsule())
+                    .foregroundStyle(.indigo)
 
                 Text(item.publishedDate)
                     .font(.caption)
@@ -109,7 +109,7 @@ struct CampusNoticeDetailView: View {
             }
         }
         .padding(20)
-        .xCard(tint: .blue, tintStrength: 0.10)
+        .xCard(tint: .indigo, tintStrength: 0.10)
     }
 
     @ViewBuilder
@@ -189,7 +189,7 @@ struct CampusNoticeDetailView: View {
             }
         } label: {
             HStack(spacing: 12) {
-                XIconBadge(systemName: attachmentIcon(for: ext), tint: .blue, size: 36)
+                XIconBadge(systemName: attachmentIcon(for: ext), tint: .indigo, size: 36)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
@@ -204,7 +204,7 @@ struct CampusNoticeDetailView: View {
 
                 Spacer(minLength: 8)
                 Image(systemName: "arrow.down.circle")
-                    .foregroundStyle(.blue)
+                    .foregroundStyle(.indigo)
             }
             .padding(12)
             .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
@@ -260,10 +260,11 @@ struct CampusNoticeDetailView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(.indigo)
             }
         }
         .padding(20)
-        .xCard(tint: .blue, tintStrength: 0.06)
+        .xCard(tint: .indigo, tintStrength: 0.06)
     }
 
     private func load(forceRefresh: Bool = false) async {

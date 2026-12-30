@@ -19,7 +19,7 @@ struct LibraryBookDetailView: View {
             Color(.systemGroupedBackground)
                 .ignoresSafeArea()
 
-            XAmbientTopGlow(color: .indigo, secondaryColor: .blue, height: 220)
+            XAmbientTopGlow(color: .blue, secondaryColor: Color.blue.opacity(0.45), height: 220)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -47,7 +47,7 @@ struct LibraryBookDetailView: View {
                                 Task { await loadData() }
                             }
                             .buttonStyle(.borderedProminent)
-                            .tint(.indigo)
+                            .tint(.blue)
                             .padding(.top, 4)
                         }
                         .frame(maxWidth: .infinity)
@@ -95,7 +95,7 @@ struct LibraryBookDetailView: View {
         VStack(alignment: .leading, spacing: 12) {
             XCardHeader(
                 systemName: "book.fill",
-                tint: .indigo,
+                tint: .blue,
                 title: "馆藏书目",
                 trailing: "可借 \(availableCount) / \(holdings.count)",
                 showsChevron: false
@@ -154,7 +154,7 @@ struct LibraryBookDetailView: View {
             }
         }
         .padding(20)
-        .xCard(tint: .indigo, tintStrength: 0.12)
+        .xCard(tint: .blue, tintStrength: 0.12)
     }
 
     private var holdingsSection: some View {

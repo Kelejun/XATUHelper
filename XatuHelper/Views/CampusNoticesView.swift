@@ -48,12 +48,12 @@ struct CampusNoticesView: View {
             Color(.systemGroupedBackground)
                 .ignoresSafeArea()
 
-            XAmbientTopGlow(color: .blue, secondaryColor: .indigo, height: 220)
+            XAmbientTopGlow(color: .indigo, secondaryColor: Color.indigo.opacity(0.45), height: 220)
 
             if service.subscribedSourceIDs.isEmpty {
                 ScrollView {
                     VStack(spacing: 14) {
-                        XIconBadge(systemName: "newspaper.fill", tint: .blue, size: 52)
+                        XIconBadge(systemName: "newspaper.fill", tint: .indigo, size: 52)
                         Text("还没有订阅通知源")
                             .font(.headline)
                             .foregroundStyle(.primary)
@@ -68,12 +68,13 @@ struct CampusNoticesView: View {
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                         .buttonStyle(.borderedProminent)
+                        .tint(.indigo)
                         .padding(.top, 4)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 40)
                     .padding(.horizontal, 20)
-                    .xCard(tint: .blue, tintStrength: 0.10)
+                    .xCard(tint: .indigo, tintStrength: 0.10)
                     .padding(.horizontal, 20)
                     .padding(.top, 40)
                     .frame(maxWidth: 760)
@@ -81,9 +82,6 @@ struct CampusNoticesView: View {
                 }
             } else {
                 VStack(spacing: 0) {
-                    searchBar
-                        .frame(maxWidth: 760)
-                        .frame(maxWidth: .infinity)
                     filterStrip
 
                     ScrollView {
@@ -94,7 +92,7 @@ struct CampusNoticesView: View {
 
                             if filteredItems.isEmpty && !service.isRefreshing {
                                 VStack(spacing: 12) {
-                                    XIconBadge(systemName: "tray.fill", tint: .blue, size: 52)
+                                    XIconBadge(systemName: "tray.fill", tint: .indigo, size: 52)
                                     Text(searchText.isEmpty ? "暂无通知" : "没有匹配的通知")
                                         .font(.headline)
                                         .foregroundStyle(.primary)
@@ -107,6 +105,7 @@ struct CampusNoticesView: View {
                                             selectedFilter = .all
                                         }
                                         .buttonStyle(.borderedProminent)
+                                        .tint(.indigo)
                                         .padding(.top, 4)
                                     } else {
                                         Button("刷新") {
@@ -119,7 +118,7 @@ struct CampusNoticesView: View {
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 36)
                                 .padding(.horizontal, 20)
-                                .xCard(tint: .blue, tintStrength: 0.06)
+                                .xCard(tint: .indigo, tintStrength: 0.06)
                             } else {
                                 ForEach(filteredItems) { item in
                                     NavigationLink {
@@ -138,15 +137,19 @@ struct CampusNoticesView: View {
                             }
                         }
                         .padding(.horizontal, 20)
-                        .padding(.top, 4)
+                        .padding(.top, 14)
                         .padding(.bottom, 24)
                         .frame(maxWidth: 760)
                         .frame(maxWidth: .infinity)
                     }
+                    .scrollDismissesKeyboard(.interactively)
                     .refreshable {
                         await service.refresh()
                     }
+                    .xTopScrollFade(height: 14)
                 }
+                .modifier(CourseNativeSearch(text: $searchText, prompt: "搜索标题或发布单位"))
+                .modifier(CourseSearchToolbarBehavior())
             }
         }
         .navigationTitle("通知公告")
@@ -180,33 +183,6 @@ struct CampusNoticesView: View {
         }
     }
 
-    private var searchBar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
-                .font(.subheadline)
-            TextField("搜索标题或发布单位", text: $searchText)
-                .textFieldStyle(.plain)
-                .submitLabel(.search)
-            if !searchText.isEmpty {
-                Button {
-                    searchText = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
-                        .font(.subheadline)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .xCard(cornerRadius: XRadius.callout)
-        .padding(.horizontal, 20)
-        .padding(.top, 8)
-        .padding(.bottom, 4)
-    }
-
     private var filterStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
@@ -229,9 +205,11 @@ struct CampusNoticesView: View {
                 }
             }
             .padding(.horizontal, 20)
-            .padding(.vertical, 8)
+            .padding(.top, 8)
+            .padding(.bottom, 2)
         }
         .fixedSize(horizontal: false, vertical: true)
+        .zIndex(1)
     }
 
     private var failureBannerSection: some View {
@@ -257,7 +235,7 @@ struct CampusNoticesView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .background(
-                    isSelected ? Color.blue : Color(.secondarySystemGroupedBackground),
+                    isSelected ? Color.indigo : Color(.secondarySystemGroupedBackground),
                     in: Capsule()
                 )
                 .overlay {
@@ -284,7 +262,7 @@ struct CampusNoticesView: View {
                 } else {
                     Text("加载更早通知")
                         .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(.indigo)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -306,7 +284,7 @@ struct CampusNoticesView: View {
                 HStack(alignment: .top, spacing: 7) {
                     if !isRead {
                         Circle()
-                            .fill(Color.blue)
+                            .fill(Color.indigo)
                             .frame(width: 6, height: 6)
                             .padding(.top, 6)
                     }
@@ -322,8 +300,8 @@ struct CampusNoticesView: View {
                         .font(.caption2.weight(.semibold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(Color.blue.opacity(isRead ? 0.08 : 0.12), in: Capsule())
-                        .foregroundStyle(isRead ? Color.secondary : Color.blue)
+                        .background(Color.indigo.opacity(isRead ? 0.08 : 0.12), in: Capsule())
+                        .foregroundStyle(isRead ? Color.secondary : Color.indigo)
 
                     Text(item.publishedDate)
                         .font(.caption)
@@ -346,7 +324,7 @@ struct CampusNoticesView: View {
             }
         }
         .padding(16)
-        .xCard(tint: isRead ? nil : .blue, tintStrength: 0.05, cornerRadius: XRadius.callout)
+        .xCard(tint: isRead ? nil : .indigo, tintStrength: 0.05, cornerRadius: XRadius.callout)
     }
 
     private func openSubscriptions() {

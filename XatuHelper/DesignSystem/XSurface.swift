@@ -226,3 +226,33 @@ struct XAmbientTopGlow: View {
         .allowsHitTesting(false)
     }
 }
+
+/// 滚动区域顶部渐隐遮罩，软化固定头部与滚动内容之间的边界
+struct XTopScrollFadeModifier: ViewModifier {
+    var height: CGFloat = 16
+
+    func body(content: Content) -> some View {
+        content.mask {
+            VStack(spacing: 0) {
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0),
+                        .init(color: .black.opacity(0.65), location: 0.55),
+                        .init(color: .black, location: 1)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: height)
+                Color.black
+            }
+            .ignoresSafeArea(edges: .bottom)
+        }
+    }
+}
+
+extension View {
+    func xTopScrollFade(height: CGFloat = 16) -> some View {
+        modifier(XTopScrollFadeModifier(height: height))
+    }
+}
