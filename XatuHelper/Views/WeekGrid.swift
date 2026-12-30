@@ -334,14 +334,22 @@ struct WeekGrid: View {
                             .layoutPriority(1)
                     }
                     if height >= rowHeight * 1.25, !block.room.isEmpty {
-                        Text(verbatim: Self.wrappableText(block.shortRoom))
-                            .font(.system(size: dayWidth >= 90 ? 11 : 9.5))
-                            .lineLimit(height >= rowHeight * 2.2 ? 3 : 2)
-                            .multilineTextAlignment(.leading)
-                            .minimumScaleFactor(0.8)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .layoutPriority(1)
-                            .accessibilityLabel(Text(verbatim: block.shortRoom))
+                        if Self.shouldWrapRoom(block.shortRoom, columnWidth: dayWidth) {
+                            Text(verbatim: Self.wrappableText(block.shortRoom))
+                                .font(.system(size: dayWidth >= 90 ? 11 : 9))
+                                .lineLimit(height >= rowHeight * 2.2 ? 3 : 2)
+                                .multilineTextAlignment(.leading)
+                                .minimumScaleFactor(0.8)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .layoutPriority(1)
+                                .accessibilityLabel(Text(verbatim: block.shortRoom))
+                        } else {
+                            Text(verbatim: block.shortRoom)
+                                .font(.system(size: dayWidth >= 90 ? 11 : 9))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.72)
+                                .layoutPriority(1)
+                        }
                     }
                 }
                 .padding(.vertical, dayWidth >= 90 ? 7 : 3)
@@ -523,9 +531,14 @@ struct WeekGrid: View {
         }
     }
 
+    static func shouldWrapRoom(_ raw: String, columnWidth: CGFloat) -> Bool {
+        let weightedWidth = raw.unicodeScalars.reduce(0) { $0 + ($1.isASCII ? 1 : 2) }
+        return weightedWidth > (columnWidth >= 90 ? 14 : 8)
+    }
+
     static func wrappableText(_ raw: String) -> String {
         raw.replacingOccurrences(
-            of: #"(?<=\p{Han})(?=\p{Han})|(?<=[-/])"#,
+            of: #"(?<=\p{Han})(?=\p{Han})|(?<=\p{Han})(?=[0-9A-Za-z])|(?<=[-/])"#,
             with: "\u{200B}",
             options: .regularExpression
         )

@@ -156,13 +156,21 @@ struct DualWeekGrid: View {
                         Spacer(minLength: 0)
 
                         if item.span >= 2, !block.room.isEmpty {
-                            Text(verbatim: WeekGrid.wrappableText(block.shortRoom))
-                                .font(.system(size: 8.5))
-                                .foregroundStyle(tint.opacity(0.85))
-                                .lineLimit(item.span >= 3 ? 3 : 2)
-                                .multilineTextAlignment(.leading)
-                                .minimumScaleFactor(0.8)
-                                .accessibilityLabel(Text(verbatim: block.shortRoom))
+                            if WeekGrid.shouldWrapRoom(block.shortRoom, columnWidth: width) {
+                                Text(verbatim: WeekGrid.wrappableText(block.shortRoom))
+                                    .font(.system(size: 8.5))
+                                    .foregroundStyle(tint.opacity(0.85))
+                                    .lineLimit(item.span >= 3 ? 3 : 2)
+                                    .multilineTextAlignment(.leading)
+                                    .minimumScaleFactor(0.8)
+                                    .accessibilityLabel(Text(verbatim: block.shortRoom))
+                            } else {
+                                Text(verbatim: block.shortRoom)
+                                    .font(.system(size: 8.5))
+                                    .foregroundStyle(tint.opacity(0.85))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.72)
+                            }
                         }
                     }
                 }
@@ -216,12 +224,19 @@ struct DualWeekGrid: View {
                                     .foregroundStyle(.secondary)
                             }
                             if item.span >= 2, !block.room.isEmpty {
-                                Text(verbatim: WeekGrid.wrappableText(block.shortRoom))
-                                    .font(.system(size: width >= 90 ? 11 : 9))
-                                    .lineLimit(width >= 90 && item.span >= 3 ? 3 : 2)
-                                    .multilineTextAlignment(.leading)
-                                    .minimumScaleFactor(0.8)
-                                    .accessibilityLabel(Text(verbatim: block.shortRoom))
+                                if WeekGrid.shouldWrapRoom(block.shortRoom, columnWidth: width) {
+                                    Text(verbatim: WeekGrid.wrappableText(block.shortRoom))
+                                        .font(.system(size: width >= 90 ? 11 : 9))
+                                        .lineLimit(width >= 90 && item.span >= 3 ? 3 : 2)
+                                        .multilineTextAlignment(.leading)
+                                        .minimumScaleFactor(0.8)
+                                        .accessibilityLabel(Text(verbatim: block.shortRoom))
+                                } else {
+                                    Text(verbatim: block.shortRoom)
+                                        .font(.system(size: width >= 90 ? 11 : 9))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.72)
+                                }
                             }
                         }
                     }
