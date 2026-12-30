@@ -121,8 +121,9 @@ struct ScheduleItemEditorSheet: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let item = currentItem {
+                if let item = currentItem, !isEditing {
                     detailView(for: item)
+                        .transition(.opacity)
                         .navigationTitle(detailTitleText(for: item))
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
@@ -143,39 +144,21 @@ struct ScheduleItemEditorSheet: View {
                                 .accessibilityLabel("编辑")
                             }
                         }
-                        .navigationDestination(isPresented: $isEditing) {
-                            editorForm
-                                .navigationTitle("编辑\(kind.label)")
-                                .navigationBarTitleDisplayMode(.inline)
-                                .navigationBarBackButtonHidden(true)
-                                .toolbar {
-                                    ToolbarItem(placement: .cancellationAction) {
-                                        Button {
-                                            isEditing = false
-                                        } label: {
-                                            Image(systemName: "xmark")
-                                        }
-                                        .accessibilityLabel("取消")
-                                    }
-                                    ToolbarItem(placement: .confirmationAction) {
-                                        Button {
-                                            save()
-                                        } label: {
-                                            Image(systemName: "checkmark")
-                                        }
-                                        .disabled(!canSave)
-                                        .accessibilityLabel("保存")
-                                    }
-                                }
-                        }
                 } else {
                     editorForm
-                        .navigationTitle("添加\(kind.label)")
+                        .transition(.opacity)
+                        .navigationTitle(editingItem == nil ? "添加\(kind.label)" : "编辑\(kind.label)")
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) {
                                 Button {
-                                    dismiss()
+                                    if editingItem != nil {
+                                        withAnimation(.snappy(duration: 0.24)) {
+                                            isEditing = false
+                                        }
+                                    } else {
+                                        dismiss()
+                                    }
                                 } label: {
                                     Image(systemName: "xmark")
                                 }
@@ -233,9 +216,8 @@ struct ScheduleItemEditorSheet: View {
         let canPostpone = item.kind.isDeadlineBased && !item.isCompleted && item.resolvedDeadline != nil
 
         ZStack(alignment: .top) {
-            Color(.systemGroupedBackground)
-                .ignoresSafeArea()
             XAmbientTopGlow(color: accent, secondaryColor: accent.opacity(0.45), height: 200)
+                .opacity(0.75)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -637,9 +619,9 @@ struct ScheduleItemEditorSheet: View {
         if let item = currentItem {
             loadFormState(from: item)
         }
-        isEditing = true
-        withAnimation(.easeOut(duration: 0.22)) {
+        withAnimation(.snappy(duration: 0.26)) {
             selectedDetent = .large
+            isEditing = true
         }
     }
 
@@ -930,11 +912,8 @@ struct ScheduleItemEditorSheet: View {
             .padding(.bottom, 28)
         }
         .background {
-            ZStack(alignment: .top) {
-                Color(.systemGroupedBackground)
-                    .ignoresSafeArea()
-                XAmbientTopGlow(color: accent, secondaryColor: accent.opacity(0.45), height: 150)
-            }
+            XAmbientTopGlow(color: accent, secondaryColor: accent.opacity(0.45), height: 150)
+                .opacity(0.75)
         }
         .scrollDismissesKeyboard(.interactively)
     }
@@ -1277,7 +1256,9 @@ struct ScheduleItemEditorSheet: View {
         }
         onSaved?()
         if editingItem != nil {
-            isEditing = false
+            withAnimation(.snappy(duration: 0.24)) {
+                isEditing = false
+            }
         } else {
             dismiss()
         }

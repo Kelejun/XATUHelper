@@ -228,5 +228,6 @@ struct XAmbientTopGlow: View {
         .frame(height: height)
         .frame(maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea()
+        .allowsHitTesting(false)
     }
 }

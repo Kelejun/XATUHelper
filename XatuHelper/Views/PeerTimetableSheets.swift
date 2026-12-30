@@ -45,9 +45,8 @@ struct PeerSelectorSheet: View {
     var body: some View {
         NavigationStack {
             ZStack(alignment: .top) {
-                Color(.systemGroupedBackground)
-                    .ignoresSafeArea()
                 XAmbientTopGlow(height: 160)
+                    .opacity(0.75)
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
@@ -494,11 +493,8 @@ struct PeerImportConfirmSheet: View {
             }
             .scrollContentBackground(.hidden)
             .background {
-                ZStack(alignment: .top) {
-                    Color(.systemGroupedBackground)
-                        .ignoresSafeArea()
-                    XAmbientTopGlow(height: 150)
-                }
+                XAmbientTopGlow(height: 150)
+                    .opacity(0.75)
             }
             .navigationTitle(targetExistingPeer == nil ? "导入好友课表" : "更新好友课表")
             .navigationBarTitleDisplayMode(.inline)
@@ -594,11 +590,8 @@ struct PeerEditSheet: View {
             }
             .scrollContentBackground(.hidden)
             .background {
-                ZStack(alignment: .top) {
-                    Color(.systemGroupedBackground)
-                        .ignoresSafeArea()
-                    XAmbientTopGlow(height: 150)
-                }
+                XAmbientTopGlow(height: 150)
+                    .opacity(0.75)
             }
             .navigationTitle("编辑成员")
             .navigationBarTitleDisplayMode(.inline)
@@ -632,9 +625,8 @@ struct DualSlotDetailSheet: View {
     var body: some View {
         NavigationStack {
             ZStack(alignment: .top) {
-                Color(.systemGroupedBackground)
-                    .ignoresSafeArea()
                 XAmbientTopGlow(height: 160)
+                    .opacity(0.75)
 
                 ScrollView {
                     VStack(spacing: 14) {
@@ -761,9 +753,8 @@ struct GroupSlotDetailSheet: View {
     var body: some View {
         NavigationStack {
             ZStack(alignment: .top) {
-                Color(.systemGroupedBackground)
-                    .ignoresSafeArea()
                 XAmbientTopGlow(color: run.isAllFree ? .green : Color.accentColor, height: 160)
+                    .opacity(0.75)
 
                 ScrollView {
                     VStack(spacing: 14) {
@@ -976,11 +967,8 @@ struct CommonFreeSlotsSheet: View {
             }
             .scrollContentBackground(.hidden)
             .background {
-                ZStack(alignment: .top) {
-                    Color(.systemGroupedBackground)
-                        .ignoresSafeArea()
-                    XAmbientTopGlow(color: .green, height: 150)
-                }
+                XAmbientTopGlow(color: .green, height: 150)
+                    .opacity(0.75)
             }
             .navigationTitle("第 \(week) 周共同空课")
             .navigationBarTitleDisplayMode(.inline)

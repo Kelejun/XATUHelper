@@ -863,9 +863,8 @@ struct CourseDetailSheet: View {
         let heroTint = selection.blocks.first.map(CoursePalette.color(for:)) ?? Color.accentColor
         NavigationStack {
             ZStack(alignment: .top) {
-                Color(.systemGroupedBackground)
-                    .ignoresSafeArea()
                 XAmbientTopGlow(color: heroTint, secondaryColor: heroTint.opacity(0.45), height: 180)
+                    .opacity(0.75)
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
