@@ -163,6 +163,13 @@ struct UniversalImportSheet: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background {
+                ZStack {
+                    Color(.systemGroupedBackground).ignoresSafeArea()
+                    XAmbientTopGlow(color: .blue, secondaryColor: .cyan, height: 180)
+                }
+            }
             .navigationTitle("导入课表")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(
@@ -347,6 +354,13 @@ private struct SchoolAdapterPickerView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background {
+            ZStack {
+                Color(.systemGroupedBackground).ignoresSafeArea()
+                XAmbientTopGlow(color: .blue, secondaryColor: .cyan, height: 180)
+            }
+        }
         .navigationTitle(school.name)
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -435,6 +449,13 @@ private struct CustomPortalSetupView: View {
                     }
                 }
                 .buttonStyle(.plain)
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background {
+            ZStack {
+                Color(.systemGroupedBackground).ignoresSafeArea()
+                XAmbientTopGlow(color: .blue, secondaryColor: .indigo, height: 180)
             }
         }
         .navigationTitle("自定义教务导入")
@@ -790,6 +811,11 @@ private struct BridgeSelectionSheet: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background {
+                XAmbientTopGlow(color: .blue, secondaryColor: .cyan, height: 180)
+                    .opacity(0.75)
+            }
             .navigationTitle(request.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -849,6 +875,11 @@ private struct BridgePromptSheet: View {
                             .foregroundStyle(.red)
                     }
                 }
+            }
+            .scrollContentBackground(.hidden)
+            .background {
+                XAmbientTopGlow(color: .blue, secondaryColor: .cyan, height: 180)
+                    .opacity(0.75)
             }
             .navigationTitle(request.title)
             .navigationBarTitleDisplayMode(.inline)
@@ -922,6 +953,11 @@ private struct UniversalTermPickerSheet: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background {
+                XAmbientTopGlow(color: .blue, secondaryColor: .cyan, height: 180)
+                    .opacity(0.75)
+            }
             .navigationTitle("选择学期")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1069,6 +1105,12 @@ private struct AIImportSetupView: View {
                 .padding(.bottom, 10)
             }
             .background(.bar)
+        }
+        .background {
+            ZStack {
+                Color(.systemGroupedBackground).ignoresSafeArea()
+                XAmbientTopGlow(color: .indigo, secondaryColor: .blue, height: 180)
+            }
         }
         .navigationTitle("AI 识图导入")
         .navigationBarTitleDisplayMode(.inline)
@@ -1261,6 +1303,13 @@ private struct UniversalImportPreviewView: View {
         .onAppear {
             if app.occurrences.isEmpty {
                 importMode = .overwriteCurrent
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background {
+            ZStack {
+                Color(.systemGroupedBackground).ignoresSafeArea()
+                XAmbientTopGlow(color: .blue, secondaryColor: .cyan, height: 180)
             }
         }
         .navigationTitle("确认导入")
@@ -1462,6 +1511,12 @@ private struct SupplementAIInputView: View {
                 .padding(.bottom, 10)
             }
             .background(.bar)
+        }
+        .background {
+            ZStack {
+                Color(.systemGroupedBackground).ignoresSafeArea()
+                XAmbientTopGlow(color: .indigo, secondaryColor: .blue, height: 180)
+            }
         }
         .navigationTitle("AI 批量导入课程")
         .navigationBarTitleDisplayMode(.inline)
@@ -1690,6 +1745,12 @@ private struct SupplementAIPreviewView: View {
                 .padding(.bottom, 10)
             }
             .background(.bar)
+        }
+        .background {
+            ZStack {
+                Color(.systemGroupedBackground).ignoresSafeArea()
+                XAmbientTopGlow(color: .blue, secondaryColor: .indigo, height: 180)
+            }
         }
         .navigationTitle("确认叠加课程")
         .navigationBarTitleDisplayMode(.inline)

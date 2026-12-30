@@ -39,6 +39,7 @@ struct ReminderPreviewData {
         let simulated: Bool
     }
     let before: WatchSnapshot.Lesson?
+    let beforeSimulated: Bool
     let preparation: CourseActivitySlot?
     let between: CourseActivitySlot?
     let during: CourseActivitySlot?
@@ -64,7 +65,7 @@ struct ReminderPreviewData {
          scheduleDeadlines: [DeadlineInput] = [], scheduleEvents: [EventInput] = [],
          sampleIndex: UInt64, now: Date = Date()) {
         let lessons = snapshot.lessons
-        before = snapshot.nextLesson(at: now) ?? snapshot.currentLesson(at: now) ?? lessons.last
+        let realBefore = snapshot.nextLesson(at: now) ?? snapshot.currentLesson(at: now) ?? lessons.last
         let ordered = lessons.sorted { $0.start < $1.start }
         var preparationSlots = [CourseActivitySlot]()
         var previous: WatchSnapshot.Lesson?
@@ -83,13 +84,64 @@ struct ReminderPreviewData {
             let matches = preparationSlots.filter { ($0.previousRoom != nil) == betweenClasses }
             return matches.first { $0.lesson.start > now } ?? matches.last
         }
-        preparation = example(betweenClasses: false)
-        between = example(betweenClasses: true)
-        if let lesson = snapshot.currentLesson(at: now) ?? before, lesson.end > lesson.start {
-            during = CourseActivitySlot(snapshot: snapshot, at: lesson.start, beforeClass: false)
+
+        let sampleCalendar = WatchSnapshot.campusCalendar
+        let sampleDay = sampleCalendar.date(bySettingHour: 8, minute: 0, second: 0, of: now) ?? now
+        let sampleFirst = WatchSnapshot.Lesson(
+            id: "preview-sample-lesson-1",
+            name: "高等数学",
+            room: "教1-201",
+            fullRoom: "教1-201",
+            teacher: "示例教师",
+            periods: "1-2节",
+            start: sampleDay,
+            end: sampleDay.addingTimeInterval(100 * 60),
+            colorIndex: 0
+        )
+        let sampleSecond = WatchSnapshot.Lesson(
+            id: "preview-sample-lesson-2",
+            name: "大学英语",
+            room: "教3-105",
+            fullRoom: "教3-105",
+            teacher: "示例教师",
+            periods: "3-4节",
+            start: sampleDay.addingTimeInterval(120 * 60),
+            end: sampleDay.addingTimeInterval(220 * 60),
+            colorIndex: 2
+        )
+        var sampleSnapshot = WatchSnapshot.empty
+        sampleSnapshot.loggedIn = true
+        sampleSnapshot.lessons = [sampleFirst, sampleSecond]
+
+        let realPreparation = example(betweenClasses: false)
+        let realBetween = example(betweenClasses: true)
+        let realDuring: CourseActivitySlot?
+        if let lesson = snapshot.currentLesson(at: now) ?? realBefore, lesson.end > lesson.start {
+            realDuring = CourseActivitySlot(snapshot: snapshot, at: lesson.start, beforeClass: false)
         } else {
-            during = nil
+            realDuring = nil
         }
+
+        if let realBefore {
+            before = realBefore
+            beforeSimulated = false
+        } else {
+            before = sampleFirst
+            beforeSimulated = true
+        }
+        preparation = realPreparation ?? CourseActivitySlot(
+            snapshot: sampleSnapshot,
+            at: sampleFirst.start.addingTimeInterval(-1)
+        )
+        between = realBetween ?? CourseActivitySlot(
+            snapshot: sampleSnapshot,
+            at: sampleSecond.start.addingTimeInterval(-1)
+        )
+        during = realDuring ?? CourseActivitySlot(
+            snapshot: sampleSnapshot,
+            at: sampleFirst.start,
+            beforeClass: false
+        )
 
         let scheduled = snapshot.upcomingExams(at: now).first ?? snapshot.exams.max { $0.start < $1.start }
         let timedScheduled = snapshot.upcomingExams(at: now).first(where: \.knowsStartTime)
@@ -117,8 +169,26 @@ struct ReminderPreviewData {
         } else {
             let courses = fallbackCourses.filter { !$0.isPlaceholder && !$0.isRemote && !$0.name.isEmpty }
             if courses.isEmpty {
-                exam = nil
-                examActivity = nil
+                let examStart = sampleCalendar.date(bySettingHour: 14, minute: 0, second: 0, of: now) ?? now.addingTimeInterval(3600)
+                let examEnd = examStart.addingTimeInterval(7200)
+                exam = Exam(
+                    name: "高等数学",
+                    detail: "14:00–16:00 · 教2-304 · 座位 12",
+                    startMinutes: Self.minutes(of: examStart),
+                    simulated: true,
+                    leadDetail: "14:00 开考 · 教2-304 · 座位 12"
+                )
+                examActivity = WatchSnapshot.Exam(
+                    id: "preview-sample-exam",
+                    name: "高等数学",
+                    start: examStart,
+                    end: examEnd,
+                    time: "14:00-16:00",
+                    room: "教2-304",
+                    seat: "12",
+                    note: "",
+                    hasStartTime: true
+                )
             } else {
                 let course = courses[Int(sampleIndex % UInt64(courses.count))]
                 exam = Exam(name: course.name, detail: "考试安排待定", startMinutes: nil, simulated: true)

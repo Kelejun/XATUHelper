@@ -29,7 +29,7 @@ struct SupportView: View {
                             )
                             .frame(width: 64, height: 64)
                             .background {
-                                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                RoundedRectangle(cornerRadius: XRadius.card, style: .continuous)
                                     .fill(Color.pink.opacity(colorScheme == .dark ? 0.20 : 0.11).gradient)
                             }
                             .accessibilityHidden(true)

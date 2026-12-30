@@ -176,8 +176,7 @@ struct LoginView: View {
     }
 
     private var credentialsCard: some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        return VStack(spacing: 0) {
+        VStack(spacing: 0) {
             HStack(spacing: 12) {
                 fieldIcon("person.fill", active: focused == .username)
                 TextField("学号", text: $username)
@@ -244,7 +243,7 @@ struct LoginView: View {
                 .padding(.vertical, 12)
             }
         }
-        .background(Color(.secondarySystemGroupedBackground), in: shape)
+        .xCard(cornerRadius: XRadius.card)
         .disabled(app.isLoading)
     }
 
@@ -267,7 +266,7 @@ struct LoginView: View {
                 }
             }
             .frame(width: 88, height: 34)
-            .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: XRadius.badge, style: .continuous))
         }
         .buttonStyle(.plain)
         .disabled(captchaLoading || app.isLoading)
@@ -281,7 +280,7 @@ struct LoginView: View {
             .frame(width: 32, height: 32)
             .background(
                 (active ? Color.accentColor : Color.secondary).opacity(active ? 0.14 : 0.10),
-                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                in: RoundedRectangle(cornerRadius: XRadius.badge, style: .continuous)
             )
             .animation(.easeInOut(duration: 0.18), value: active)
             .accessibilityHidden(true)
@@ -325,18 +324,13 @@ struct LoginView: View {
     // MARK: - 次要入口
 
     private var standaloneCard: some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: XRadius.card, style: .continuous)
         return Button {
             focused = nil
             app.enterStandaloneMode()
         } label: {
             HStack(spacing: 14) {
-                Image(systemName: "calendar.badge.plus")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.blue)
-                    .frame(width: 38, height: 38)
-                    .background(Color.blue.opacity(0.14), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                    .accessibilityHidden(true)
+                XIconBadge(systemName: "calendar.badge.plus", tint: .blue, size: 38)
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text("其他高校 · 免登录使用")
@@ -358,26 +352,21 @@ struct LoginView: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(.secondarySystemGroupedBackground), in: shape)
+            .xCard(tint: .blue, tintStrength: 0.05, cornerRadius: XRadius.card)
             .contentShape(.interaction, shape)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(XCardPressStyle())
         .disabled(app.isLoading)
     }
 
     private var demoCard: some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: XRadius.card, style: .continuous)
         return Button {
             focused = nil
             app.showsDemoAccount = true
         } label: {
             HStack(spacing: 14) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.teal)
-                    .frame(width: 38, height: 38)
-                    .background(Color.teal.opacity(0.14), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                    .accessibilityHidden(true)
+                XIconBadge(systemName: "sparkles", tint: .teal, size: 38)
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text("体验示例")
@@ -399,10 +388,10 @@ struct LoginView: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(.secondarySystemGroupedBackground), in: shape)
+            .xCard(tint: .teal, tintStrength: 0.05, cornerRadius: XRadius.card)
             .contentShape(.interaction, shape)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(XCardPressStyle())
         .disabled(app.isLoading)
     }
 
@@ -425,18 +414,7 @@ struct LoginView: View {
     // MARK: - 顶部渐变背景
 
     private var loginBackground: some View {
-        LinearGradient(
-            stops: [
-                .init(color: Color(red: 0.16, green: 0.44, blue: 0.94).opacity(0.34), location: 0),
-                .init(color: Color(red: 0.40, green: 0.66, blue: 0.98).opacity(0.16), location: 0.55),
-                .init(color: Color(.systemGroupedBackground).opacity(0), location: 1)
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-        .frame(height: 300)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .ignoresSafeArea()
+        XAmbientTopGlow(height: 300)
     }
 
     private func submit() {

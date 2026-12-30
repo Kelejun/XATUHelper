@@ -101,6 +101,13 @@ private struct CheckinLocationPicker: View {
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
         }
+        .scrollContentBackground(.hidden)
+        .background {
+            ZStack {
+                Color(.systemGroupedBackground).ignoresSafeArea()
+                XAmbientTopGlow(color: .pink, secondaryColor: .blue, height: 180)
+            }
+        }
         .navigationTitle("选择签到位置")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

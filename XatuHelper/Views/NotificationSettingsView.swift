@@ -313,6 +313,10 @@ struct NotificationSetupSheet: View {
                 proxy.scrollTo("promptTop", anchor: .top)
             }
         }
+        .background {
+            XAmbientTopGlow(color: .blue, secondaryColor: .cyan, height: 220)
+                .opacity(0.75)
+        }
         .withReminderPreviewData()
         .interactiveDismissDisabled(requesting)
         .presentationDragIndicator(.visible)
@@ -328,12 +332,21 @@ struct NotificationSetupSheet: View {
             Text("在锁定屏幕上查看课程，支持灵动岛的机型也会在岛上显示。")
                 .font(.subheadline).foregroundStyle(.secondary)
             Toggle("课前", isOn: $before)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .xCard(cornerRadius: XRadius.callout)
             if before {
                 LeadPicker(title: "提前", options: CourseActivityController.beforeLeadOptions, minutes: $beforeLead)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .xCard(cornerRadius: XRadius.callout)
             }
             CourseActivityPreview(phase: .before(beforeLead))
             CourseActivityPreview(phase: .between)
             Toggle("课中", isOn: $during)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .xCard(cornerRadius: XRadius.callout)
             CourseActivityPreview(phase: .during)
         }
         .transition(.opacity)
@@ -367,6 +380,9 @@ struct NotificationSetupSheet: View {
                     }
                 }.pickerStyle(.menu).labelsHidden()
             }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .xCard(cornerRadius: XRadius.callout)
         }
         .transition(.opacity)
     }
@@ -444,6 +460,10 @@ struct ExamNotificationSetupSheet: View {
             }
         }
         .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(450), .large], selection: $detent)
+        .background {
+            XAmbientTopGlow(color: CampusFeatureColors.exam, secondaryColor: .blue, height: 220)
+                .opacity(0.75)
+        }
         .onChange(of: editing) { _, expanded in
             guard !activityStep else { return }
             withAnimation {
@@ -486,7 +506,9 @@ struct ExamNotificationSetupSheet: View {
                     ExamTimeRows(times: $times, previews: false)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 8)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .xCard(tint: CampusFeatureColors.exam, tintStrength: 0.06, cornerRadius: XRadius.callout)
             }
         }
         .transition(.opacity)
@@ -519,8 +541,14 @@ struct ExamNotificationSetupSheet: View {
             Text("在锁定屏幕上查看考试倒计时与考场，支持灵动岛的机型也会在岛上显示。")
                 .font(.subheadline).foregroundStyle(.secondary)
             Toggle("考前", isOn: $beforeExam)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .xCard(tint: CampusFeatureColors.exam, tintStrength: 0.06, cornerRadius: XRadius.callout)
             if beforeExam {
                 LeadPicker(title: "提前", options: CourseActivityController.examLeadOptions, minutes: $examLead)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .xCard(tint: CampusFeatureColors.exam, tintStrength: 0.06, cornerRadius: XRadius.callout)
             }
             CourseActivityPreview(phase: .exam(examLead))
         }

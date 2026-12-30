@@ -52,6 +52,13 @@ struct ManualPeerCreateSheet: View {
                     Text("若对方学校开学周次与本校不同，可在此调整偏移，查看本校课表时会自动换算对应教学周。")
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background {
+                ZStack {
+                    Color(.systemGroupedBackground).ignoresSafeArea()
+                    XAmbientTopGlow(color: PeerPalette.color(for: colorIndex), secondaryColor: .blue, height: 180)
+                }
+            }
             .navigationTitle("添加外校课表")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -142,9 +149,7 @@ struct ManualPeerCourseManagerSheet: View {
                         if groupedByDay.isEmpty {
                             Section {
                                 VStack(spacing: 12) {
-                                    Image(systemName: "calendar.badge.plus")
-                                        .font(.system(size: 32))
-                                        .foregroundStyle(.secondary)
+                                    XIconBadge(systemName: "calendar.badge.plus", tint: PeerPalette.color(for: peer.colorIndex), size: 52)
                                     Text("还没有添加课程")
                                         .font(.subheadline.weight(.medium))
                                     Text("录入后即可在课表页单人查看、双人对比或多人查空课。")
@@ -204,6 +209,13 @@ struct ManualPeerCourseManagerSheet: View {
                                     }
                                 }
                             }
+                        }
+                    }
+                    .scrollContentBackground(.hidden)
+                    .background {
+                        ZStack {
+                            Color(.systemGroupedBackground).ignoresSafeArea()
+                            XAmbientTopGlow(color: PeerPalette.color(for: peer.colorIndex), secondaryColor: .blue, height: 180)
                         }
                     }
                     .navigationTitle("\(peer.nickname)的课程")
@@ -395,6 +407,13 @@ struct ManualPeerCourseEditorSheet: View {
                             onFinished?()
                         }
                     }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background {
+                ZStack {
+                    Color(.systemGroupedBackground).ignoresSafeArea()
+                    XAmbientTopGlow(color: PeerPalette.color(for: peer?.colorIndex ?? 0), secondaryColor: .blue, height: 180)
                 }
             }
             .navigationTitle(editingBlock == nil ? "添加外校课程" : "编辑外校课程")

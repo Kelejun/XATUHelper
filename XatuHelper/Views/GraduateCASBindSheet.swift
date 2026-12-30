@@ -68,6 +68,13 @@ struct GraduateCASBindSheet: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background {
+                ZStack {
+                    Color(.systemGroupedBackground).ignoresSafeArea()
+                    XAmbientTopGlow(color: .indigo, secondaryColor: .blue, height: 180)
+                }
+            }
             .navigationTitle(app.isGraduateCASBound ? "统一身份认证" : "绑定统一身份认证")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

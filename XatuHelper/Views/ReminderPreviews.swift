@@ -34,7 +34,12 @@ private struct ReminderPreviewProvider: ViewModifier {
             .environment(\.reminderPreview, data)
             .onChange(of: inputs, initial: true) { _, inputs in
                 guard inputs.loggedIn else {
-                    data = nil
+                    data = ReminderPreviewData(
+                        snapshot: .empty,
+                        exams: [],
+                        fallbackCourses: [],
+                        sampleIndex: sampleIndex
+                    )
                     return
                 }
                 let customExams = inputs.scheduleItems.compactMap { item -> ExamRecord? in
@@ -128,9 +133,12 @@ struct NotificationSample: View {
         case .course(let lead):
             guard let lesson = data?.before else { return nil }
             let room = lesson.fullRoom.isEmpty ? lesson.room : lesson.fullRoom
+            let isSimulated = data?.beforeSimulated ?? false
             return Sample(time: clockText(ReminderPreviewData.minutes(of: lesson.start) - lead),
                           timing: "课前 \(lead) 分钟", title: "下一节课：\(lesson.name)",
-                          detail: room.isEmpty ? "教室待定" : "教室 \(room)")
+                          detail: room.isEmpty ? "教室待定" : "教室 \(room)",
+                          simulated: isSimulated,
+                          simulatedLabel: isSimulated ? "示例预览" : nil)
 
         case .eve(let minutes):
             guard let exam = data?.exam else { return nil }

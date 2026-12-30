@@ -215,14 +215,10 @@ struct WhatsNewSheet: View {
                             .padding(.horizontal, 28)
                             .accessibilityAddTraits(.isHeader)
 
-                        VStack(alignment: .leading, spacing: 22) {
+                        VStack(alignment: .leading, spacing: 18) {
                             ForEach(release.highlights) { item in
-                                HStack(alignment: .top, spacing: 18) {
-                                    Image(systemName: item.systemImage)
-                                        .font(.system(size: 26, weight: .semibold))
-                                        .foregroundStyle(item.color.gradient)
-                                        .frame(width: 44, height: 44)
-                                        .accessibilityHidden(true)
+                                HStack(alignment: .top, spacing: 14) {
+                                    XIconBadge(systemName: item.systemImage, tint: item.color, size: 40)
 
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(item.title)
@@ -237,7 +233,9 @@ struct WhatsNewSheet: View {
                                 }
                             }
                         }
-                        .padding(.horizontal, 28)
+                        .padding(18)
+                        .xCard(cornerRadius: XRadius.card)
+                        .padding(.horizontal, 20)
                         .frame(maxWidth: 520)
                     }
                     .frame(maxWidth: .infinity)
@@ -255,7 +253,7 @@ struct WhatsNewSheet: View {
                                 .padding(.vertical, 10)
                         }
                         .buttonStyle(.bordered)
-                        .buttonBorderShape(.roundedRectangle(radius: 12))
+                        .buttonBorderShape(.roundedRectangle(radius: XRadius.inner))
                         .tint(.blue)
 
                         Button {
@@ -267,7 +265,7 @@ struct WhatsNewSheet: View {
                                 .padding(.vertical, 10)
                         }
                         .buttonStyle(.bordered)
-                        .buttonBorderShape(.roundedRectangle(radius: 12))
+                        .buttonBorderShape(.roundedRectangle(radius: XRadius.inner))
                         .tint(.pink)
                     }
 
@@ -281,7 +279,7 @@ struct WhatsNewSheet: View {
                             .padding(.vertical, 6)
                     }
                     .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.roundedRectangle(radius: 14))
+                    .buttonBorderShape(.roundedRectangle(radius: XRadius.callout))
                     .tint(.blue)
                     .controlSize(.large)
                 }
@@ -291,7 +289,12 @@ struct WhatsNewSheet: View {
                 .frame(maxWidth: 520)
                 .frame(maxWidth: .infinity)
             }
-            .background(Color(.systemBackground))
+            .background {
+                ZStack {
+                    Color(.systemGroupedBackground).ignoresSafeArea()
+                    XAmbientTopGlow(color: .blue, secondaryColor: .indigo, height: 260)
+                }
+            }
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(isPresented: $showsFullChangelog) {
                 WhatsNewFullChangelogView(release: release)
@@ -343,6 +346,13 @@ struct WhatsNewFullChangelogView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background {
+            ZStack {
+                Color(.systemGroupedBackground).ignoresSafeArea()
+                XAmbientTopGlow(color: .blue, secondaryColor: .indigo, height: 180)
+            }
+        }
         .navigationTitle("完整日志")
         .navigationBarTitleDisplayMode(.inline)
     }

@@ -46,7 +46,7 @@ struct GraduateReloginSheet: View {
                                 }
                             }
                             .frame(width: 88, height: 34)
-                            .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: XRadius.badge, style: .continuous))
                         }
                         .buttonStyle(.plain)
                         .disabled(loadingCaptcha || app.isLoading)
@@ -80,6 +80,13 @@ struct GraduateReloginSheet: View {
                         app.showsGraduateRelogin = false
                         app.logout()
                     }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background {
+                ZStack {
+                    Color(.systemGroupedBackground).ignoresSafeArea()
+                    XAmbientTopGlow(color: .blue, secondaryColor: .indigo, height: 180)
                 }
             }
             .navigationTitle("会话续期")
