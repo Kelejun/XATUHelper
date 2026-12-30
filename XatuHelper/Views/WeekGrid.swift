@@ -309,13 +309,18 @@ struct WeekGrid: View {
                     courseTitle(block.name)
                         .font(dayWidth >= 90 ? .subheadline.weight(.semibold) : .caption2.weight(.semibold))
 
-                    if let customRange = block.customTimeRangeText {
-                        Text(customRange)
-                            .font(.system(size: dayWidth >= 90 ? 10 : 8.5, weight: .medium))
-                            .monospacedDigit()
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                            .foregroundStyle(tint.opacity(0.9))
+                    if let customStart = block.customStartTime, !customStart.isEmpty,
+                       let customEnd = block.customEndTime, !customEnd.isEmpty {
+                        customTimeLabel(
+                            start: customStart,
+                            end: customEnd,
+                            dayWidth: dayWidth,
+                            rowHeight: rowHeight,
+                            height: height,
+                            tint: tint
+                        )
+                        .padding(.top, 1)
+                        .fixedSize(horizontal: false, vertical: true)
                     }
 
                     Spacer(minLength: 0)
@@ -328,12 +333,15 @@ struct WeekGrid: View {
                             .foregroundStyle(.secondary)
                             .layoutPriority(1)
                     }
-                    if height >= rowHeight * 1.4, !block.room.isEmpty {
-                        Text(block.shortRoom)
-                            .font(.system(size: dayWidth >= 90 ? 11 : 9))
-                            .lineLimit(1)
+                    if height >= rowHeight * 1.25, !block.room.isEmpty {
+                        Text(verbatim: Self.wrappableText(block.shortRoom))
+                            .font(.system(size: dayWidth >= 90 ? 11 : 9.5))
+                            .lineLimit(height >= rowHeight * 2.2 ? 3 : 2)
+                            .multilineTextAlignment(.leading)
                             .minimumScaleFactor(0.8)
+                            .fixedSize(horizontal: false, vertical: true)
                             .layoutPriority(1)
+                            .accessibilityLabel(Text(verbatim: block.shortRoom))
                     }
                 }
                 .padding(.vertical, dayWidth >= 90 ? 7 : 3)
@@ -472,6 +480,55 @@ struct WeekGrid: View {
             }
         }
         return nil
+    }
+
+    @ViewBuilder
+    private func customTimeLabel(
+        start: String,
+        end: String,
+        dayWidth: CGFloat,
+        rowHeight: CGFloat,
+        height: CGFloat,
+        tint: Color
+    ) -> some View {
+        if dayWidth >= 90 {
+            Text("\(start)-\(end)")
+                .font(.system(size: 11, weight: .semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .foregroundStyle(tint.opacity(0.92))
+        } else if height >= rowHeight * 1.1 {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(start)
+                    .font(.system(size: 10, weight: .semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .foregroundStyle(tint.opacity(0.95))
+                Text("-\(end)")
+                    .font(.system(size: 9.5, weight: .medium))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .foregroundStyle(tint.opacity(0.8))
+            }
+        } else {
+            Text(start)
+                .font(.system(size: 10, weight: .semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .foregroundStyle(tint.opacity(0.95))
+        }
+    }
+
+    static func wrappableText(_ raw: String) -> String {
+        raw.replacingOccurrences(
+            of: #"(?<=\p{Han})(?=\p{Han})|(?<=[-/])"#,
+            with: "\u{200B}",
+            options: .regularExpression
+        )
     }
 
     @ViewBuilder
