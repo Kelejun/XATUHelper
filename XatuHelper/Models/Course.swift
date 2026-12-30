@@ -20,6 +20,8 @@ struct CourseOccurrence: Identifiable, Codable, Hashable {
     /// 实践环节选课之类的占位课
     var isPlaceholder: Bool
     var usesFixedDates: Bool? = nil
+    var customStartTime: String? = nil
+    var customEndTime: String? = nil
 
     var weekdayLabel: String {
         let labels = ["一", "二", "三", "四", "五", "六", "日"]
@@ -51,6 +53,22 @@ struct CourseBlock: Identifiable, Hashable {
 
     var occurrenceIDs: [String] = []
     var usesFixedDates = false
+    var customStartTime: String? = nil
+    var customEndTime: String? = nil
+
+    var hasCustomTime: Bool {
+        guard let s = customStartTime, let e = customEndTime else { return false }
+        return !s.isEmpty && !e.isEmpty
+    }
+
+    var customTimeRangeText: String? {
+        guard let s = customStartTime, let e = customEndTime, !s.isEmpty, !e.isEmpty else { return nil }
+        return "\(s)-\(e)"
+    }
+
+    var displayTimeText: String {
+        customTimeRangeText ?? periodText
+    }
 
     var span: Int { max(1, endPeriod - startPeriod + 1) }
 
@@ -96,6 +114,8 @@ private struct CourseBlockGroup: Hashable {
     var room: String
     var teacher: String
     var localSeries: String?
+    var customStartTime: String?
+    var customEndTime: String?
 }
 
 extension Array where Element == CourseOccurrence {
@@ -103,7 +123,9 @@ extension Array where Element == CourseOccurrence {
     func courseBlocks() -> [CourseBlock] {
         let groups = Dictionary(grouping: self) { item in
             CourseBlockGroup(day: item.day, courseKey: item.courseKey, room: item.room, teacher: item.teacher,
-                  localSeries: item.id.hasPrefix("local-") ? item.id.split(separator: "|").first.map(String.init) : nil)
+                  localSeries: item.id.hasPrefix("local-") ? item.id.split(separator: "|").first.map(String.init) : nil,
+                  customStartTime: item.customStartTime,
+                  customEndTime: item.customEndTime)
         }
 
         var result: [[String]: CourseBlock] = [:]
@@ -138,7 +160,9 @@ extension Array where Element == CourseOccurrence {
                             isRemote: first.isRemote,
                             isPlaceholder: first.isPlaceholder,
                             occurrenceIDs: ids,
-                            usesFixedDates: first.usesFixedDates == true
+                            usesFixedDates: first.usesFixedDates == true,
+                            customStartTime: first.customStartTime,
+                            customEndTime: first.customEndTime
                         )
                     }
                 }

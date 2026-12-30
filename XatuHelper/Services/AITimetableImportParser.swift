@@ -70,7 +70,59 @@ enum AITimetableImport {
         }
     }
 
-    static func parse(_ rawInput: String) throws -> ParsedPayload {
+    /// 面向校内同学批量导入机构/培训班/社团等补充课程的专用提示词（支持精确钟点时间与公历日期）
+    static func supplementPrompt(
+        semesterName: String?,
+        weekOneMonday: String?,
+        periodSchedule: PeriodScheduleConfig
+    ) -> String {
+        var contextLines: [String] = []
+        if let semesterName, !semesterName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            contextLines.append("- 当前学期：\(semesterName)")
+        }
+        if let weekOneMonday, !weekOneMonday.isEmpty {
+            contextLines.append("- 第 1 周周一日期：\(weekOneMonday)")
+        }
+        if !periodSchedule.slots.isEmpty {
+            let preview = periodSchedule.slots.prefix(12).map { "第\($0.period)节 \($0.start)-\($0.end)" }.joined(separator: "，")
+            contextLines.append("- 校内参考作息：\(preview)")
+        }
+        let contextSection = contextLines.isEmpty ? "" : "\n【当前课表参考信息】\n" + contextLines.joined(separator: "\n") + "\n"
+
+        return """
+请仔细识别我发送的机构课表、培训班安排、社团或补充课程表（图片或文字），并将所有课程整理为单个合法 JSON 对象。只输出这个 JSON 对象本身：不要任何开场白、解释说明、Markdown 标记或代码块围栏。
+\(contextSection)
+【总体格式要求】
+1. 只输出一个合法 JSON 对象，以 { 开头、以 } 结尾，使用英文半角标点，不要注释，不要尾随逗号。
+2. 未出现或无法确认的可选字段请直接省略，不要写 null 或空字符串，不要猜测编造。
+
+【顶层字段】
+- "schema": 固定写 "xatune-ai-v1"
+- "courses": 课程数组（必填；若无法识别则输出 []）
+
+【courses 单条课程字段】
+- "name": 课程名称（必填，字符串）
+- "room": 上课地点/教室/校区（可选，字符串）
+- "teacher": 任课老师/助教（可选，字符串）
+- 时间二选一（优先填精确钟点时间）：
+  1) 精确钟点时间（不对齐校内节次时务必使用）："startTime": "HH:mm", "endTime": "HH:mm"（24 小时制，如 "13:30"、"15:30"）
+  2) 校内节次："startPeriod": 开始节次数字, "endPeriod": 结束节次数字
+- 日期二选一：
+  1) 公历日期（机构课表只有具体日期时直接使用，无需自己换算周次）："dates": ["YYYY-MM-DD", ...]
+  2) 教学周次："day": 星期整数(1=周一...7=周日), "weeks": "1-16" 或 "1,3,5" 或 "1-16单"
+
+【输出示例】
+{"schema":"xatune-ai-v1","courses":[{"name":"雅思口语冲刺","startTime":"13:30","endTime":"15:30","dates":["2026-10-10","2026-10-17"],"room":"小寨校区302","teacher":"王老师"},{"name":"考研数学强化","day":6,"startTime":"19:00","endTime":"21:00","weeks":"5-16","room":"图书馆研讨室"},{"name":"钢琴社团课","day":3,"startPeriod":9,"endPeriod":10,"weeks":"2-12双","room":"活动中心204"}]}
+
+现在请直接输出合法 JSON 对象。
+"""
+    }
+
+    static func parse(
+        _ rawInput: String,
+        referenceSchedule: PeriodScheduleConfig = PeriodSchedule.current,
+        weekOneMonday: Date? = nil
+    ) throws -> ParsedPayload {
         let trimmed = rawInput
             .replacingOccurrences(of: "\u{FEFF}", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -85,7 +137,7 @@ enum AITimetableImport {
 
         var schoolName: String? = nil
         var semesterName: String? = nil
-        var weekOneMonday: String? = nil
+        var parsedWeekOneMonday: String? = nil
         var timeSlots: [ImportedTimeSlotDraft] = []
         var rawCourses: [Any] = []
 
@@ -99,7 +151,7 @@ enum AITimetableImport {
                 maxLength: 40
             )
             if let rawDate = firstString(in: dict, keys: ["weekOneMonday", "firstWeekMonday", "startDate", "semesterStartDate"]) {
-                weekOneMonday = normalizeDateToMonday(rawDate)
+                parsedWeekOneMonday = normalizeDateToMonday(rawDate)
             }
             if let rawSlots = firstArray(in: dict, keys: ["timeSlots", "schedule", "periods", "times"]) {
                 timeSlots = parseTimeSlots(rawSlots)
@@ -113,7 +165,30 @@ enum AITimetableImport {
             throw ParseError.invalidJSON
         }
 
-        let parsedCourses = parseCourses(rawCourses)
+        let effectiveSchedule: PeriodScheduleConfig
+        if !timeSlots.isEmpty, let candidateSchedule = UniversalImportResult(
+            status: .ok, message: "", semesterName: nil, weekOneMonday: nil,
+            terms: [], courses: [], timeSlots: timeSlots
+        ).toPeriodScheduleConfig() {
+            effectiveSchedule = candidateSchedule
+        } else {
+            effectiveSchedule = referenceSchedule
+        }
+
+        let effectiveMonday: Date
+        if let weekOneMonday {
+            effectiveMonday = TimetableDates.calendar.startOfDay(for: weekOneMonday)
+        } else if let raw = parsedWeekOneMonday, let parsed = parseISODate(raw) {
+            effectiveMonday = parsed
+        } else {
+            effectiveMonday = StandaloneWorkspace.mondayOfWeek(containing: Date())
+        }
+
+        let parsedCourses = parseCourses(
+            rawCourses,
+            referenceSchedule: effectiveSchedule,
+            weekOneMonday: effectiveMonday
+        )
         guard !parsedCourses.isEmpty else {
             throw ParseError.emptyCourses
         }
@@ -122,7 +197,7 @@ enum AITimetableImport {
             status: .ok,
             message: "AI 解析成功，共识别 \(parsedCourses.count) 条课程安排",
             semesterName: semesterName,
-            weekOneMonday: weekOneMonday,
+            weekOneMonday: parsedWeekOneMonday,
             terms: [],
             courses: parsedCourses,
             timeSlots: timeSlots
@@ -248,8 +323,12 @@ enum AITimetableImport {
 
     // MARK: - 课程、周次、作息解析
 
-    private static func parseCourses(_ rawItems: [Any]) -> [ImportedCourseDraft] {
-        let maxPeriod = PeriodScheduleConfig.maxPeriodCount
+    private static func parseCourses(
+        _ rawItems: [Any],
+        referenceSchedule: PeriodScheduleConfig,
+        weekOneMonday: Date
+    ) -> [ImportedCourseDraft] {
+        let maxPeriod = max(PeriodScheduleConfig.maxPeriodCount, referenceSchedule.periodCount)
         var drafts: [ImportedCourseDraft] = []
 
         for item in rawItems {
@@ -260,33 +339,190 @@ enum AITimetableImport {
             let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty else { continue }
 
+            let room = firstString(in: dict, keys: ["room", "location", "classroom", "position", "l"])?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let teacher = firstString(in: dict, keys: ["teacher", "instructor", "t"])?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+
+            let explicitTime = parseCustomTimeRange(from: dict)
+            let periodRange = parsePeriodRange(from: dict, maxPeriod: maxPeriod)
+
+            let resolvedStartPeriod: Int
+            let resolvedEndPeriod: Int
+            let customStartTime: String?
+            let customEndTime: String?
+
+            if let (startMin, endMin) = explicitTime {
+                let formattedStart = PeriodScheduleConfig.formatMinutes(startMin)
+                let formattedEnd = PeriodScheduleConfig.formatMinutes(endMin)
+                if let (pStart, pEnd) = periodRange {
+                    resolvedStartPeriod = pStart
+                    resolvedEndPeriod = pEnd
+                    let slotStart = referenceSchedule.slots.indices.contains(pStart - 1)
+                        ? PeriodScheduleConfig.parseMinutes(referenceSchedule.slots[pStart - 1].start)
+                        : nil
+                    let slotEnd = referenceSchedule.slots.indices.contains(pEnd - 1)
+                        ? PeriodScheduleConfig.parseMinutes(referenceSchedule.slots[pEnd - 1].end)
+                        : nil
+                    if slotStart == startMin && slotEnd == endMin {
+                        customStartTime = nil
+                        customEndTime = nil
+                    } else {
+                        customStartTime = formattedStart
+                        customEndTime = formattedEnd
+                    }
+                } else {
+                    let approx = referenceSchedule.approximatePeriodRange(startMinutes: startMin, endMinutes: endMin)
+                    resolvedStartPeriod = approx.start
+                    resolvedEndPeriod = approx.end
+                    customStartTime = formattedStart
+                    customEndTime = formattedEnd
+                }
+            } else if let (pStart, pEnd) = periodRange {
+                resolvedStartPeriod = pStart
+                resolvedEndPeriod = pEnd
+                customStartTime = nil
+                customEndTime = nil
+            } else {
+                continue
+            }
+
+            let fixedDateList = parseDateList(firstValue(in: dict, keys: ["dates", "dateList", "date"]))
+            if !fixedDateList.isEmpty {
+                let calendar = TimetableDates.calendar
+                var grouped: [Int: (weeks: Set<Int>, dateStrings: Set<String>)] = [:]
+                for date in fixedDateList {
+                    let startOfDay = calendar.startOfDay(for: date)
+                    let weekday = (calendar.component(.weekday, from: startOfDay) + 5) % 7 + 1
+                    let week = TimetableDates.week(of: startOfDay, monday: weekOneMonday)
+                    guard TimetableDates.weeks.contains(week) else { continue }
+                    grouped[weekday, default: ([], [])].weeks.insert(week)
+                    grouped[weekday, default: ([], [])].dateStrings.insert(formatISODate(startOfDay))
+                }
+                for weekday in grouped.keys.sorted() {
+                    guard let entry = grouped[weekday], !entry.weeks.isEmpty else { continue }
+                    drafts.append(ImportedCourseDraft(
+                        name: name,
+                        teacher: teacher,
+                        room: room,
+                        day: weekday,
+                        startPeriod: resolvedStartPeriod,
+                        endPeriod: resolvedEndPeriod,
+                        weeks: entry.weeks.sorted(),
+                        customStartTime: customStartTime,
+                        customEndTime: customEndTime,
+                        fixedDates: entry.dateStrings.sorted()
+                    ))
+                }
+                continue
+            }
+
             guard let day = parseDay(firstValue(in: dict, keys: ["day", "weekday", "dayOfWeek", "d"])),
                   (1...7).contains(day) else {
                 continue
             }
 
-            let periodRange = parsePeriodRange(from: dict, maxPeriod: maxPeriod)
-            guard let (startPeriod, endPeriod) = periodRange else { continue }
-
             let weeks = parseWeeks(firstValue(in: dict, keys: ["weeks", "week", "w"]))
             guard !weeks.isEmpty else { continue }
-
-            let room = firstString(in: dict, keys: ["room", "location", "classroom", "position", "l"])?
-                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let teacher = firstString(in: dict, keys: ["teacher", "instructor", "t"])?
-                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
             drafts.append(ImportedCourseDraft(
                 name: name,
                 teacher: teacher,
                 room: room,
                 day: day,
-                startPeriod: startPeriod,
-                endPeriod: endPeriod,
-                weeks: weeks
+                startPeriod: resolvedStartPeriod,
+                endPeriod: resolvedEndPeriod,
+                weeks: weeks,
+                customStartTime: customStartTime,
+                customEndTime: customEndTime,
+                fixedDates: nil
             ))
         }
         return drafts
+    }
+
+    private static func parseCustomTimeRange(from dict: [String: Any]) -> (Int, Int)? {
+        if let rawStart = firstString(in: dict, keys: ["startTime", "beginTime", "fromTime"]),
+           let rawEnd = firstString(in: dict, keys: ["endTime", "finishTime", "toTime"]),
+           let sMin = PeriodScheduleConfig.parseMinutes(rawStart),
+           let eMin = PeriodScheduleConfig.parseMinutes(rawEnd),
+           eMin > sMin {
+            return (sMin, eMin)
+        }
+        if let rawCombined = firstString(in: dict, keys: ["time", "timeRange", "clock"]) {
+            let normalized = rawCombined
+                .replacingOccurrences(of: "：", with: ":")
+                .replacingOccurrences(of: "～", with: "-")
+                .replacingOccurrences(of: "~", with: "-")
+                .replacingOccurrences(of: "—", with: "-")
+                .replacingOccurrences(of: "–", with: "-")
+                .replacingOccurrences(of: "至", with: "-")
+                .replacingOccurrences(of: "到", with: "-")
+            let parts = normalized.split(separator: "-").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            if parts.count == 2,
+               let sMin = PeriodScheduleConfig.parseMinutes(parts[0]),
+               let eMin = PeriodScheduleConfig.parseMinutes(parts[1]),
+               eMin > sMin {
+                return (sMin, eMin)
+            }
+        }
+        return nil
+    }
+
+    private static func parseDateList(_ value: Any?) -> [Date] {
+        var rawStrings: [String] = []
+        if let array = value as? [Any] {
+            rawStrings = array.compactMap { $0 as? String }
+        } else if let str = value as? String {
+            rawStrings = str
+                .replacingOccurrences(of: "，", with: ",")
+                .replacingOccurrences(of: "、", with: ",")
+                .replacingOccurrences(of: ";", with: ",")
+                .replacingOccurrences(of: "；", with: ",")
+                .split(separator: ",")
+                .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+        }
+        var seen = Set<String>()
+        var result: [Date] = []
+        for raw in rawStrings {
+            guard let date = parseISODate(raw) else { continue }
+            let key = formatISODate(date)
+            if seen.insert(key).inserted {
+                result.append(date)
+            }
+        }
+        return result.sorted()
+    }
+
+    static func parseISODate(_ raw: String) -> Date? {
+        let cleaned = raw
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ".", with: "-")
+        let parts = cleaned.split(separator: "-")
+        guard parts.count == 3,
+              let year = Int(parts[0]),
+              let month = Int(parts[1]),
+              let day = Int(parts[2]),
+              (2000...2100).contains(year),
+              (1...12).contains(month),
+              (1...31).contains(day) else {
+            return nil
+        }
+        var comps = DateComponents()
+        comps.year = year
+        comps.month = month
+        comps.day = day
+        let calendar = TimetableDates.calendar
+        guard let date = calendar.date(from: comps) else { return nil }
+        let check = calendar.dateComponents([.year, .month, .day], from: date)
+        guard check.year == year, check.month == month, check.day == day else { return nil }
+        return calendar.startOfDay(for: date)
+    }
+
+    private static func formatISODate(_ date: Date) -> String {
+        let comps = TimetableDates.calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", comps.year ?? 0, comps.month ?? 0, comps.day ?? 0)
     }
 
     private static func parsePeriodRange(from dict: [String: Any], maxPeriod: Int) -> (Int, Int)? {

@@ -58,6 +58,9 @@ struct TimetableEditTests {
         try testBatchMoveSameWeekMultipleSlotsRoomOnly()
         try testBatchMoveSameWeekMultipleSlotsCrossWeekAndPeriod()
         try testBatchRemoveSameWeekMultipleSlotsWithPartialWeekOverlap()
+        try testCustomTimeAddMoveAndClear()
+        try testManualCourseDateListAndCalibration()
+        try testMinuteLevelConflictDetection()
         print("TimetableEditTests: all tests passed")
     }
 
@@ -395,5 +398,113 @@ struct TimetableEditTests {
         assertEqual(remaining.count, 1, "only wednesday week 3 should remain")
         assertEqual(remaining[0].day, 3, "remaining day is wednesday")
         assertEqual(remaining[0].weeks, [3], "remaining week is [3]")
+    }
+
+    static func testCustomTimeAddMoveAndClear() throws {
+        let monday = makeMonday()
+        let schedule = PeriodScheduleConfig.xatuDefault
+        let addCourse = ManualCourse(
+            name: "雅思口语",
+            teacher: "外教",
+            room: "小寨校区302",
+            days: [6],
+            startPeriod: 5,
+            endPeriod: 6,
+            range: .weeks(2, 4),
+            customStartTime: "13:30",
+            customEndTime: "15:30"
+        )
+        let batchID = UUID()
+        let add = TimetableEdit(change: .add(addCourse), batchID: batchID, batchTitle: "AI 批量导入")
+        let encoded = try JSONEncoder().encode([add])
+        let decoded = try JSONDecoder().decode([TimetableEdit].self, from: encoded)
+        assertEqual(decoded[0].batchID, batchID, "batchID preserved after JSON round-trip")
+
+        let afterAdd = EditedTimetable(base: [], edits: decoded, monday: monday, unitCount: 12)
+        let addedBlock = afterAdd.occurrences.courseBlocks().first!
+        assertEqual(addedBlock.customStartTime, "13:30", "customStartTime preserved")
+        assertEqual(addedBlock.customEndTime, "15:30", "customEndTime preserved")
+        assertEqual(addedBlock.displayTimeText, "13:30-15:30", "displayTimeText prefers custom range")
+        assertEqual(schedule.startMinutes(of: addedBlock), 13 * 60 + 30, "startMinutes uses custom time")
+        assertEqual(schedule.endMinutes(of: addedBlock), 15 * 60 + 30, "endMinutes uses custom time")
+
+        // Move week 3 to a new custom time
+        let moveCustom = TimetableEdit(change: .move(
+            TimetableEdit.Source(ids: addedBlock.occurrenceIDs, name: "雅思口语", courseKey: addedBlock.courseKey, weeks: [.teachingWeek(3)]),
+            .init(day: 6, startPeriod: 9, room: nil, weekOffset: 0, customStartTime: "19:00", customEndTime: "21:00")
+        ))
+        let afterMove = EditedTimetable(base: [], edits: [add, moveCustom], monday: monday, unitCount: 12)
+        let movedBlock = afterMove.occurrences.courseBlocks().first { $0.id.hasPrefix(moveCustom.prefix) }!
+        assertEqual(movedBlock.customStartTime, "19:00", "moved customStartTime")
+        assertEqual(movedBlock.customEndTime, "21:00", "moved customEndTime")
+
+        // Clear custom time back to school periods
+        let clearCustom = TimetableEdit(change: .move(
+            TimetableEdit.Source(ids: movedBlock.occurrenceIDs, name: "雅思口语", courseKey: movedBlock.courseKey, weeks: [.teachingWeek(3)]),
+            .init(day: 6, startPeriod: 9, room: nil, weekOffset: 0, customStartTime: "", customEndTime: "")
+        ))
+        let afterClear = EditedTimetable(base: [], edits: [add, moveCustom, clearCustom], monday: monday, unitCount: 12)
+        let clearedBlock = afterClear.occurrences.courseBlocks().first { $0.id.hasPrefix(clearCustom.prefix) }!
+        assertTrue(!clearedBlock.hasCustomTime, "empty customStartTime clears custom time")
+        assertEqual(clearedBlock.displayTimeText, clearedBlock.periodText, "displayTimeText falls back to periodText")
+    }
+
+    static func testManualCourseDateListAndCalibration() throws {
+        let monday = makeMonday() // 2026-09-07 (Mon, week 1)
+        let w2Wed = TimetableDates.date(week: 2, day: 3, monday: monday)
+        let w4Wed = TimetableDates.date(week: 4, day: 3, monday: monday)
+        let w3Sat = TimetableDates.date(week: 3, day: 6, monday: monday)
+
+        let course = ManualCourse(
+            name: "机构实验课",
+            teacher: "",
+            room: "校外中心",
+            days: [3, 6],
+            startPeriod: 5,
+            endPeriod: 6,
+            range: .dateList([w2Wed, w4Wed, w3Sat]),
+            customStartTime: "13:30",
+            customEndTime: "15:30"
+        )
+        assertTrue(course.usesDates, "dateList uses fixed dates")
+        assertEqual(course.weeks(for: 3, monday: monday), [2, 4], "wednesday dates resolve to weeks 2 and 4")
+        assertEqual(course.weeks(for: 6, monday: monday), [3], "saturday date resolves to week 3")
+
+        // Shift monday forward by 1 week
+        let shiftedMonday = TimetableDates.date(week: 2, day: 1, monday: monday)
+        assertEqual(course.weeks(for: 3, monday: shiftedMonday), [1, 3], "dateList follows monday calibration")
+    }
+
+    static func testMinuteLevelConflictDetection() throws {
+        let schedule = PeriodScheduleConfig.xatuDefault
+        let morningCourse = lesson(id: "m1", courseKey: "M1", name: "上午课", day: 1, period: 4, weeks: [2]).withCustom(nil, nil)
+        let afternoonCourse = lesson(id: "a1", courseKey: "A1", name: "下午课", day: 1, period: 5, weeks: [2]).withCustom(nil, nil)
+        let lunchCourse = CourseOccurrence(
+            id: "l1", courseKey: "L1", name: "午间口语", teacher: "", room: "",
+            day: 1, period: 4, weeks: [2], isRemote: false, isPlaceholder: false,
+            customStartTime: "12:15", customEndTime: "13:45"
+        )
+        let overlapCourse = CourseOccurrence(
+            id: "o1", courseKey: "O1", name: "跨午休课", teacher: "", room: "",
+            day: 1, period: 5, weeks: [2], isRemote: false, isPlaceholder: false,
+            customStartTime: "13:30", customEndTime: "15:30"
+        )
+
+        let baseBlocks = [morningCourse, afternoonCourse].courseBlocks()
+        let lunchConflicts = TimetableConflict.find(added: [lunchCourse].courseBlocks(), among: baseBlocks, periodSchedule: schedule)
+        assertEqual(lunchConflicts.count, 0, "12:15-13:45 must not conflict with period 4 (11:10-12:00) or period 5 (14:00-14:45)")
+
+        let overlapConflicts = TimetableConflict.find(added: [overlapCourse].courseBlocks(), among: baseBlocks, periodSchedule: schedule)
+        assertEqual(overlapConflicts.count, 1, "13:30-15:30 must conflict with period 5 (14:00-14:45)")
+        assertEqual(overlapConflicts[0].course.name, "下午课", "conflicting course name")
+    }
+}
+
+private extension CourseOccurrence {
+    func withCustom(_ start: String?, _ end: String?) -> CourseOccurrence {
+        var copy = self
+        copy.customStartTime = start
+        copy.customEndTime = end
+        return copy
     }
 }

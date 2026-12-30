@@ -255,6 +255,36 @@ struct UniversalImportTests {
             check(error == .emptyCourses, "empty courses throws .emptyCourses")
         }
 
+        // 10. Supplement AI import with custom clock times and concrete calendar dates
+        let supplementJSON = """
+        {
+          "schema": "xatune-ai-v1",
+          "courses": [
+            {"name": "雅思口语冲刺", "startTime": "13:30", "endTime": "15:30", "dates": ["2026-09-16", "2026-09-23", "2026-09-19"], "room": "小寨校区302"},
+            {"name": "考研数学", "day": 6, "time": "19:00-21:00", "weeks": "2-4", "teacher": "张老师"}
+          ]
+        }
+        """
+        var monComps = DateComponents()
+        monComps.year = 2026
+        monComps.month = 9
+        monComps.day = 7
+        let termMonday = TimetableDates.calendar.date(from: monComps)!
+        let supplementParsed = try AITimetableImport.parse(
+            supplementJSON,
+            referenceSchedule: PeriodScheduleConfig.xatuDefault,
+            weekOneMonday: termMonday
+        )
+        check(supplementParsed.result.courses.count == 3, "dates grouped by weekday produce 2 drafts + 1 regular draft")
+        let wedDraft = supplementParsed.result.courses.first { $0.name == "雅思口语冲刺" && $0.day == 3 }!
+        check(wedDraft.customStartTime == "13:30" && wedDraft.customEndTime == "15:30", "custom clock times preserved")
+        check(wedDraft.weeks == [2, 3], "wednesday dates map to weeks 2 and 3")
+        check(wedDraft.fixedDates == ["2026-09-16", "2026-09-23"], "fixedDates preserved")
+        let satDraft = supplementParsed.result.courses.first { $0.name == "雅思口语冲刺" && $0.day == 6 }!
+        check(satDraft.weeks == [2], "saturday date maps to week 2")
+        let mathDraft = supplementParsed.result.courses.first { $0.name == "考研数学" }!
+        check(mathDraft.customStartTime == "19:00" && mathDraft.customEndTime == "21:00", "combined time field parsed")
+
         print("UniversalImportTests passed")
     }
 }

@@ -33,6 +33,7 @@ struct ManualCourse: Codable {
         case weeks(Int, Int)
         case dates(Date, Date)
         case weekList([Int])
+        case dateList([Date])
     }
 
     var name: String
@@ -42,21 +43,43 @@ struct ManualCourse: Codable {
     var startPeriod: Int
     var endPeriod: Int
     var range: Range
+    var customStartTime: String? = nil
+    var customEndTime: String? = nil
 
     var usesDates: Bool {
-        if case .dates = range { return true }
-        return false
+        switch range {
+        case .dates, .dateList: return true
+        default: return false
+        }
     }
 
     func weeks(for day: Int, monday: Date) -> [Int] {
-        TimetableDates.weeks.filter { week in
-            switch range {
-            case .weeks(let first, let last): return first <= week && week <= last
-            case .weekList(let list): return list.contains(week)
-            case .dates(let first, let last):
-                let date = TimetableDates.date(week: week, day: day, monday: monday)
-                let calendar = TimetableDates.calendar
-                return calendar.startOfDay(for: first) <= date && date <= calendar.startOfDay(for: last)
+        switch range {
+        case .dateList(let list):
+            let calendar = TimetableDates.calendar
+            var result = Set<Int>()
+            for date in list {
+                let start = calendar.startOfDay(for: date)
+                let isoWeekday = (calendar.component(.weekday, from: start) + 5) % 7 + 1
+                guard isoWeekday == day else { continue }
+                let w = TimetableDates.week(of: start, monday: monday)
+                if TimetableDates.weeks.contains(w) {
+                    result.insert(w)
+                }
+            }
+            return result.sorted()
+        default:
+            return TimetableDates.weeks.filter { week in
+                switch range {
+                case .weeks(let first, let last): return first <= week && week <= last
+                case .weekList(let list): return list.contains(week)
+                case .dates(let first, let last):
+                    let date = TimetableDates.date(week: week, day: day, monday: monday)
+                    let calendar = TimetableDates.calendar
+                    return calendar.startOfDay(for: first) <= date && date <= calendar.startOfDay(for: last)
+                case .dateList:
+                    return false
+                }
             }
         }
     }
@@ -76,6 +99,8 @@ struct TimetableEdit: Codable, Identifiable {
         var startPeriod: Int
         var room: String? = nil
         var weekOffset: Int? = nil
+        var customStartTime: String? = nil
+        var customEndTime: String? = nil
 
         var effectiveWeekOffset: Int { weekOffset ?? 0 }
     }
@@ -88,6 +113,8 @@ struct TimetableEdit: Codable, Identifiable {
 
     var id = UUID()
     var change: Change
+    var batchID: UUID? = nil
+    var batchTitle: String? = nil
 
     var title: String {
         switch change {
@@ -145,7 +172,9 @@ struct EditedTimetable {
                         insert(CourseOccurrence(id: "\(edit.prefix)\(day)|\(period)", courseKey: key, name: course.name,
                                                 teacher: course.teacher, room: course.room, day: day,
                                                 period: period, weeks: weeks, isRemote: false,
-                                                isPlaceholder: false, usesFixedDates: course.usesDates))
+                                                isPlaceholder: false, usesFixedDates: course.usesDates,
+                                                customStartTime: course.customStartTime,
+                                                customEndTime: course.customEndTime))
                     }
                 }
                 continue
@@ -188,6 +217,14 @@ struct EditedTimetable {
                         moved.period = destination.startPeriod + offset
                         moved.room = destination.room ?? original.room
                         moved.weeks = [targetWeek]
+                        if let customStart = destination.customStartTime, let customEnd = destination.customEndTime,
+                           !customStart.isEmpty, !customEnd.isEmpty {
+                            moved.customStartTime = customStart
+                            moved.customEndTime = customEnd
+                        } else if destination.customStartTime == "" {
+                            moved.customStartTime = nil
+                            moved.customEndTime = nil
+                        }
                         insert(moved)
                     }
                 }
@@ -202,12 +239,21 @@ struct TimetableConflict: Identifiable {
     let weeks: [Int]
     var id: String { course.id }
 
-    static func find(added: [CourseBlock], among others: [CourseBlock]) -> [Self] {
+    static func find(
+        added: [CourseBlock],
+        among others: [CourseBlock],
+        periodSchedule: PeriodScheduleConfig = PeriodSchedule.current
+    ) -> [Self] {
         others.compactMap { other in
+            let otherStart = periodSchedule.startMinutes(of: other)
+            let otherEnd = periodSchedule.endMinutes(of: other)
             var weeks = Set<Int>()
-            for block in added where block.day == other.day
-                && block.startPeriod <= other.endPeriod && other.startPeriod <= block.endPeriod {
-                weeks.formUnion(Set(block.weeks).intersection(other.weeks))
+            for block in added where block.day == other.day {
+                let blockStart = periodSchedule.startMinutes(of: block)
+                let blockEnd = periodSchedule.endMinutes(of: block)
+                if blockStart < otherEnd && otherStart < blockEnd {
+                    weeks.formUnion(Set(block.weeks).intersection(other.weeks))
+                }
             }
             return weeks.isEmpty ? nil : Self(course: other, weeks: weeks.sorted())
         }
@@ -255,6 +301,8 @@ extension TimetableEdit {
         var targetStartPeriod: Int? = nil
         var roomOverride: String? = nil
         var weekOffset: Int = 0
+        var customStartTime: String? = nil
+        var customEndTime: String? = nil
     }
 
     static func makeBatchMove(
@@ -282,10 +330,21 @@ extension TimetableEdit {
             } else {
                 roomOverride = nil
             }
+            let changesCustomTime: Bool
+            if let customStart = spec.customStartTime {
+                if customStart.isEmpty {
+                    changesCustomTime = block.hasCustomTime
+                } else {
+                    changesCustomTime = customStart != block.customStartTime || spec.customEndTime != block.customEndTime
+                }
+            } else {
+                changesCustomTime = false
+            }
             let changesBlock = destinationDay != block.day
                 || destinationStart != block.startPeriod
                 || spec.weekOffset != 0
                 || roomOverride != nil
+                || changesCustomTime
             guard changesBlock else { continue }
             let source = Source(
                 ids: block.occurrenceIDs,
@@ -302,7 +361,9 @@ extension TimetableEdit {
                 day: destinationDay,
                 startPeriod: destinationStart,
                 room: roomOverride,
-                weekOffset: offsetOverride
+                weekOffset: offsetOverride,
+                customStartTime: spec.customStartTime,
+                customEndTime: spec.customEndTime
             )
             let editID = result.isEmpty ? primaryID : UUID()
             result.append(TimetableEdit(id: editID, change: .move(source, destination)))

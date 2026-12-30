@@ -205,6 +205,9 @@ struct ImportedCourseDraft: Codable, Hashable {
     var startPeriod: Int
     var endPeriod: Int
     var weeks: [Int]
+    var customStartTime: String? = nil
+    var customEndTime: String? = nil
+    var fixedDates: [String]? = nil
 }
 
 struct ImportedTimeSlotDraft: Codable, Hashable {
@@ -244,7 +247,8 @@ struct UniversalImportResult: Codable, Hashable {
             let isRemote = room.contains("线上") || room.contains("网络") || room.contains("网课") || room.contains("雨课堂")
 
             for period in draft.startPeriod...draft.endPeriod {
-                let dedupeKey = "\(name)|\(teacher)|\(room)|\(draft.day)|\(period)|\(weeks.map(String.init).joined(separator: ","))"
+                let customKey = "\(draft.customStartTime ?? "")-\(draft.customEndTime ?? "")"
+                let dedupeKey = "\(name)|\(teacher)|\(room)|\(draft.day)|\(period)|\(weeks.map(String.init).joined(separator: ","))|\(customKey)"
                 guard seen.insert(dedupeKey).inserted else { continue }
                 result.append(CourseOccurrence(
                     id: "import-\(draftIndex)-\(draft.day)-\(period)-\(result.count)",
@@ -257,7 +261,9 @@ struct UniversalImportResult: Codable, Hashable {
                     weeks: weeks,
                     isRemote: isRemote,
                     isPlaceholder: false,
-                    usesFixedDates: nil
+                    usesFixedDates: draft.fixedDates?.isEmpty == false ? true : nil,
+                    customStartTime: draft.customStartTime,
+                    customEndTime: draft.customEndTime
                 ))
             }
         }

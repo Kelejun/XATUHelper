@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// 校园服务入口：手机使用「常用置顶 + 分组大卡四列宫格 + 底部网页胶囊」，iPad 使用分组服务列表。
+/// 校园服务入口：手机使用「顶部 2×2 纯白信息卡 + 紧凑分组列表 + 底部网页胶囊」，iPad 使用分组服务列表。
 struct InfoView: View {
     @EnvironmentObject var app: AppState
     @Environment(\.campusNavigation) private var navigate
@@ -171,6 +171,22 @@ struct InfoView: View {
             case .settings: return .gray
             }
         }
+
+        /// 校园页收敛色：仅按 3 大业务分组 + 网页/设置分配克制主色，消除同屏色相杂乱
+        var groupTint: Color {
+            switch self {
+            case .exam, .grade, .plan, .calendar:
+                return Color(red: 0.16, green: 0.44, blue: 0.90)
+            case .bill, .netfee, .checkin, .leave:
+                return .orange
+            case .library, .xgyj, .notices, .freeClassroom:
+                return .teal
+            case .jwgl, .yjsy, .ehall:
+                return .accentColor
+            case .settings:
+                return .secondary
+            }
+        }
     }
 
     @AppStorage("campus_pinned_entries_v1") private var pinnedRaw: String = ""
@@ -327,7 +343,7 @@ struct InfoView: View {
                     .ignoresSafeArea()
 
                 if !usesWorkspace {
-                    XAmbientTopGlow(height: 220)
+                    XAmbientTopGlow(height: 160)
                 }
 
                 if usesWorkspace {
@@ -405,34 +421,17 @@ struct InfoView: View {
         }
     }
 
-    // MARK: - 手机端（方案 A）
+    // MARK: - 手机端（方案 C：顶部 2×2 纯白信息卡 + 紧凑分组列表）
 
     private var phoneServices: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 18) {
             if !pinnedEntries.isEmpty || isEditingPins {
                 pinnedSection
             }
 
-            iconGroupCard(
-                title: "教务",
-                systemName: "graduationcap.fill",
-                tint: CampusFeatureColors.exam,
-                entries: academicEntries
-            )
-
-            iconGroupCard(
-                title: "生活",
-                systemName: "house.fill",
-                tint: .orange,
-                entries: lifeEntries
-            )
-
-            iconGroupCard(
-                title: "课外",
-                systemName: "sparkles",
-                tint: .blue,
-                entries: campusEntries
-            )
+            compactGroupSection(title: "教务", entries: academicEntries)
+            compactGroupSection(title: "生活", entries: lifeEntries)
+            compactGroupSection(title: "课外", entries: campusEntries)
 
             webLinksSection
         }
@@ -447,6 +446,16 @@ struct InfoView: View {
             draggingEntry = nil
             return false
         }
+    }
+
+    private func serviceIcon(_ entry: Entry, size: CGFloat = 32) -> some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.30, style: .continuous)
+        return Image(systemName: entry.icon)
+            .font(.system(size: size * 0.48, weight: .semibold))
+            .foregroundStyle(entry.groupTint)
+            .frame(width: size, height: size)
+            .background(Color(.tertiarySystemFill), in: shape)
+            .accessibilityHidden(true)
     }
 
     private var pinnedSection: some View {
@@ -469,7 +478,7 @@ struct InfoView: View {
             }
 
             if pinnedEntries.isEmpty {
-                Text("点击下方图标添加到常用（最多 \(Self.maxPinnedCount) 项）")
+                Text("点击下方条目右侧加号添加到常用（最多 \(Self.maxPinnedCount) 项）")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -477,7 +486,7 @@ struct InfoView: View {
                     .xCard(cornerRadius: XRadius.card)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else {
-                LazyVGrid(columns: pinnedColumns, spacing: 14) {
+                LazyVGrid(columns: pinnedColumns, spacing: 12) {
                     ForEach(pinnedEntries) { entry in
                         pinnedCard(entry)
                     }
@@ -486,7 +495,7 @@ struct InfoView: View {
                 .animation(didLoadPinned ? .spring(response: 0.28, dampingFraction: 0.85) : nil, value: isEditingPins)
 
                 if isEditingPins {
-                    Text("拖动常用卡片可排序，点击下方图标可增减（最多 \(Self.maxPinnedCount) 项）")
+                    Text("拖动常用卡片可排序，点击下方条目可增减（最多 \(Self.maxPinnedCount) 项）")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .padding(.leading, 4)
@@ -498,8 +507,8 @@ struct InfoView: View {
 
     @ViewBuilder
     private func pinnedCard(_ entry: Entry) -> some View {
-        let content = HStack(spacing: 10) {
-            XIconBadge(systemName: entry.icon, tint: entry.tint, size: 34)
+        let content = HStack(spacing: 11) {
+            serviceIcon(entry, size: 34)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.shortTitle)
@@ -528,7 +537,7 @@ struct InfoView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 13)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .xCard(tint: entry.tint, tintStrength: 0.08, cornerRadius: XRadius.card)
+        .xCard(cornerRadius: XRadius.card)
         .opacity(draggingEntry == entry ? 0.55 : 1)
         .overlay(alignment: .topTrailing) {
             if isEditingPins {
@@ -586,59 +595,69 @@ struct InfoView: View {
         }
     }
 
-    private func iconGroupCard(
-        title: String,
-        systemName: String,
-        tint: Color,
-        entries: [Entry]
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            XCardHeader(
-                systemName: systemName,
-                tint: tint,
-                title: title,
-                showsChevron: false
-            )
+    private func compactGroupSection(title: String, entries: [Entry]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.leading, 4)
 
-            LazyVGrid(columns: iconGridColumns, spacing: 16) {
-                ForEach(entries) { entry in
-                    iconGridItem(entry)
+            VStack(spacing: 0) {
+                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                    compactListRow(entry, showsDivider: index < entries.count - 1)
                 }
             }
+            .xCard(cornerRadius: XRadius.card)
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .xCard(tint: tint, tintStrength: 0.07, cornerRadius: XRadius.card)
     }
 
     @ViewBuilder
-    private func iconGridItem(_ entry: Entry) -> some View {
+    private func compactListRow(_ entry: Entry, showsDivider: Bool) -> some View {
         let pinned = isPinned(entry)
         let canAddMore = pinnedEntries.count < Self.maxPinnedCount
 
-        let itemContent = VStack(spacing: 7) {
-            ZStack(alignment: .topTrailing) {
-                XIconBadge(systemName: entry.icon, tint: entry.tint, size: 42)
-                    .opacity(isEditingPins && !pinned && !canAddMore ? 0.45 : 1)
+        let rowContent = HStack(spacing: 12) {
+            serviceIcon(entry, size: 30)
+                .opacity(isEditingPins && !pinned && !canAddMore ? 0.45 : 1)
 
-                if isEditingPins {
-                    Image(systemName: pinned ? "minus.circle.fill" : "plus.circle.fill")
-                        .font(.system(size: 16))
-                        .foregroundStyle(.white, pinned ? .red : (canAddMore ? Color.accentColor : .secondary))
-                        .offset(x: 5, y: -5)
-                        .transition(.scale.combined(with: .opacity))
+            VStack(alignment: .leading, spacing: 1.5) {
+                Text(entry.title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                let sub = subtitle(for: entry)
+                if !sub.isEmpty {
+                    Text(sub)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-            Text(entry.shortTitle)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
+            if isEditingPins {
+                Image(systemName: pinned ? "minus.circle.fill" : "plus.circle.fill")
+                    .font(.system(size: 19))
+                    .foregroundStyle(pinned ? Color.red : (canAddMore ? Color.accentColor : Color(.tertiaryLabel)))
+                    .transition(.scale.combined(with: .opacity))
+            } else {
+                Image(systemName: entry.isWeb ? "arrow.up.right" : "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
         }
-        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 11)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
+        .overlay(alignment: .bottom) {
+            if showsDivider {
+                Rectangle()
+                    .fill(Color(.separator).opacity(0.38))
+                    .frame(height: 0.5)
+                    .padding(.leading, 58)
+            }
+        }
         .animation(didLoadPinned ? .spring(response: 0.28, dampingFraction: 0.82) : nil, value: pinnedList)
         .animation(didLoadPinned ? .spring(response: 0.28, dampingFraction: 0.82) : nil, value: isEditingPins)
 
@@ -648,15 +667,15 @@ struct InfoView: View {
                     togglePin(entry)
                 }
             } label: {
-                itemContent
+                rowContent
             }
-            .buttonStyle(XCardPressStyle())
+            .buttonStyle(.plain)
             .accessibilityLabel(pinned ? "移出常用 \(entry.title)" : "加入常用 \(entry.title)")
         } else {
             entryControl(entry) {
-                itemContent
+                rowContent
             }
-            .buttonStyle(XCardPressStyle())
+            .buttonStyle(.plain)
             .contextMenu {
                 pinContextMenu(for: entry)
             }
@@ -692,7 +711,7 @@ struct InfoView: View {
                                 HStack(spacing: 7) {
                                     Image(systemName: entry.icon)
                                         .font(.system(size: 14, weight: .semibold))
-                                        .foregroundStyle(entry.tint)
+                                        .foregroundStyle(entry.groupTint)
                                     Text(entry.title)
                                         .font(.subheadline.weight(.medium))
                                         .foregroundStyle(.primary)
@@ -726,7 +745,7 @@ struct InfoView: View {
                 ForEach(Array(filteredEntries.enumerated()), id: \.element.id) { index, entry in
                     entryControl(entry) {
                         HStack(spacing: 12) {
-                            XIconBadge(systemName: entry.icon, tint: entry.tint, size: 32)
+                            serviceIcon(entry, size: 32)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(entry.title)
                                     .font(.subheadline.weight(.medium))
@@ -1043,7 +1062,7 @@ struct InfoView: View {
 
     private func serviceRow(_ entry: Entry, showsDivider: Bool) -> some View {
         HStack(spacing: 14) {
-            XIconBadge(systemName: entry.icon, tint: entry.tint, size: 38)
+            serviceIcon(entry, size: 36)
             VStack(alignment: .leading, spacing: 4) {
                 Text(entry.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
                 let subtitle = subtitle(for: entry)

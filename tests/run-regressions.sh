@@ -54,6 +54,7 @@ swiftc -module-cache-path "$build_dir/modules" \
 "$build_dir/tip-jar"
 swiftc -module-cache-path "$build_dir/modules" \
   XatuHelper/Models/Course.swift \
+  XatuHelper/Models/PeriodSchedule.swift \
   XatuHelper/Models/TimetableEdit.swift \
   tests/TimetableEditTests.swift \
   -o "$build_dir/timetable-edit"
@@ -77,6 +78,7 @@ swiftc -module-cache-path "$build_dir/modules" \
 "$build_dir/standalone-mode"
 swiftc -module-cache-path "$build_dir/modules" \
   XatuHelper/Models/Course.swift XatuHelper/Models/PeriodSchedule.swift \
+  XatuHelper/Models/TimetableEdit.swift \
   XatuHelper/Models/PeerTimetable.swift \
   XatuHelper/Models/StandaloneTimetable.swift \
   XatuHelper/Models/UniversalImportModels.swift \

@@ -144,6 +144,7 @@ private struct TimetableHistoryDetail: View {
     @Environment(\.dismiss) private var dismiss
     @State private var error: String?
     @State private var confirmUndo = false
+    @State private var confirmUndoBatch = false
     @State private var replacement: Replacement?
 
     private struct Replacement: Identifiable {
@@ -200,6 +201,17 @@ private struct TimetableHistoryDetail: View {
                                         }
                                     }
                                 }
+                                if let batchTitle = edit.batchTitle, !batchTitle.isEmpty {
+                                    Divider()
+                                    HStack {
+                                        Text("来源批次")
+                                            .font(.subheadline)
+                                            .foregroundStyle(.secondary)
+                                        Spacer()
+                                        Text(batchTitle)
+                                            .font(.subheadline.weight(.medium))
+                                    }
+                                }
                             }
                             .padding(20)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -225,6 +237,27 @@ private struct TimetableHistoryDetail: View {
                                     .xCard(tint: .red, tintStrength: 0.04, cornerRadius: XRadius.card)
                                 }
                                 .buttonStyle(XCardPressStyle())
+
+                                if let batchID = edit.batchID {
+                                    let batchCount = app.timetableEdits.filter { $0.batchID == batchID }.count
+                                    if batchCount > 1 {
+                                        Button(role: .destructive) {
+                                            confirmUndoBatch = true
+                                        } label: {
+                                            HStack(spacing: 6) {
+                                                Image(systemName: "trash")
+                                                Text("撤销整批导入（\(batchCount) 条）")
+                                            }
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(.red)
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.horizontal, 20)
+                                            .padding(.vertical, 14)
+                                            .xCard(tint: .red, tintStrength: 0.06, cornerRadius: XRadius.card)
+                                        }
+                                        .buttonStyle(XCardPressStyle())
+                                    }
+                                }
 
                                 Text("后续针对同一次课程的修改可能也需要重新确认。")
                                     .font(.caption)
@@ -263,6 +296,13 @@ private struct TimetableHistoryDetail: View {
             .confirmationDialog("撤销这项修改？", isPresented: $confirmUndo, titleVisibility: .visible) {
                 Button("撤销修改", role: .destructive) {
                     save(app.timetableEdits.filter { $0.id != editID })
+                }
+            }
+            .confirmationDialog("撤销整批导入？", isPresented: $confirmUndoBatch, titleVisibility: .visible) {
+                Button("撤销整批", role: .destructive) {
+                    if let batchID = app.timetableEdits.first(where: { $0.id == editID })?.batchID {
+                        save(app.timetableEdits.filter { $0.batchID != batchID })
+                    }
                 }
             }
             .alert("重新应用后有课程冲突", isPresented: Binding(
@@ -367,7 +407,7 @@ private struct TimetableHistoryDetail: View {
         let others = blocks.filter {
             !$0.id.hasPrefix(edit.prefix) && TimetableDisplaySettings.shouldDisplay($0)
         }
-        let conflicts = TimetableConflict.find(added: added, among: others)
+        let conflicts = TimetableConflict.find(added: added, among: others, periodSchedule: app.periodSchedule)
         if conflicts.isEmpty {
             save(edits, dismissAfter: false)
         } else {

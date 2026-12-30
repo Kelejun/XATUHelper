@@ -1267,3 +1267,448 @@ private struct UniversalImportPreviewView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 }
+
+// MARK: - 校内增量 AI 批量导入（叠加至当前课表，支持精确时间与公历日期）
+
+struct SupplementAIImportSheet: View {
+    var onSaved: (() -> Void)? = nil
+
+    @EnvironmentObject private var app: AppState
+    @Environment(\.dismiss) private var dismiss
+    @State private var parsedDrafts: [SupplementDraftBox]? = nil
+
+    var body: some View {
+        NavigationStack {
+            SupplementAIInputView(
+                prompt: AITimetableImport.supplementPrompt(
+                    semesterName: app.semesterName,
+                    weekOneMonday: StandaloneSemester.formatDayKey(app.semesterStartMonday),
+                    periodSchedule: app.periodSchedule
+                ),
+                referenceSchedule: app.periodSchedule,
+                weekOneMonday: app.semesterStartMonday,
+                onParsed: { drafts in
+                    parsedDrafts = drafts.map { SupplementDraftBox(draft: $0) }
+                }
+            )
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+            }
+            .navigationDestination(isPresented: Binding(
+                get: { parsedDrafts != nil },
+                set: { if !$0 { parsedDrafts = nil } }
+            )) {
+                if let items = parsedDrafts {
+                    SupplementAIPreviewView(
+                        items: items,
+                        onSaved: {
+                            dismiss()
+                            onSaved?()
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+private struct SupplementAIInputView: View {
+    let prompt: String
+    let referenceSchedule: PeriodScheduleConfig
+    let weekOneMonday: Date
+    let onParsed: ([ImportedCourseDraft]) -> Void
+
+    @State private var responseText = ""
+    @State private var parseError: String?
+    @State private var copiedPrompt = false
+    @State private var showPromptPreview = false
+
+    var body: some View {
+        Form {
+            Section("导入步骤") {
+                stepRow(
+                    number: "1",
+                    title: "准备机构或补充课表",
+                    detail: "截取培训班、机构、社团或补充实验课表图片（或整理成文字），包含具体日期、起止时间即可，无需手动对齐校内节次。"
+                )
+                stepRow(
+                    number: "2",
+                    title: "将提示词发给任意 AI",
+                    detail: "复制下方专用提示词，连同课表图片或文字发给任意 AI，获取标准 JSON 回复。"
+                )
+                stepRow(
+                    number: "3",
+                    title: "粘贴并勾选叠加",
+                    detail: "解析后可逐条勾选要加入的课程，并以独立批次叠加到当前课表，教务刷新不会丢失，也可整批撤销。"
+                )
+            }
+
+            Section("专用提示词") {
+                Button {
+                    UIPasteboard.general.string = prompt
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    copiedPrompt = true
+                    Task {
+                        try? await Task.sleep(for: .seconds(2))
+                        copiedPrompt = false
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: copiedPrompt ? "checkmark.circle.fill" : "doc.on.doc")
+                        Text(copiedPrompt ? "已复制提示词，去发给 AI 吧" : "一键复制 AI 提示词")
+                            .fontWeight(.semibold)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.roundedRectangle(radius: 12))
+                .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
+
+                DisclosureGroup("查看提示词全文", isExpanded: $showPromptPreview) {
+                    Text(prompt)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .padding(.vertical, 4)
+                }
+            }
+
+            Section {
+                ZStack(alignment: .topLeading) {
+                    if responseText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text("在此粘贴 AI 返回的 JSON 内容…")
+                            .font(.subheadline)
+                            .foregroundStyle(.tertiary)
+                            .padding(.top, 8)
+                            .padding(.leading, 4)
+                            .allowsHitTesting(false)
+                    }
+                    TextEditor(text: $responseText)
+                        .font(.footnote.monospaced())
+                        .frame(minHeight: 150)
+                        .scrollContentBackground(.hidden)
+                        .onChange(of: responseText) { _, _ in
+                            if parseError != nil { parseError = nil }
+                        }
+                }
+
+                HStack(spacing: 12) {
+                    Button {
+                        if let text = UIPasteboard.general.string, !text.isEmpty {
+                            responseText = text
+                            parseError = nil
+                        }
+                    } label: {
+                        Label("从剪贴板粘贴", systemImage: "doc.on.clipboard")
+                            .font(.subheadline)
+                    }
+                    .buttonStyle(.borderless)
+
+                    Spacer()
+
+                    if !responseText.isEmpty {
+                        Button(role: .destructive) {
+                            responseText = ""
+                            parseError = nil
+                        } label: {
+                            Text("清空")
+                                .font(.subheadline)
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+            } header: {
+                Text("粘贴 AI 返回结果")
+            }
+
+            if let parseError {
+                Section {
+                    Label(parseError, systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 0) {
+                Divider()
+                Button {
+                    do {
+                        let parsed = try AITimetableImport.parse(
+                            responseText,
+                            referenceSchedule: referenceSchedule,
+                            weekOneMonday: weekOneMonday
+                        )
+                        parseError = nil
+                        onParsed(parsed.result.courses)
+                    } catch {
+                        parseError = error.localizedDescription
+                    }
+                } label: {
+                    Text("解析并预览课程")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.roundedRectangle(radius: 16))
+                .controlSize(.large)
+                .disabled(responseText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 10)
+            }
+            .background(.bar)
+        }
+        .navigationTitle("AI 批量导入课程")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder
+    private func stepRow(number: String, title: String, detail: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text(number)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.white)
+                .frame(width: 22, height: 22)
+                .background(Color.accentColor, in: Circle())
+                .padding(.top, 1)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+private struct SupplementAIPreviewView: View {
+    let items: [SupplementDraftBox]
+    let onSaved: () -> Void
+
+    @EnvironmentObject private var app: AppState
+    @State private var selectedIDs: Set<UUID>
+    @State private var saveError: String?
+    @State private var batchID = UUID()
+
+    private let dayLabels = ["一", "二", "三", "四", "五", "六", "日"]
+
+    init(items: [SupplementDraftBox], onSaved: @escaping () -> Void) {
+        self.items = items
+        self.onSaved = onSaved
+        _selectedIDs = State(initialValue: Set(items.map(\.id)))
+    }
+
+    private var selectedItems: [SupplementDraftBox] {
+        items.filter { selectedIDs.contains($0.id) }
+    }
+
+    private func buildEdits(for sourceItems: [SupplementDraftBox]) -> [TimetableEdit] {
+        sourceItems.compactMap { item -> TimetableEdit? in
+            let draft = item.draft
+            let range: ManualCourse.Range
+            if let fixedDates = draft.fixedDates, !fixedDates.isEmpty {
+                let parsedDates = fixedDates.compactMap(AITimetableImport.parseISODate)
+                guard !parsedDates.isEmpty else { return nil }
+                range = .dateList(parsedDates)
+            } else {
+                let sortedWeeks = Array(Set(draft.weeks.filter(TimetableDates.weeks.contains))).sorted()
+                guard let first = sortedWeeks.first, let last = sortedWeeks.last else { return nil }
+                if sortedWeeks.count == last - first + 1 {
+                    range = .weeks(first, last)
+                } else {
+                    range = .weekList(sortedWeeks)
+                }
+            }
+            let manualCourse = ManualCourse(
+                name: draft.name,
+                teacher: draft.teacher,
+                room: draft.room,
+                days: [draft.day],
+                startPeriod: draft.startPeriod,
+                endPeriod: draft.endPeriod,
+                range: range,
+                customStartTime: draft.customStartTime,
+                customEndTime: draft.customEndTime
+            )
+            return TimetableEdit(
+                id: item.editID,
+                change: .add(manualCourse),
+                batchID: batchID,
+                batchTitle: "AI 批量导入（\(sourceItems.count) 条）"
+            )
+        }
+    }
+
+    private var currentConflicts: [TimetableConflict] {
+        let newEdits = buildEdits(for: selectedItems)
+        guard !newEdits.isEmpty else { return [] }
+        let result = app.editedTimetable(app.timetableEdits + newEdits)
+        let prefixes = newEdits.map(\.prefix)
+        let blocks = result.occurrences.courseBlocks()
+        let added = blocks.filter { block in prefixes.contains { block.id.hasPrefix($0) } }
+        let others = blocks.filter { block in
+            !prefixes.contains { block.id.hasPrefix($0) } && TimetableDisplaySettings.shouldDisplay(block)
+        }
+        return TimetableConflict.find(added: added, among: others, periodSchedule: app.periodSchedule)
+    }
+
+    var body: some View {
+        let conflicts = currentConflicts
+        Form {
+            Section {
+                HStack {
+                    Text("已选 \(selectedItems.count) / \(items.count) 条")
+                        .font(.subheadline.weight(.medium))
+                    Spacer()
+                    Button(selectedIDs.count == items.count ? "全部取消" : "全选") {
+                        if selectedIDs.count == items.count {
+                            selectedIDs = []
+                        } else {
+                            selectedIDs = Set(items.map(\.id))
+                        }
+                    }
+                    .font(.subheadline)
+                    .buttonStyle(.borderless)
+                }
+            }
+
+            if !conflicts.isEmpty {
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label("检测到 \(conflicts.count) 处时间重叠（仍可叠加导入）", systemImage: "exclamationmark.triangle.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.orange)
+                        ForEach(conflicts.prefix(5)) { conflict in
+                            Text("· \(conflict.course.name)（周\(conflict.course.weekdayLabel) \(conflict.course.displayTimeText) · 第 \(conflict.weeks.map(String.init).joined(separator: "、")) 周）")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        if conflicts.count > 5 {
+                            Text("另有 \(conflicts.count - 5) 处重叠…")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+
+            Section("课程预览") {
+                ForEach(items) { item in
+                    let draft = item.draft
+                    let isSelected = selectedIDs.contains(item.id)
+                    let weekday = dayLabels[max(0, min(6, draft.day - 1))]
+                    let hasCustom = draft.customStartTime != nil && draft.customEndTime != nil
+                    let timeLabel = hasCustom
+                        ? "\(draft.customStartTime!)-\(draft.customEndTime!)"
+                        : (draft.startPeriod == draft.endPeriod ? "第 \(draft.startPeriod) 节" : "第 \(draft.startPeriod)-\(draft.endPeriod) 节")
+                    let weekLabel: String = {
+                        if let dates = draft.fixedDates, !dates.isEmpty {
+                            return dates.count <= 3 ? dates.joined(separator: "、") : "\(dates.first!) 等 \(dates.count) 次"
+                        }
+                        return "第 \(draft.weeks.map(String.init).joined(separator: ",")) 周"
+                    }()
+                    let detail = [draft.room, draft.teacher].filter { !$0.isEmpty }.joined(separator: " · ")
+
+                    Button {
+                        if isSelected {
+                            selectedIDs.remove(item.id)
+                        } else {
+                            selectedIDs.insert(item.id)
+                        }
+                    } label: {
+                        HStack(alignment: .top, spacing: 12) {
+                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                .font(.title3)
+                                .foregroundStyle(isSelected ? Color.accentColor : Color(.tertiaryLabel))
+                                .padding(.top, 2)
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text(draft.name)
+                                        .font(.body.weight(.medium))
+                                        .foregroundStyle(.primary)
+                                    if hasCustom {
+                                        Text("自定义时间")
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(Color.accentColor)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Color.accentColor.opacity(0.12), in: Capsule())
+                                    }
+                                }
+                                Text("周\(weekday) \(timeLabel) · \(weekLabel)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                                if !detail.isEmpty {
+                                    Text(detail)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer(minLength: 4)
+                        }
+                        .padding(.vertical, 2)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if let saveError {
+                Section {
+                    Label(saveError, systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 0) {
+                Divider()
+                Button {
+                    saveSelected()
+                } label: {
+                    Text("添加到当前课表（已选 \(selectedItems.count) 条）")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.roundedRectangle(radius: 16))
+                .controlSize(.large)
+                .disabled(selectedItems.isEmpty || !app.canEditTimetable)
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 10)
+            }
+            .background(.bar)
+        }
+        .navigationTitle("确认叠加课程")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func saveSelected() {
+        let newEdits = buildEdits(for: selectedItems)
+        guard !newEdits.isEmpty else { return }
+        do {
+            try app.saveTimetableEdits(app.timetableEdits + newEdits)
+            onSaved()
+        } catch {
+            saveError = error.localizedDescription
+        }
+    }
+}
+
+private struct SupplementDraftBox: Identifiable {
+    let id = UUID()
+    let draft: ImportedCourseDraft
+    let editID = UUID()
+}

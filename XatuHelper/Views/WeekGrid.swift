@@ -58,17 +58,24 @@ struct WeekGrid: View {
                 }
 
                 ScrollView(.vertical) {
-                    HStack(alignment: .top, spacing: 0) {
-                        if axisWidth > 0 {
-                            timeAxis(width: axisWidth, rowHeight: rowHeight, height: gridHeight, count: labeledPeriods)
+                    let placement = computePlacement(rowHeight: rowHeight, maxPeriod: labeledPeriods)
+                    VStack(spacing: 0) {
+                        HStack(alignment: .top, spacing: 0) {
+                            if axisWidth > 0 {
+                                timeAxis(width: axisWidth, rowHeight: rowHeight, height: gridHeight, count: labeledPeriods)
+                            }
+                            ZStack(alignment: .topLeading) {
+                                gridLines(dayWidth: dayWidth, rowHeight: rowHeight, height: gridHeight, count: drawnPeriods)
+                                blockLayer(groups: placement.groups, dayWidth: dayWidth, rowHeight: rowHeight)
+                                currentTimeIndicator(dayWidth: dayWidth, rowHeight: rowHeight, count: drawnPeriods)
+                            }
+                            .frame(width: gridWidth, height: gridHeight, alignment: .topLeading)
+                            .clipped()
                         }
-                        ZStack(alignment: .topLeading) {
-                            gridLines(dayWidth: dayWidth, rowHeight: rowHeight, height: gridHeight, count: drawnPeriods)
-                            blockLayer(dayWidth: dayWidth, rowHeight: rowHeight)
-                            currentTimeIndicator(dayWidth: dayWidth, rowHeight: rowHeight, count: drawnPeriods)
+
+                        if !placement.offGridBlocks.isEmpty {
+                            offGridSection(placement.offGridBlocks)
                         }
-                        .frame(width: gridWidth, height: gridHeight, alignment: .topLeading)
-                        .clipped()
                     }
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -164,32 +171,87 @@ struct WeekGrid: View {
 
     // MARK: - 课程块
 
+    private struct PlacedBlock {
+        var block: CourseBlock
+        var topY: CGFloat
+        var bottomY: CGFloat
+        var startMinutes: Int
+        var endMinutes: Int
+    }
+
     private struct BlockGroup: Identifiable {
         var blocks: [CourseBlock]
+        var day: Int
+        var minTopY: CGFloat
+        var maxBottomY: CGFloat
+        var maxEndMinutes: Int
         var id: String { blocks[0].id }
-        var day: Int { blocks[0].day }
-        var start: Int { blocks[0].startPeriod }
-        var end: Int { blocks.map(\.endPeriod).max() ?? start }
     }
 
-    private var blockGroups: [BlockGroup] {
-        var groups: [BlockGroup] = []
-        for block in blocks.sorted(by: { ($0.day, $0.startPeriod) < ($1.day, $1.startPeriod) })
-            where block.day <= dayCount {
-            if let last = groups.last, last.day == block.day, block.startPeriod <= last.end {
-                groups[groups.count - 1].blocks.append(block)
+    private func computePlacement(rowHeight: CGFloat, maxPeriod: Int) -> (groups: [BlockGroup], offGridBlocks: [CourseBlock]) {
+        var gridBlocks: [PlacedBlock] = []
+        var offGrid: [CourseBlock] = []
+        let maxY = CGFloat(maxPeriod) * rowHeight
+
+        for block in blocks where block.day <= dayCount {
+            let sMin = periodSchedule.startMinutes(of: block)
+            let eMin = periodSchedule.endMinutes(of: block)
+            if !block.hasCustomTime {
+                let topY = CGFloat(block.startPeriod - 1) * rowHeight
+                let bottomY = CGFloat(block.endPeriod) * rowHeight
+                gridBlocks.append(PlacedBlock(block: block, topY: topY, bottomY: bottomY, startMinutes: sMin, endMinutes: eMin))
             } else {
-                groups.append(BlockGroup(blocks: [block]))
+                let rawTop = periodSchedule.gridYPosition(forMinutes: sMin, rowHeight: rowHeight, maxPeriod: maxPeriod)
+                let rawBottom = periodSchedule.gridYPosition(forMinutes: eMin, rowHeight: rowHeight, maxPeriod: maxPeriod)
+                if rawBottom - rawTop < rowHeight * 0.35 {
+                    offGrid.append(block)
+                } else {
+                    let minVisualHeight = max(rowHeight * 0.65, 34)
+                    let clampedBottom = max(rawBottom, min(maxY, rawTop + minVisualHeight))
+                    let adjustedTop = clampedBottom - rawTop < minVisualHeight
+                        ? max(0, clampedBottom - minVisualHeight)
+                        : rawTop
+                    gridBlocks.append(PlacedBlock(block: block, topY: adjustedTop, bottomY: clampedBottom, startMinutes: sMin, endMinutes: eMin))
+                }
             }
         }
-        return groups
+
+        gridBlocks.sort {
+            ($0.block.day, $0.startMinutes, $0.endMinutes, $0.block.id)
+                < ($1.block.day, $1.startMinutes, $1.endMinutes, $1.block.id)
+        }
+
+        var groups: [BlockGroup] = []
+        for placed in gridBlocks {
+            if let last = groups.last, last.day == placed.block.day, placed.startMinutes < last.maxEndMinutes {
+                groups[groups.count - 1].blocks.append(placed.block)
+                groups[groups.count - 1].minTopY = min(last.minTopY, placed.topY)
+                groups[groups.count - 1].maxBottomY = max(last.maxBottomY, placed.bottomY)
+                groups[groups.count - 1].maxEndMinutes = max(last.maxEndMinutes, placed.endMinutes)
+            } else {
+                groups.append(BlockGroup(
+                    blocks: [placed.block],
+                    day: placed.block.day,
+                    minTopY: placed.topY,
+                    maxBottomY: placed.bottomY,
+                    maxEndMinutes: placed.endMinutes
+                ))
+            }
+        }
+
+        offGrid.sort {
+            ($0.day, periodSchedule.startMinutes(of: $0), $0.id)
+                < ($1.day, periodSchedule.startMinutes(of: $1), $1.id)
+        }
+        return (groups, offGrid)
     }
 
-    private func blockLayer(dayWidth: CGFloat, rowHeight: CGFloat) -> some View {
-        ForEach(blockGroups) { group in
+    private func blockLayer(groups: [BlockGroup], dayWidth: CGFloat, rowHeight: CGFloat) -> some View {
+        ForEach(groups) { group in
+            let height = max(group.maxBottomY - group.minTopY - 2, 34)
             Group {
                 if group.blocks.count == 1, let block = group.blocks.first {
-                    blockView(block, dayWidth: dayWidth, rowHeight: rowHeight)
+                    blockView(block, dayWidth: dayWidth, rowHeight: rowHeight, height: height)
                 } else {
                     let conflictShape = RoundedRectangle(cornerRadius: navigate == nil ? 8 : 11, style: .continuous)
                     let isDark = colorScheme == .dark
@@ -204,7 +266,7 @@ struct WeekGrid: View {
                         .font(.caption2.weight(.semibold))
                         .multilineTextAlignment(.center)
                         .foregroundStyle(Color.primary)
-                        .frame(width: dayWidth - 3, height: rowHeight * CGFloat(group.end - group.start + 1) - 2)
+                        .frame(width: dayWidth - 3, height: height)
                         .background {
                             conflictShape.fill(
                                 LinearGradient(
@@ -225,14 +287,13 @@ struct WeekGrid: View {
                 }
             }
             .offset(x: CGFloat(group.day - 1) * dayWidth + 1.5,
-                    y: CGFloat(group.start - 1) * rowHeight + 1)
+                    y: group.minTopY + 1)
         }
     }
 
-    private func blockView(_ block: CourseBlock, dayWidth: CGFloat, rowHeight: CGFloat) -> some View {
+    private func blockView(_ block: CourseBlock, dayWidth: CGFloat, rowHeight: CGFloat, height: CGFloat) -> some View {
         let tint = color(for: block)
         let isDark = colorScheme == .dark
-        let height = rowHeight * CGFloat(block.span) - 2
         let shape = RoundedRectangle(cornerRadius: navigate == nil ? 8 : 11, style: .continuous)
 
         return Button {
@@ -248,9 +309,18 @@ struct WeekGrid: View {
                     courseTitle(block.name)
                         .font(dayWidth >= 90 ? .subheadline.weight(.semibold) : .caption2.weight(.semibold))
 
+                    if let customRange = block.customTimeRangeText {
+                        Text(customRange)
+                            .font(.system(size: dayWidth >= 90 ? 10 : 8.5, weight: .medium))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .foregroundStyle(tint.opacity(0.9))
+                    }
+
                     Spacer(minLength: 0)
 
-                    if !block.teacher.isEmpty {
+                    if !block.teacher.isEmpty && height >= rowHeight * 1.1 {
                         Text(block.teacher)
                             .font(.system(size: dayWidth >= 90 ? 11 : 9))
                             .lineLimit(1)
@@ -258,7 +328,7 @@ struct WeekGrid: View {
                             .foregroundStyle(.secondary)
                             .layoutPriority(1)
                     }
-                    if block.span >= 2, !block.room.isEmpty {
+                    if height >= rowHeight * 1.4, !block.room.isEmpty {
                         Text(block.shortRoom)
                             .font(.system(size: dayWidth >= 90 ? 11 : 9))
                             .lineLimit(1)
@@ -290,6 +360,65 @@ struct WeekGrid: View {
             }
         }
         .buttonStyle(XCardPressStyle())
+    }
+
+    private func offGridSection(_ offGridBlocks: [CourseBlock]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "clock.badge.exclamationmark")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text("课外 / 非校内时段")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(offGridBlocks) { block in
+                        let tint = color(for: block)
+                        Button {
+                            onSelect([block])
+                        } label: {
+                            HStack(spacing: 8) {
+                                RoundedRectangle(cornerRadius: 1.5)
+                                    .fill(tint)
+                                    .frame(width: 3, height: 30)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(block.name)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    let subtitle = [
+                                        "周\(block.weekdayLabel) \(block.displayTimeText)",
+                                        block.room.isEmpty ? nil : block.shortRoom
+                                    ].compactMap { $0 }.joined(separator: " · ")
+                                    Text(subtitle)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .monospacedDigit()
+                                        .lineLimit(1)
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }
+                        .buttonStyle(XCardPressStyle())
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemBackground).opacity(0.6))
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Color(.separator).opacity(0.35))
+                .frame(height: 0.5)
+        }
     }
 
     private func currentTimeIndicator(dayWidth: CGFloat, rowHeight: CGFloat, count: Int) -> some View {

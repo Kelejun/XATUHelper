@@ -14,6 +14,7 @@ struct TimetableView: View {
     @State private var dualSelection: DualSlotSelection?
     @State private var groupSelection: GroupGridRun?
     @State private var showAddCourse = false
+    @State private var showSupplementAIImport = false
     @State private var showsAddScheduleItem = false
     @State private var addingScheduleKind: ScheduleItemKind = .homework
     @State private var showTimetableEdits = false
@@ -396,6 +397,11 @@ struct TimetableView: View {
             .sheet(isPresented: $showAddCourse) {
                 TimetableEditSheet(operation: .add, week: week)
             }
+            .sheet(isPresented: $showSupplementAIImport) {
+                SupplementAIImportSheet {
+                    jump(to: week, animated: false)
+                }
+            }
             .sheet(isPresented: $showsAddScheduleItem) {
                 ScheduleItemEditorSheet(initialKind: addingScheduleKind)
                     .presentationDetents([.large])
@@ -623,6 +629,11 @@ struct TimetableView: View {
                         showAddCourse = true
                     } label: {
                         Label("手动添加课程", systemImage: "book.closed")
+                    }
+                    Button {
+                        showSupplementAIImport = true
+                    } label: {
+                        Label("AI 批量导入课程", systemImage: "sparkles")
                     }
                 } label: {
                     Label("添加", systemImage: "plus")
@@ -959,14 +970,18 @@ struct CourseDetailSheet: View {
             return latest
         }
         if selection.readOnly { return selected }
-        return app.occurrences.courseBlocks().first {
-            $0.occurrenceIDs == selected.occurrenceIDs && $0.weeks.contains(selection.week)
-        } ?? selected
+        let idSet = Set(selected.occurrenceIDs)
+        return app.occurrences
+            .filter { idSet.contains($0.id) }
+            .courseBlocks()
+            .first {
+                $0.occurrenceIDs == selected.occurrenceIDs && $0.weeks.contains(selection.week)
+            } ?? selected
     }
 
     private func courseHeroCard(block: CourseBlock, tint: Color) -> some View {
         let subtitleParts = [
-            "周\(block.weekdayLabel) \(block.periodText)",
+            "周\(block.weekdayLabel) \(block.displayTimeText)",
             block.room.isEmpty ? nil : block.shortRoom
         ].compactMap { $0 }
 
@@ -1005,7 +1020,7 @@ struct CourseDetailSheet: View {
                     courseInfoRow(title: "成员", value: owner, systemImage: "person")
                     Divider()
                 }
-                courseInfoRow(title: "时间", value: "周\(block.weekdayLabel) \(block.periodText)", systemImage: "clock")
+                courseInfoRow(title: "时间", value: "周\(block.weekdayLabel) \(block.displayTimeText)", systemImage: "clock")
                 Divider()
                 courseInfoRow(title: "周次", value: block.weeksText, systemImage: "calendar")
                 Divider()

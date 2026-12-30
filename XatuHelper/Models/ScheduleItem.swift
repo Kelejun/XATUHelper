@@ -630,24 +630,8 @@ enum ScheduleAggregator {
         in calendar: Calendar = ExamRecord.campusCalendar
     ) -> (start: Date, end: Date) {
         let dayStart = calendar.startOfDay(for: day)
-        let isJiaoSanEarly = periodSchedule.allowsJiaoSanEarly
-            && block.startPeriod == 3
-            && block.endPeriod == 4
-            && block.room.contains("教3")
-        let startText: String
-        let endText: String
-        if isJiaoSanEarly {
-            startText = PeriodSchedule.jiaoSanStart
-            endText = PeriodSchedule.jiaoSanEnd
-        } else {
-            let slots = periodSchedule.slots
-            let startIdx = max(0, min(slots.count - 1, block.startPeriod - 1))
-            let endIdx = max(startIdx, min(slots.count - 1, block.endPeriod - 1))
-            startText = slots.isEmpty ? PeriodSchedule.startTime(block.startPeriod) : slots[startIdx].start
-            endText = slots.isEmpty ? PeriodSchedule.endTime(block.endPeriod) : slots[endIdx].end
-        }
-        let startMinutes = PeriodScheduleConfig.parseMinutes(startText) ?? 8 * 60
-        let endMinutes = max(startMinutes + 1, PeriodScheduleConfig.parseMinutes(endText) ?? (startMinutes + 45))
+        let startMinutes = periodSchedule.startMinutes(of: block)
+        let endMinutes = max(startMinutes + 1, periodSchedule.endMinutes(of: block))
         let start = calendar.date(byAdding: .minute, value: startMinutes, to: dayStart) ?? dayStart
         let end = calendar.date(byAdding: .minute, value: endMinutes, to: dayStart) ?? start
         return (start, end)

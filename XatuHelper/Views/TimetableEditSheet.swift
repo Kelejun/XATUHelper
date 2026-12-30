@@ -40,6 +40,11 @@ struct TimetableEditSheet: View {
         case dates = "按日期"
     }
 
+    private enum TimeInputMode: String, CaseIterable {
+        case periods = "按节次"
+        case custom = "自定义时间"
+    }
+
     let operation: Operation
     let week: Int
     var onSaved: (() -> Void)?
@@ -60,8 +65,12 @@ struct TimetableEditSheet: View {
     @State private var lastDate = Date()
     @State private var selectedWeeks: Set<Int> = []
     @State private var selectedBlockIDs: Set<String> = []
+    @State private var cachedRelatedBlocks: [CourseBlock] = []
     @State private var batchStartPeriod: Int? = nil
     @State private var initialRoom = ""
+    @State private var timeInputMode: TimeInputMode = .periods
+    @State private var customStartDate = TimetableEditSheet.date(fromMinutes: 13 * 60 + 30)
+    @State private var customEndDate = TimetableEditSheet.date(fromMinutes: 15 * 60 + 30)
     @State private var weekOffset = 0
     @State private var error: String?
     @State private var conflicts: [TimetableConflict] = []
@@ -69,6 +78,7 @@ struct TimetableEditSheet: View {
     @State private var scope: [String] = []
     @State private var initialized = false
     @Namespace private var rangeModeNamespace
+    @Namespace private var timeModeNamespace
 
     private let dayLabels = ["一", "二", "三", "四", "五", "六", "日"]
 
@@ -90,6 +100,25 @@ struct TimetableEditSheet: View {
             ... TimetableDates.date(week: TimetableDates.weeks.upperBound, day: 7, monday: monday)
     }
 
+    private static func date(fromMinutes totalMinutes: Int) -> Date {
+        let clamped = min(max(totalMinutes, 0), 23 * 60 + 59)
+        var comps = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+        comps.hour = clamped / 60
+        comps.minute = clamped % 60
+        return Calendar.current.date(from: comps) ?? Date()
+    }
+
+    private func minutes(from date: Date) -> Int {
+        let comps = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
+    }
+
+    private var customStartMinutes: Int { minutes(from: customStartDate) }
+    private var customEndMinutes: Int { minutes(from: customEndDate) }
+    private var customStartString: String { PeriodScheduleConfig.formatMinutes(customStartMinutes) }
+    private var customEndString: String { PeriodScheduleConfig.formatMinutes(customEndMinutes) }
+    private var hasValidCustomTimeRange: Bool { customEndMinutes > customStartMinutes }
+
     private var course: ManualCourse {
         let range: ManualCourse.Range
         switch rangeMode {
@@ -105,11 +134,34 @@ struct TimetableEditSheet: View {
         case .dates:
             range = .dates(firstDate, lastDate)
         }
+        let resolvedStart: Int
+        let resolvedEnd: Int
+        let customStart: String?
+        let customEnd: String?
+        if timeInputMode == .custom {
+            let approx = app.periodSchedule.approximatePeriodRange(
+                startMinutes: customStartMinutes,
+                endMinutes: max(customStartMinutes + 1, customEndMinutes)
+            )
+            resolvedStart = approx.start
+            resolvedEnd = approx.end
+            customStart = customStartString
+            customEnd = customEndString
+        } else {
+            resolvedStart = start
+            resolvedEnd = end
+            customStart = nil
+            customEnd = nil
+        }
         return ManualCourse(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
                             teacher: teacher.trimmingCharacters(in: .whitespacesAndNewlines),
                             room: room.trimmingCharacters(in: .whitespacesAndNewlines),
-                            days: rangeMode == .once ? [day] : days, startPeriod: start,
-                            endPeriod: end, range: range)
+                            days: rangeMode == .once ? [day] : days,
+                            startPeriod: resolvedStart,
+                            endPeriod: resolvedEnd,
+                            range: range,
+                            customStartTime: customStart,
+                            customEndTime: customEnd)
     }
 
     private var dates: [Date] {
@@ -121,11 +173,8 @@ struct TimetableEditSheet: View {
     }
 
     private var relatedBlocks: [CourseBlock] {
-        guard let block = operation.block else { return [] }
-        let displayable = app.occurrences.courseBlocks().filter {
-            $0.id == block.id || TimetableDisplaySettings.shouldDisplay($0)
-        }
-        return block.relatedCourseBlocks(in: displayable)
+        if !cachedRelatedBlocks.isEmpty { return cachedRelatedBlocks }
+        return operation.block.map { [$0] } ?? []
     }
 
     private var selectedBlocks: [CourseBlock] {
@@ -210,7 +259,16 @@ struct TimetableEditSheet: View {
                 return effectiveWeekOffset != 0 || batchStartPeriod != nil
             }
             guard let block = activeSingleBlock else { return true }
-            return block.day != day || block.startPeriod != start || effectiveWeekOffset != 0
+            if timeInputMode == .custom {
+                return block.day != day
+                    || effectiveWeekOffset != 0
+                    || block.customStartTime != customStartString
+                    || block.customEndTime != customEndString
+            }
+            return block.day != day
+                || block.startPeriod != start
+                || effectiveWeekOffset != 0
+                || block.hasCustomTime
         }
     }
 
@@ -232,11 +290,29 @@ struct TimetableEditSheet: View {
             )
         } else if let block = activeSingleBlock {
             let roomOverride = trimmedRoom == block.room ? nil : trimmedRoom
+            let targetStart: Int
+            let customStart: String?
+            let customEnd: String?
+            if timeInputMode == .custom {
+                let approx = app.periodSchedule.approximatePeriodRange(
+                    startMinutes: customStartMinutes,
+                    endMinutes: max(customStartMinutes + 1, customEndMinutes)
+                )
+                targetStart = approx.start
+                customStart = customStartString
+                customEnd = customEndString
+            } else {
+                targetStart = start
+                customStart = block.hasCustomTime ? "" : nil
+                customEnd = block.hasCustomTime ? "" : nil
+            }
             let spec = TimetableEdit.BatchMoveSpec(
                 targetDay: day,
-                targetStartPeriod: start,
+                targetStartPeriod: targetStart,
                 roomOverride: roomOverride,
-                weekOffset: effectiveWeekOffset
+                weekOffset: effectiveWeekOffset,
+                customStartTime: customStart,
+                customEndTime: customEnd
             )
             return TimetableEdit.makeBatchMove(
                 blocks: [block],
@@ -251,18 +327,25 @@ struct TimetableEditSheet: View {
 
     private var valid: Bool {
         guard initialized, scope == currentScope, app.canEditTimetable else { return false }
-        if mode == .add { return !course.name.isEmpty && !dates.isEmpty && start <= end }
+        if mode == .add {
+            if course.name.isEmpty || dates.isEmpty { return false }
+            return timeInputMode == .custom ? hasValidCustomTimeRange : start <= end
+        }
         guard !selectedBlocks.isEmpty, !effectiveSelectedWeeks.isEmpty else { return false }
         if mode == .remove { return true }
+        let hasOverlappingWeek = selectedBlocks.contains { !Set($0.weeks).intersection(effectiveSelectedWeeks).isEmpty }
+        guard hasOverlappingWeek else { return false }
         if isMultiSlot {
             if let batchStart = batchStartPeriod, let maxStart = batchMaximumStart, batchStart > maxStart {
                 return false
             }
-            return (effectiveWeekOffset != 0 || batchStartPeriod != nil || roomModifiedInBatch)
-                && !currentMoveEdits.isEmpty
+            return effectiveWeekOffset != 0 || batchStartPeriod != nil || roomModifiedInBatch
         }
         guard let block = activeSingleBlock else { return false }
-        return start <= maximumStart && (changesTime || block.room != trimmedRoom) && !currentMoveEdits.isEmpty
+        if timeInputMode == .custom {
+            return hasValidCustomTimeRange && (changesTime || block.room != trimmedRoom)
+        }
+        return start <= maximumStart && (changesTime || block.room != trimmedRoom)
     }
 
     private var sheetTint: Color {
@@ -305,7 +388,7 @@ struct TimetableEditSheet: View {
                                                 .font(.subheadline)
                                                 .foregroundStyle(.secondary)
                                         } else if let current = activeSingleBlock {
-                                            Text("原时间：周\(current.weekdayLabel) \(current.periodText)")
+                                            Text("原时间：周\(current.weekdayLabel) \(current.displayTimeText)")
                                                 .font(.subheadline)
                                                 .foregroundStyle(.secondary)
                                         }
@@ -388,16 +471,28 @@ struct TimetableEditSheet: View {
                                     } else {
                                         weekdayButtons(singleSelection: true)
                                         Divider()
-                                        periodPickerRow("起始节次", selection: $start, range: 1...maximumStart)
-                                        Divider()
-                                        HStack {
-                                            Text("结束节次")
+                                        HStack(spacing: 8) {
+                                            Text("时间")
                                                 .font(.subheadline)
-                                                .foregroundStyle(.secondary)
-                                            Spacer()
-                                            Text("第 \(start + (activeSingleBlock?.span ?? block.span) - 1) 节")
-                                                .font(.subheadline.weight(.medium))
-                                                .monospacedDigit()
+                                            Spacer(minLength: 4)
+                                            timeInputModeToggle
+                                        }
+                                        if timeInputMode == .custom {
+                                            Divider()
+                                            customTimePickers
+                                        } else {
+                                            Divider()
+                                            periodPickerRow("起始节次", selection: $start, range: 1...maximumStart)
+                                            Divider()
+                                            HStack {
+                                                Text("结束节次")
+                                                    .font(.subheadline)
+                                                    .foregroundStyle(.secondary)
+                                                Spacer()
+                                                Text("第 \(start + (activeSingleBlock?.span ?? block.span) - 1) 节")
+                                                    .font(.subheadline.weight(.medium))
+                                                    .monospacedDigit()
+                                            }
                                         }
                                         Divider()
                                         TextField("教室（选填）", text: $room)
@@ -517,6 +612,7 @@ struct TimetableEditSheet: View {
                     start = min(single.startPeriod, max(1, app.unitCount - single.span + 1))
                     room = single.room
                     initialRoom = single.room
+                    applyCustomTime(from: single)
                 } else if selectedBlocks.count > 1 {
                     if let first = selectedBlocks.first, selectedBlocks.allSatisfy({ $0.room == first.room }) {
                         room = first.room
@@ -545,7 +641,8 @@ struct TimetableEditSheet: View {
         [name, teacher, room, String(day), days.sorted().description, String(start), String(end),
          rangeMode.rawValue, String(firstWeek), String(lastWeek), firstDate.description,
          lastDate.description, selectedWeeks.sorted().description, String(effectiveWeekOffset),
-         selectedBlockIDs.sorted().description, String(describing: batchStartPeriod)]
+         selectedBlockIDs.sorted().description, String(describing: batchStartPeriod),
+         timeInputMode.rawValue, customStartString, customEndString]
     }
 
     @ViewBuilder private var addFields: some View {
@@ -567,14 +664,27 @@ struct TimetableEditSheet: View {
             XCardHeader(
                 systemName: "clock.fill",
                 tint: sheetTint,
-                title: "节次与重复规则",
+                title: "时间与重复规则",
                 showsChevron: false
             )
 
-            periodPickerRow("起始节次", selection: $start, range: 1...max(1, app.unitCount))
-            Divider()
-            periodPickerRow("结束节次", selection: $end, range: start...max(start, app.unitCount))
-                .onChange(of: start) { _, value in end = max(value, end) }
+            HStack(spacing: 8) {
+                Text("时间")
+                    .font(.subheadline)
+                Spacer(minLength: 4)
+                timeInputModeToggle
+            }
+
+            if timeInputMode == .custom {
+                Divider()
+                customTimePickers
+            } else {
+                Divider()
+                periodPickerRow("起始节次", selection: $start, range: 1...max(1, app.unitCount))
+                Divider()
+                periodPickerRow("结束节次", selection: $end, range: start...max(start, app.unitCount))
+                    .onChange(of: start) { _, value in end = max(value, end) }
+            }
             Divider()
 
             HStack(spacing: 8) {
@@ -643,7 +753,12 @@ struct TimetableEditSheet: View {
         let scheduledDates = dates
         let tint = CoursePalette.color(forCourseKey: "local-" + editID.uuidString)
         let weekdays = draft.days.sorted().map { dayLabels[$0 - 1] }.joined(separator: "、")
-        let periods = start == end ? "第 \(start) 节" : "第 \(start)–\(end) 节"
+        let periods: String
+        if timeInputMode == .custom {
+            periods = "\(customStartString)-\(customEndString)"
+        } else {
+            periods = start == end ? "第 \(start) 节" : "第 \(start)–\(end) 节"
+        }
 
         return VStack(alignment: .leading, spacing: 8) {
             XCardHeader(
@@ -731,6 +846,80 @@ struct TimetableEditSheet: View {
         return offset > 0 ? "延后 \(offset) 周" : "提前 \(-offset) 周"
     }
 
+    private var timeInputModeToggle: some View {
+        HStack(spacing: 2) {
+            ForEach(TimeInputMode.allCases, id: \.self) { option in
+                let isSelected = timeInputMode == option
+                Button {
+                    guard timeInputMode != option else { return }
+                    UISelectionFeedbackGenerator().selectionChanged()
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                        timeInputMode = option
+                    }
+                } label: {
+                    Text(option.rawValue)
+                        .font(.footnote.weight(isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? .primary : .secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background {
+                            if isSelected {
+                                Capsule()
+                                    .fill(Color(.secondarySystemGroupedBackground))
+                                    .overlay {
+                                        Capsule().strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
+                                    }
+                                    .shadow(color: Color.black.opacity(0.06), radius: 2, y: 1)
+                                    .matchedGeometryEffect(id: "timeModeThumb", in: timeModeNamespace)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(Color(.tertiarySystemFill), in: Capsule())
+    }
+
+    @ViewBuilder
+    private var customTimePickers: some View {
+        DatePicker("开始时间", selection: $customStartDate, displayedComponents: .hourAndMinute)
+            .font(.subheadline)
+            .onChange(of: customStartDate) { _, value in
+                let startMins = minutes(from: value)
+                if customEndMinutes <= startMins {
+                    customEndDate = Self.date(fromMinutes: min(startMins + 45, 23 * 60 + 59))
+                }
+            }
+        Divider()
+        DatePicker("结束时间", selection: $customEndDate, displayedComponents: .hourAndMinute)
+            .font(.subheadline)
+        if !hasValidCustomTimeRange {
+            Text("结束时间需晚于开始时间")
+                .font(.caption)
+                .foregroundStyle(.red)
+        }
+    }
+
+    private func applyCustomTime(from block: CourseBlock) {
+        if let s = block.customStartTime, let e = block.customEndTime,
+           let sMin = PeriodScheduleConfig.parseMinutes(s),
+           let eMin = PeriodScheduleConfig.parseMinutes(e),
+           eMin > sMin {
+            timeInputMode = .custom
+            customStartDate = Self.date(fromMinutes: sMin)
+            customEndDate = Self.date(fromMinutes: eMin)
+        } else {
+            timeInputMode = .periods
+            let sMin = app.periodSchedule.startMinutes(of: block)
+            let eMin = app.periodSchedule.endMinutes(of: block)
+            customStartDate = Self.date(fromMinutes: sMin)
+            customEndDate = Self.date(fromMinutes: max(sMin + 1, eMin))
+        }
+    }
+
     private var rangeModeToggle: some View {
         let modes = RangeMode.allCases.filter { $0 != .dates || app.canUseTimetableDates }
         return HStack(spacing: 2) {
@@ -811,7 +1000,7 @@ struct TimetableEditSheet: View {
                                 .foregroundStyle(isSelected ? sheetTint : Color(.tertiaryLabel))
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack(spacing: 6) {
-                                    Text("周\(item.weekdayLabel) \(item.periodText)")
+                                    Text("周\(item.weekdayLabel) \(item.displayTimeText)")
                                         .font(.subheadline.weight(.medium))
                                         .foregroundStyle(.primary)
                                     if item.id == block.id {
@@ -876,12 +1065,25 @@ struct TimetableEditSheet: View {
         lastWeek = firstWeek
         selectedWeeks = [firstWeek]
         if let block = operation.block {
+            let keyTrimmed = block.courseKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            let nameTrimmed = block.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let idSet = Set(block.occurrenceIDs)
+            let candidateOccurrences = app.occurrences.filter { item in
+                idSet.contains(item.id)
+                    || (!keyTrimmed.isEmpty && item.courseKey.trimmingCharacters(in: .whitespacesAndNewlines) == keyTrimmed)
+                    || (!nameTrimmed.isEmpty && item.name.trimmingCharacters(in: .whitespacesAndNewlines) == nameTrimmed)
+            }
+            let displayable = candidateOccurrences.courseBlocks().filter {
+                $0.id == block.id || TimetableDisplaySettings.shouldDisplay($0)
+            }
+            cachedRelatedBlocks = block.relatedCourseBlocks(in: displayable)
             selectedBlockIDs = [block.id]
             day = block.day
             start = min(block.startPeriod, max(1, app.unitCount - block.span + 1))
             room = block.room
             initialRoom = block.room
             batchStartPeriod = nil
+            applyCustomTime(from: block)
         } else {
             let calendar = TimetableDates.calendar
             let today = Date()
@@ -889,6 +1091,9 @@ struct TimetableEditSheet: View {
                 day = (calendar.component(.weekday, from: today) + 5) % 7 + 1
             }
             days = [day]
+            let sMin = app.periodSchedule.slots.first.flatMap { PeriodScheduleConfig.parseMinutes($0.start) } ?? (8 * 60)
+            customStartDate = Self.date(fromMinutes: sMin)
+            customEndDate = Self.date(fromMinutes: min(sMin + 90, 23 * 60 + 59))
         }
         firstDate = TimetableDates.date(week: firstWeek, day: day, monday: app.semesterStartMonday)
         lastDate = firstDate
@@ -903,7 +1108,7 @@ struct TimetableEditSheet: View {
     private func weekList(_ weeks: [Int]) -> String { weeks.map(String.init).joined(separator: "、") }
 
     private func conflictDetails(_ conflict: TimetableConflict) -> String {
-        let time = "周\(conflict.course.weekdayLabel) \(conflict.course.periodText)"
+        let time = "周\(conflict.course.weekdayLabel) \(conflict.course.displayTimeText)"
         if mode == .add && rangeMode == .dates {
             let dates = conflict.weeks.map { week in
                 TimetableDates.date(week: week, day: conflict.course.day, monday: app.semesterStartMonday)
@@ -947,7 +1152,7 @@ struct TimetableEditSheet: View {
                 !prefixes.contains { block.id.hasPrefix($0) } && TimetableDisplaySettings.shouldDisplay(block)
             }
             let found = changesTime
-                ? TimetableConflict.find(added: added, among: others)
+                ? TimetableConflict.find(added: added, among: others, periodSchedule: app.periodSchedule)
                 : []
             if !found.isEmpty, accepted != conflictSignature(found) {
                 conflicts = found
