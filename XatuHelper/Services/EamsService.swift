@@ -1643,6 +1643,7 @@ struct EamsService {
         guard courseColumn != nil || scoreColumn != nil else { return [] }
 
         var result: [GradeRecord] = []
+        var seenIDs: Set<String> = []
         for row in table[(headerIndex + 1)...] {
             guard row.count > 1 else { continue }
             func cell(_ index: Int?) -> String {
@@ -1661,9 +1662,18 @@ struct EamsService {
                 return GradeComponent(id: item.name, name: item.name, score: value)
             }
 
+            let baseID = "\(cell(codeColumn))|\(cell(termColumn))|\(course)"
+            var uniqueID = baseID
+            var index = 2
+            while seenIDs.contains(uniqueID) {
+                uniqueID = "\(baseID)-\(index)"
+                index += 1
+            }
+            seenIDs.insert(uniqueID)
+
             result.append(
                 GradeRecord(
-                    id: "\(cell(codeColumn))|\(cell(termColumn))|\(course)",
+                    id: uniqueID,
                     course: course,
                     code: cell(codeColumn),
                     credit: cell(creditColumn),

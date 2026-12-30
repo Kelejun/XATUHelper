@@ -24,7 +24,14 @@ struct XCardModifier: ViewModifier {
         content
             .background {
                 ZStack(alignment: .top) {
-                    shape.fill(Color(.secondarySystemGroupedBackground))
+                    if isDark {
+                        shape.fill(Color(.secondarySystemGroupedBackground))
+                    } else {
+                        shape
+                            .fill(Color(.secondarySystemGroupedBackground))
+                            .shadow(color: .black.opacity(0.04), radius: 12, x: 0, y: 4)
+                            .shadow(color: .black.opacity(0.025), radius: 1.5, x: 0, y: 1)
+                    }
 
                     if let tint {
                         shape.fill(
@@ -72,18 +79,6 @@ struct XCardModifier: ViewModifier {
                     )
                 }
             }
-            .shadow(
-                color: isDark ? .clear : .black.opacity(0.04),
-                radius: 12,
-                x: 0,
-                y: 4
-            )
-            .shadow(
-                color: isDark ? .clear : .black.opacity(0.025),
-                radius: 1.5,
-                x: 0,
-                y: 1
-            )
     }
 }
 
