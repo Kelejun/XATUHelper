@@ -13,15 +13,17 @@ struct WatchTodayTab: View {
         return snapshot.currentOrNextTodayEvent(at: now)
     }
 
-    private var ambientTint: Color {
+    private var headingTint: Color {
         if let lesson = currentLesson ?? nextLesson {
             return CampusCourseColors.color(index: lesson.colorIndex)
         }
         if let event = focusEvent {
             return event.kind.tint
         }
-        return WatchPalette.brandBlue
+        return WatchPalette.titleBlue
     }
+
+    private var ambientTint: Color { headingTint }
 
     var body: some View {
         let todaySchedule = snapshot.daySchedule(on: now)
@@ -30,70 +32,59 @@ struct WatchTodayTab: View {
         let examPlacement = snapshot.homeExam(at: now)
         let urgentSummary = snapshot.urgentDeadlineSummary(at: now)
 
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    metaHeader
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                WatchPageHeading(title: CampusGreeting.text(at: now), tint: headingTint)
 
-                    if case let .aboveCourses(upcoming) = examPlacement {
-                        examBanner(upcoming)
-                    }
+                metaHeader
 
-                    if urgentSummary.overdue > 0 || urgentSummary.urgent > 0 {
-                        urgentTodoBanner(overdue: urgentSummary.overdue, urgent: urgentSummary.urgent)
-                    }
-
-                    focusSection
-
-                    if case let .belowCourses(upcoming) = examPlacement {
-                        examBanner(upcoming)
-                    } else if examPlacement == nil, currentLesson != nil, let nextLesson {
-                        nextLessonCompactRow(nextLesson)
-                    }
-
-                    todayScheduleSection(todaySchedule)
-
-                    if let nextDay, let nextDaySchedule, !nextDaySchedule.isEmpty {
-                        upcomingDaySection(day: nextDay, schedule: nextDaySchedule)
-                    }
-
-                    if !snapshot.upcomingActiveDays(from: now, horizonDays: 14, limit: 10).isEmpty {
-                        NavigationLink {
-                            WatchMultiDayScheduleView(snapshot: snapshot, now: now)
-                        } label: {
-                            HStack {
-                                Label("更多日程", systemImage: "calendar")
-                                    .font(.caption.weight(.semibold))
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                            }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 10)
-                            .watchCard(tint: WatchPalette.brandBlue, cornerRadius: 14, emphasis: 0.14)
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    WatchSyncFooter(
-                        title: "课表更新",
-                        date: snapshot.timetableUpdatedAt ?? snapshot.scheduleUpdatedAt,
-                        pendingSync: receiver.hasPendingTodoSync
-                    )
+                if case let .aboveCourses(upcoming) = examPlacement {
+                    examBanner(upcoming)
                 }
-                .padding(.horizontal, 4)
-                .padding(.bottom, 8)
+
+                if urgentSummary.overdue > 0 || urgentSummary.urgent > 0 {
+                    urgentTodoBanner(overdue: urgentSummary.overdue, urgent: urgentSummary.urgent)
+                }
+
+                focusSection
+
+                if case let .belowCourses(upcoming) = examPlacement {
+                    examBanner(upcoming)
+                } else if examPlacement == nil, currentLesson != nil, let nextLesson {
+                    nextLessonCompactRow(nextLesson)
+                }
+
+                todayScheduleSection(todaySchedule)
+
+                if let nextDay, let nextDaySchedule, !nextDaySchedule.isEmpty {
+                    upcomingDaySection(day: nextDay, schedule: nextDaySchedule)
+                }
+
+                if !snapshot.upcomingActiveDays(from: now, horizonDays: 14, limit: 10).isEmpty {
+                    NavigationLink(value: WatchDestination.multiDaySchedule) {
+                        HStack {
+                            Label("更多日程", systemImage: "calendar")
+                                .font(.caption.weight(.semibold))
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .watchCard(tint: WatchPalette.brandBlue, cornerRadius: 14, emphasis: 0.14)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                WatchSyncFooter(
+                    title: "课表更新",
+                    date: snapshot.timetableUpdatedAt ?? snapshot.scheduleUpdatedAt,
+                    pendingSync: receiver.hasPendingTodoSync
+                )
             }
-            .navigationTitle(CampusGreeting.text(at: now))
-            .toolbarTitleDisplayMode(.inline)
-            .watchAmbientBackground(ambientTint)
-            .navigationDestination(for: WatchSnapshot.Lesson.self) { lesson in
-                WatchLessonDetailView(lesson: lesson)
-            }
-            .navigationDestination(for: WatchSnapshot.ScheduleEntry.self) { entry in
-                WatchScheduleDetailView(entry: entry, now: now)
-            }
+            .padding(.horizontal, 4)
+            .padding(.bottom, 8)
         }
     }
 
@@ -471,10 +462,9 @@ struct WatchScheduleEntryRow: View {
 
     var body: some View {
         let tint = entry.kind.tint
-        HStack(spacing: 4) {
+        HStack(alignment: .center, spacing: 6) {
             if let onToggleComplete {
                 WatchTodoCheckButton(isCompleted: entry.isCompleted, tint: tint, onToggle: onToggleComplete)
-                    .padding(.leading, -4)
             }
 
             NavigationLink(value: entry) {
@@ -516,7 +506,7 @@ struct WatchScheduleEntryRow: View {
             }
             .buttonStyle(.plain)
         }
-        .padding(.horizontal, onToggleComplete == nil ? 11 : 8)
+        .padding(.horizontal, onToggleComplete == nil ? 11 : 10)
         .padding(.vertical, 8)
         .watchCard(tint: entry.isCompleted ? nil : tint, cornerRadius: 14, emphasis: 0.14)
     }
@@ -779,15 +769,24 @@ struct WatchScheduleDetailView: View {
                         WKInterfaceDevice.current().play(item.isCompleted ? .click : .success)
                         receiver.setScheduleCompleted(id: item.id, isCompleted: !item.isCompleted)
                     } label: {
-                        Label(
-                            item.isCompleted ? "恢复为未完成" : "标记已完成",
-                            systemImage: item.isCompleted ? "arrow.uturn.backward.circle.fill" : "checkmark.circle.fill"
+                        HStack(spacing: 6) {
+                            Image(systemName: item.isCompleted ? "arrow.uturn.backward.circle.fill" : "checkmark.circle.fill")
+                                .font(.footnote.weight(.semibold))
+                            Text(item.isCompleted ? "恢复未完成" : "标记已完成")
+                                .font(.footnote.weight(.semibold))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.vertical, 11)
+                        .padding(.horizontal, 12)
+                        .background(
+                            (item.isCompleted ? Color.white.opacity(0.22) : tint),
+                            in: Capsule()
                         )
-                        .font(.footnote.weight(.semibold))
-                        .frame(maxWidth: .infinity)
+                        .contentShape(Capsule())
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(item.isCompleted ? .secondary : tint)
+                    .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 4)

@@ -3,6 +3,8 @@ import WatchKit
 
 enum WatchPalette {
     static let brandBlue = Color(red: 0.16, green: 0.44, blue: 0.94)
+    static let titleBlue = Color(red: 0.36, green: 0.68, blue: 1.0)
+    static let titleExam = Color(red: 0.56, green: 0.63, blue: 1.0)
     static let overdue = Color.red
     static let urgent = Color.orange
     static let holiday = Color.teal
@@ -106,6 +108,22 @@ extension View {
     }
 }
 
+struct WatchPageHeading: View {
+    let title: String
+    let tint: Color
+
+    var body: some View {
+        Text(title)
+            .font(.title2.bold())
+            .foregroundStyle(tint)
+            .lineLimit(1)
+            .minimumScaleFactor(0.82)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 4)
+            .padding(.bottom, 2)
+    }
+}
+
 struct WatchSectionHeader: View {
     let title: String
     let systemImage: String
@@ -113,19 +131,19 @@ struct WatchSectionHeader: View {
     var trailing: String? = nil
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 5) {
             Image(systemName: systemImage)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(tint)
                 .accessibilityHidden(true)
             Text(title)
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.primary)
                 .lineLimit(1)
             Spacer(minLength: 4)
             if let trailing {
                 Text(trailing)
-                    .font(.caption2.weight(.medium))
+                    .font(.caption2.weight(.semibold))
                     .foregroundStyle(tint)
                     .monospacedDigit()
                     .lineLimit(1)
@@ -160,7 +178,7 @@ struct WatchStatusPill: View {
     }
 }
 
-/// 待办勾选按钮：保证 >= 32pt 触控热区、原生触觉反馈与平滑图标过渡。
+/// 待办勾选按钮：紧凑固定宽度避免 watchOS 扩展多余右侧占位，保持 32pt 垂直热区。
 struct WatchTodoCheckButton: View {
     let isCompleted: Bool
     let tint: Color
@@ -182,10 +200,11 @@ struct WatchTodoCheckButton: View {
                 .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(isCompleted ? tint : .secondary)
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: 32, height: 32)
+                .frame(width: 24, height: 32)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .fixedSize()
         .accessibilityLabel(isCompleted ? "标记为未完成" : "标记为已完成")
     }
 }
@@ -241,12 +260,33 @@ struct WatchSyncFooter: View {
     }
 }
 
+struct WatchAmbientBackdrop: View {
+    let tint: Color
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color.black
+            LinearGradient(
+                stops: [
+                    .init(color: tint.opacity(0.42), location: 0),
+                    .init(color: tint.opacity(0.14), location: 0.42),
+                    .init(color: .clear, location: 0.82)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+    }
+}
+
 struct WatchBackgroundModifier: ViewModifier {
     let tint: Color
 
     func body(content: Content) -> some View {
         content
-            .containerBackground(tint.gradient, for: .navigation)
+            .containerBackground(for: .navigation) {
+                WatchAmbientBackdrop(tint: tint)
+            }
     }
 }
 
