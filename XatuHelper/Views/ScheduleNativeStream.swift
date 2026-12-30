@@ -433,8 +433,8 @@ struct ScheduleDayStreamTableView<RowContent: View>: UIViewRepresentable {
         tableView.sectionHeaderTopPadding = 0
         tableView.externalBottomSafeInset = bottomSafeInset
         let initialBottom = max(0, bottomSafeInset) + 20
-        tableView.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: initialBottom, right: 0)
-        tableView.verticalScrollIndicatorInsets.bottom = initialBottom
+        tableView.contentInset = UIEdgeInsets(top: 8, left: 0, bottom: initialBottom, right: 0)
+        tableView.verticalScrollIndicatorInsets = UIEdgeInsets(top: 8, left: 0, bottom: initialBottom, right: 0)
         tableView.estimatedRowHeight = 140
         tableView.rowHeight = UITableView.automaticDimension
         tableView.initialTargetRow = dataIndex.targetRowIndex(for: selectedDate, calendar: calendar) ?? 0

@@ -361,6 +361,127 @@ enum ChaoxingSyncEngine {
         return (index, resolvedProgress, activities, warnings)
     }
 
+    /// 判断课程名是否为超星作业页返回的截断文案（末尾带 `...` 或 `…`）。
+    static func isTruncatedCourseName(_ name: String) -> Bool {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.hasSuffix("...") || trimmed.hasSuffix("…")
+    }
+
+    private static func normalizedPrefixKey(_ text: String) -> String {
+        text
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: "（", with: "(")
+            .replacingOccurrences(of: "）", with: ")")
+            .components(separatedBy: .whitespacesAndNewlines)
+            .joined()
+    }
+
+    private static func truncatedPrefix(of rawName: String) -> String {
+        var prefix = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if prefix.hasSuffix("...") {
+            prefix.removeLast(3)
+        } else if prefix.hasSuffix("…") {
+            prefix.removeLast(1)
+        }
+        return prefix.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func matchesTruncatedPrefix(rawName: String, candidate: String) -> Bool {
+        let trimmedCandidate = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prefix = truncatedPrefix(of: rawName)
+        guard prefix.count >= 2,
+              !isTruncatedCourseName(trimmedCandidate),
+              trimmedCandidate.count > prefix.count else {
+            return false
+        }
+        if trimmedCandidate.hasPrefix(prefix) {
+            return true
+        }
+        return normalizedPrefixKey(trimmedCandidate).hasPrefix(normalizedPrefixKey(prefix))
+    }
+
+    /// 优先通过 `courseID` 从完整课程列表回填，其次复用未截断的旧值或按前缀匹配候选课程名。
+    static func resolveCourseName(
+        _ rawName: String,
+        courseID: Int64?,
+        courseNameByID: [Int64: String],
+        candidateNames: [String],
+        existingName: String? = nil
+    ) -> String {
+        if let id = courseID,
+           id > 0,
+           let mapped = courseNameByID[id]?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !mapped.isEmpty,
+           !isTruncatedCourseName(mapped) {
+            return mapped
+        }
+
+        let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty && !isTruncatedCourseName(trimmed) {
+            return trimmed
+        }
+
+        if let existing = existingName?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !existing.isEmpty,
+           !isTruncatedCourseName(existing),
+           trimmed.isEmpty || matchesTruncatedPrefix(rawName: trimmed, candidate: existing) {
+            return existing
+        }
+
+        if isTruncatedCourseName(trimmed) {
+            let prefix = truncatedPrefix(of: trimmed)
+            let matches = candidateNames
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty && matchesTruncatedPrefix(rawName: trimmed, candidate: $0) }
+            if let best = matches.min(by: { lhs, rhs in
+                let lhsExact = lhs.hasPrefix(prefix)
+                let rhsExact = rhs.hasPrefix(prefix)
+                if lhsExact != rhsExact { return lhsExact }
+                return lhs.count < rhs.count
+            }) {
+                return best
+            }
+        }
+
+        return trimmed
+    }
+
+    /// 启动加载缓存时直接修复历史已保存的超星截断课程名，无需等待下次同步。
+    static func repairTruncatedCourseNames(
+        in items: [ScheduleItem],
+        courses: [ChaoxingCourseProgress],
+        fallbackCourseNames: [String] = []
+    ) -> (items: [ScheduleItem], changed: Bool) {
+        var courseNameByID: [Int64: String] = [:]
+        for course in courses where !course.courseName.isEmpty {
+            courseNameByID[course.courseID] = course.courseName
+        }
+        let candidates = courses.map(\.courseName) + fallbackCourseNames
+        var changed = false
+        let repaired = items.map { original -> ScheduleItem in
+            guard original.source == .chaoxing, isTruncatedCourseName(original.courseName) else {
+                return original
+            }
+            let parsedCourseID: Int64? = original.sourceURL.flatMap { url in
+                let id = ChaoxingClient.queryInt64(url: url, key: "courseId")
+                return id > 0 ? id : nil
+            }
+            let resolved = resolveCourseName(
+                original.courseName,
+                courseID: parsedCourseID,
+                courseNameByID: courseNameByID,
+                candidateNames: candidates
+            )
+            guard resolved != original.courseName else { return original }
+            var copy = original
+            copy.courseName = resolved
+            changed = true
+            return copy
+        }
+        return (repaired, changed)
+    }
+
     /// 将学习通同步结果与既有日程合并，保留全部手动条目、用户备注和手动完成状态。
     static func merge(
         existingItems: [ScheduleItem],
@@ -372,7 +493,8 @@ enum ChaoxingSyncEngine {
         coursesSucceeded: Bool,
         syncedCourseIDs: Set<String>? = nil,
         activities: [ChaoxingRawActivity] = [],
-        activitiesSucceeded: Bool = true
+        activitiesSucceeded: Bool = true,
+        fallbackCourseNames: [String] = []
     ) -> [ScheduleItem] {
         var result: [ScheduleItem] = existingItems.filter { $0.source == .manual }
 
@@ -400,6 +522,7 @@ enum ChaoxingSyncEngine {
         for course in courses where !course.courseName.isEmpty {
             courseNameByID[course.courseID] = course.courseName
         }
+        let allCandidateNames = courses.map(\.courseName) + fallbackCourseNames
 
         if tasksSucceeded {
             var seenTaskExtIDs = Set<String>()
@@ -410,12 +533,13 @@ enum ChaoxingSyncEngine {
 
                 let existing = existingByExternalID[extID]
                 let itemID = existing?.id ?? "cx-\(prefix)-\(task.taskRefID)"
-                let resolvedCourseName: String
-                if task.isExam {
-                    resolvedCourseName = courseNameByID[task.courseID] ?? task.courseName
-                } else {
-                    resolvedCourseName = task.courseName
-                }
+                let resolvedCourseName = Self.resolveCourseName(
+                    task.courseName,
+                    courseID: task.courseID,
+                    courseNameByID: courseNameByID,
+                    candidateNames: allCandidateNames,
+                    existingName: existing?.courseName
+                )
 
                 let preserveManualDeadline = existing?.manualDeadline == true
                 let computedDeadline: Date?

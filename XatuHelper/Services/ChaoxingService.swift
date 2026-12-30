@@ -700,7 +700,7 @@ final class ChaoxingClient: @unchecked Sendable {
         return Int(nsText.substring(with: match.range(at: 1))) ?? 0
     }
 
-    private static func queryInt64(url: String, key: String) -> Int64 {
+    static func queryInt64(url: String, key: String) -> Int64 {
         guard let regex = try? NSRegularExpression(pattern: "[?&]\(NSRegularExpression.escapedPattern(for: key))=(\\d+)") else {
             return 0
         }

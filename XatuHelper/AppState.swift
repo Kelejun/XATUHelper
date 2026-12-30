@@ -2931,6 +2931,18 @@ final class AppState: ObservableObject {
         chaoxingActiveTaskCourseIDs = Set(snapshot.activeTaskCourseIDs)
         chaoxingError = nil
         chaoxingAuthExpired = false
+        repairTruncatedChaoxingCourseNames(account: account)
+    }
+
+    private func repairTruncatedChaoxingCourseNames(account: String) {
+        let repaired = ChaoxingSyncEngine.repairTruncatedCourseNames(
+            in: scheduleItems,
+            courses: chaoxingCourses,
+            fallbackCourseNames: currentSemesterTimetableCourseNames
+        )
+        if repaired.changed {
+            scheduleItems = scheduleStore.replaceItems(repaired.items, account: account)
+        }
     }
 
     func chaoxingCookieHeaderForWebView() -> String? {
@@ -3034,7 +3046,8 @@ final class AppState: ObservableObject {
                 coursesSucceeded: true,
                 syncedCourseIDs: result.fetchedCourseIDs,
                 activities: result.activities,
-                activitiesSucceeded: true
+                activitiesSucceeded: true,
+                fallbackCourseNames: timetableNames
             )
             scheduleItems = scheduleStore.replaceItems(merged, account: account)
             chaoxingCourses = result.courses
@@ -3089,7 +3102,8 @@ final class AppState: ObservableObject {
                 measuredAt: measuredAt,
                 tasksSucceeded: true,
                 coursesSucceeded: false,
-                activitiesSucceeded: false
+                activitiesSucceeded: false,
+                fallbackCourseNames: currentSemesterTimetableCourseNames
             )
             scheduleItems = scheduleStore.replaceItems(merged, account: account)
             chaoxingActiveTaskCourseIDs = activeIDs
@@ -3198,7 +3212,8 @@ final class AppState: ObservableObject {
                 coursesSucceeded: true,
                 syncedCourseIDs: [updated.id],
                 activities: courseActivities,
-                activitiesSucceeded: true
+                activitiesSucceeded: true,
+                fallbackCourseNames: currentSemesterTimetableCourseNames
             )
             let targetExtID = "course:\(updated.id)"
             let activityExtIDs = Set(courseActivities.map { "\($0.kind.externalIDPrefix):\($0.activeID)" })

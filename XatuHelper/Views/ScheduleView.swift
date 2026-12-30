@@ -134,9 +134,7 @@ struct ScheduleView: View {
 
             if displayMode == .day {
                 weekStrip
-                    .zIndex(1)
-                Divider()
-                    .opacity(0.6)
+                    .padding(.bottom, 4)
                     .zIndex(1)
                 if let bannerMessage = chaoxingBannerMessage {
                     chaoxingStatusBanner(bannerMessage)
@@ -517,10 +515,26 @@ struct ScheduleView: View {
                 .frame(maxWidth: 760)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 16)
-                .padding(.top, 6)
+                .padding(.top, 8)
                 .padding(.bottom, 14)
             }
             .ignoresSafeArea(.container, edges: .bottom)
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0),
+                            .init(color: .black.opacity(0.65), location: 0.55),
+                            .init(color: .black, location: 1)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: 16)
+                    Color.black
+                }
+                .ignoresSafeArea(edges: .bottom)
+            }
         }
     }
 
@@ -537,7 +551,7 @@ struct ScheduleView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 2)
-                .padding(.bottom, 10)
+                .padding(.bottom, 2)
             }
 
             if deadlineBuckets.isEmpty && completedDeadlines.isEmpty {
@@ -601,13 +615,29 @@ struct ScheduleView: View {
                     .frame(maxWidth: 760)
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, 16)
-                    .padding(.top, 4)
+                    .padding(.top, 14)
                     .padding(.bottom, max(28, bottomSafeInset + 16))
                 }
                 .refreshable {
                     if app.isChaoxingConnected {
                         await app.syncChaoxing(force: true)
                     }
+                }
+                .mask {
+                    VStack(spacing: 0) {
+                        LinearGradient(
+                            stops: [
+                                .init(color: .clear, location: 0),
+                                .init(color: .black.opacity(0.65), location: 0.55),
+                                .init(color: .black, location: 1)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: 14)
+                        Color.black
+                    }
+                    .ignoresSafeArea(edges: .bottom)
                 }
             }
         }
