@@ -40,212 +40,35 @@ struct SettingsContent: View {
     }
 
     var body: some View {
-        Form {
-            Section("账号") {
-                if app.isStandaloneMode {
-                    VStack(alignment: .leading, spacing: 16) {
-                        HStack(spacing: 16) {
-                            Image(systemName: "calendar.circle.fill")
-                                .font(.largeTitle)
-                                .foregroundStyle(.tint)
-                                .accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("通用课表模式")
-                                    .font(.title3.weight(.semibold))
-                                Text(standaloneAccountSubtitle)
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        Divider()
-                        Button {
-                            app.leaveStandaloneMode()
-                            dismiss()
-                        } label: {
-                            Text("切换到西安工大登录")
-                                .frame(maxWidth: .infinity, minHeight: 32)
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                    .padding(.vertical, 8)
-                } else {
-                    VStack(alignment: .leading, spacing: 16) {
-                        HStack(spacing: 16) {
-                            Image(systemName: "person.crop.circle.fill")
-                                .font(.largeTitle)
-                                .foregroundStyle(.tint)
-                                .accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(accountName)
-                                    .font(.title3.weight(.semibold))
-                                Text("学号：\(app.studentID.isEmpty ? "—" : app.studentID)")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                    .textSelection(.enabled)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        Divider()
-                        if app.isGraduateMode {
-                            Button {
-                                app.requestGraduateCASBind()
-                            } label: {
-                                LabeledContent {
-                                    Text(app.isGraduateCASBound ? "已绑定" : "未绑定")
-                                        .foregroundStyle(app.isGraduateCASBound ? .green : .secondary)
-                                } label: {
-                                    settingsLabel("统一身份认证", systemImage: "person.badge.shield.checkmark.fill", tint: .blue)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            Divider()
-                        }
-                        Button(role: .destructive) {
-                            app.logout()
-                            dismiss()
-                        } label: {
-                            Text("退出登录")
-                                .frame(maxWidth: .infinity, minHeight: 32)
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(.red)
-                    }
-                    .padding(.vertical, 8)
-                }
-            }
+        ZStack(alignment: .top) {
+            Color(.systemGroupedBackground)
+                .ignoresSafeArea()
+            XAmbientTopGlow(height: 180)
 
-            AnnouncementSettingsSection { selectedAnnouncement = $0 }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    // 账号 Hero 卡
+                    accountCard
 
-            Section("通用") {
-                if !app.isDemoMode {
+                    // 公告卡
+                    announcementCard
+
+                    // 通用卡
+                    generalCard
+
+                    // App 信息卡
+                    appInfoCard
+
+                    // 诊断卡
                     if !app.isStandaloneMode {
-                        NavigationLink {
-                            Form {
-                                ElectricityRefreshSettingsSection()
-                                Section("教务信息") {
-                                    Toggle("降低教务信息更新频率", isOn: $reducedAcademicRefresh)
-                                }
-                            }
-                            .formStyle(.grouped)
-                            .navigationTitle("信息更新")
-                            .navigationBarTitleDisplayMode(.inline)
-                        } label: {
-                            settingsLabel("信息更新", systemImage: "arrow.clockwise.circle.fill", tint: .blue)
-                        }
-                    }
-                    NavigationLink {
-                        ReminderSettingsContent()
-                    } label: {
-                        settingsLabel("提醒", systemImage: "bell.badge.fill", tint: .red)
-                    }
-                    NavigationLink {
-                        Form { CourseActivitySettingsSection() }
-                            .formStyle(.grouped)
-                            .navigationTitle("实时活动与灵动岛")
-                            .withReminderPreviewData()
-                            .navigationBarTitleDisplayMode(.inline)
-                    } label: {
-                        settingsLabel("实时活动与灵动岛", systemImage: "platter.filled.top.and.arrow.up.iphone", tint: .indigo)
-                    }
-                    NavigationLink {
-                        SiriShortcutsSettingsView()
-                    } label: {
-                        settingsLabel("Siri 与快捷指令", systemImage: "square.stack.3d.up.fill", tint: .purple)
+                        DiagnosticsSettingsSections()
                     }
                 }
-                NavigationLink {
-                    TimetableSettingsContent()
-                } label: {
-                    settingsLabel("课程表", systemImage: "calendar", tint: .blue)
-                }
-                NavigationLink {
-                    ScheduleSettingsContent()
-                } label: {
-                    settingsLabel("日程与待办", systemImage: "calendar.day.timeline.left", tint: .teal)
-                }
-                if !app.isDemoMode {
-                    NavigationLink {
-                        ChaoxingSyncView()
-                    } label: {
-                        LabeledContent {
-                            Text(chaoxingStatusSummary)
-                                .foregroundStyle(app.chaoxingAuthExpired ? .orange : (app.isChaoxingConnected ? .teal : .secondary))
-                        } label: {
-                            settingsLabel("学习通同步", systemImage: "arrow.triangle.2.circlepath.icloud.fill", tint: .teal)
-                        }
-                    }
-                }
-            }
-
-            Section {
-                Button {
-                    versionTapCount += 1
-                    if versionTapCount >= 5 {
-                        withAnimation {
-                            showCheckinLocation.toggle()
-                        }
-                        versionTapCount = 0
-                    }
-                } label: {
-                    LabeledContent {
-                        Text(Self.versionText)
-                    } label: {
-                        settingsLabel("版本", systemImage: "info.circle.fill", tint: .blue)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                Button {
-                    showsWhatsNew = true
-                } label: {
-                    LabeledContent {
-                        Image(systemName: "chevron.right")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                    } label: {
-                        settingsLabel("更新日志", systemImage: "sparkles", tint: .blue)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                PrivacyPolicyLink(showsIcon: true)
-                OpenSourceLicensesLink(showsIcon: true)
-                NavigationLink {
-                    SupportView()
-                } label: {
-                    settingsLabel("赞助支持", systemImage: "heart.fill", tint: .pink)
-                }
-                Link(destination: URL(string: "https://qm.qq.com/q/k1mGynJlrW")!) {
-                    LabeledContent {
-                        Text("934935585")
-                            .foregroundStyle(.secondary)
-                    } label: {
-                        settingsLabel("加入QQ交流群", systemImage: "bubble.left.and.bubble.right.fill", tint: .cyan)
-                    }
-                }
-                Link(destination: URL(string: "https://github.com/Kelejun/XATUHelper")!) {
-                    LabeledContent {
-                        Text("Kelejun/XATUHelper")
-                    } label: {
-                        settingsLabel("GitHub 仓库", systemImage: "chevron.left.forwardslash.chevron.right", tint: .primary)
-                    }
-                }
-                LabeledContent {
-                    Text("粤ICP备2026181989号-1A")
-                } label: {
-                    settingsLabel("备案号", systemImage: "checkmark.shield.fill", tint: .green)
-                }
-            } header: {
-                Text("App")
-            } footer: {
-                if !BuildInfo.builtAt.isEmpty {
-                    Text("构建于 \(BuildInfo.builtAt)")
-                }
-            }
-
-            if !app.isStandaloneMode {
-                DiagnosticsSettingsSections()
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
             }
         }
         .sheet(item: $selectedAnnouncement) { record in
@@ -265,10 +88,393 @@ struct SettingsContent: View {
                 await app.refreshPlan()
             }
         }
-        .formStyle(.grouped)
         .navigationTitle("设置")
         .navigationBarTitleDisplayMode(.inline)
         .modifier(SettingsAnnouncementBlocker())
+    }
+
+    private var accountCard: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if app.isStandaloneMode {
+                HStack(spacing: 14) {
+                    XIconBadge(systemName: "calendar", tint: .accentColor, size: 46)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("通用课表模式")
+                            .font(.title3.weight(.semibold))
+                        Text(standaloneAccountSubtitle)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Divider().opacity(0.65)
+                Button {
+                    app.leaveStandaloneMode()
+                    dismiss()
+                } label: {
+                    Text("切换到西安工大登录")
+                        .frame(maxWidth: .infinity, minHeight: 32)
+                }
+                .buttonStyle(.bordered)
+            } else {
+                HStack(spacing: 14) {
+                    XIconBadge(systemName: "person.fill", tint: .accentColor, size: 46)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(accountName)
+                            .font(.title3.weight(.semibold))
+                        Text("学号：\(app.studentID.isEmpty ? "—" : app.studentID)")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Divider().opacity(0.65)
+                if app.isGraduateMode {
+                    Button {
+                        app.requestGraduateCASBind()
+                    } label: {
+                        settingsRow(
+                            "统一身份认证",
+                            systemImage: "person.badge.shield.checkmark.fill",
+                            tint: .blue,
+                            trailing: app.isGraduateCASBound ? "已绑定" : "未绑定",
+                            trailingColor: app.isGraduateCASBound ? .green : .secondary
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    Divider().opacity(0.65)
+                }
+                Button(role: .destructive) {
+                    app.logout()
+                    dismiss()
+                } label: {
+                    Text("退出登录")
+                        .frame(maxWidth: .infinity, minHeight: 32)
+                }
+                .buttonStyle(.bordered)
+                .tint(.red)
+            }
+        }
+        .padding(20)
+        .xCard(tint: .accentColor, tintStrength: 0.09, cornerRadius: XRadius.card)
+    }
+
+    private var announcementCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            XCardHeader(
+                systemName: "megaphone.fill",
+                tint: .orange,
+                title: "公告",
+                showsChevron: false
+            )
+
+            VStack(spacing: 0) {
+                if let latest = announcements.latest {
+                    Button { selectedAnnouncement = latest } label: {
+                        HStack(spacing: 12) {
+                            XIconBadge(systemName: "megaphone.fill", tint: .orange, size: 30)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("最新公告")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Text(latest.announcement.title)
+                                    .font(.body)
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
+                            }
+                            Spacer(minLength: 4)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    settingsRow(
+                        "最新公告",
+                        systemImage: "megaphone.fill",
+                        tint: .orange,
+                        trailing: "暂无公告",
+                        showsChevron: false
+                    )
+                }
+
+                Divider()
+                    .opacity(0.65)
+                    .padding(.vertical, 10)
+
+                NavigationLink {
+                    AnnouncementHistoryView()
+                } label: {
+                    settingsRow(
+                        "历史公告",
+                        systemImage: "archivebox.fill",
+                        tint: .secondary,
+                        trailing: "\(announcements.history.count)"
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 18)
+        .xCard(cornerRadius: XRadius.card)
+    }
+
+    private var generalCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            XCardHeader(
+                systemName: "slider.horizontal.3",
+                tint: .accentColor,
+                title: "通用",
+                showsChevron: false
+            )
+
+            VStack(spacing: 0) {
+                if !app.isDemoMode {
+                    if !app.isStandaloneMode {
+                        NavigationLink {
+                            Form {
+                                ElectricityRefreshSettingsSection()
+                                Section("教务信息") {
+                                    Toggle("降低教务信息更新频率", isOn: $reducedAcademicRefresh)
+                                }
+                            }
+                            .formStyle(.grouped)
+                            .scrollContentBackground(.hidden)
+                            .background {
+                                ZStack(alignment: .top) {
+                                    Color(.systemGroupedBackground).ignoresSafeArea()
+                                    XAmbientTopGlow(height: 160)
+                                }
+                            }
+                            .navigationTitle("信息更新")
+                            .navigationBarTitleDisplayMode(.inline)
+                        } label: {
+                            settingsRow("信息更新", systemImage: "arrow.clockwise.circle.fill", tint: .blue)
+                        }
+                        .buttonStyle(.plain)
+                        Divider().opacity(0.65).padding(.vertical, 10)
+                    }
+
+                    NavigationLink {
+                        ReminderSettingsContent()
+                    } label: {
+                        settingsRow("提醒", systemImage: "bell.badge.fill", tint: .red)
+                    }
+                    .buttonStyle(.plain)
+                    Divider().opacity(0.65).padding(.vertical, 10)
+
+                    NavigationLink {
+                        Form { CourseActivitySettingsSection() }
+                            .formStyle(.grouped)
+                            .scrollContentBackground(.hidden)
+                            .background {
+                                ZStack(alignment: .top) {
+                                    Color(.systemGroupedBackground).ignoresSafeArea()
+                                    XAmbientTopGlow(height: 160)
+                                }
+                            }
+                            .navigationTitle("实时活动与灵动岛")
+                            .withReminderPreviewData()
+                            .navigationBarTitleDisplayMode(.inline)
+                    } label: {
+                        settingsRow("实时活动与灵动岛", systemImage: "platter.filled.top.and.arrow.up.iphone", tint: .indigo)
+                    }
+                    .buttonStyle(.plain)
+                    Divider().opacity(0.65).padding(.vertical, 10)
+
+                    NavigationLink {
+                        SiriShortcutsSettingsView()
+                    } label: {
+                        settingsRow("Siri 与快捷指令", systemImage: "square.stack.3d.up.fill", tint: .purple)
+                    }
+                    .buttonStyle(.plain)
+                    Divider().opacity(0.65).padding(.vertical, 10)
+                }
+
+                NavigationLink {
+                    TimetableSettingsContent()
+                } label: {
+                    settingsRow("课程表", systemImage: "calendar", tint: .blue)
+                }
+                .buttonStyle(.plain)
+                Divider().opacity(0.65).padding(.vertical, 10)
+
+                NavigationLink {
+                    ScheduleSettingsContent()
+                } label: {
+                    settingsRow("日程与待办", systemImage: "calendar.day.timeline.left", tint: .teal)
+                }
+                .buttonStyle(.plain)
+
+                if !app.isDemoMode {
+                    Divider().opacity(0.65).padding(.vertical, 10)
+
+                    NavigationLink {
+                        ChaoxingSyncView()
+                    } label: {
+                        settingsRow(
+                            "学习通同步",
+                            systemImage: "arrow.triangle.2.circlepath.icloud.fill",
+                            tint: .teal,
+                            trailing: chaoxingStatusSummary,
+                            trailingColor: app.chaoxingAuthExpired ? .orange : (app.isChaoxingConnected ? .teal : .secondary)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 18)
+        .xCard(cornerRadius: XRadius.card)
+    }
+
+    private var appInfoCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 12) {
+                XCardHeader(
+                    systemName: "app.badge.fill",
+                    tint: .blue,
+                    title: "App",
+                    showsChevron: false
+                )
+
+                VStack(spacing: 0) {
+                    Button {
+                        versionTapCount += 1
+                        if versionTapCount >= 5 {
+                            withAnimation {
+                                showCheckinLocation.toggle()
+                            }
+                            versionTapCount = 0
+                        }
+                    } label: {
+                        settingsRow(
+                            "版本",
+                            systemImage: "info.circle.fill",
+                            tint: .blue,
+                            trailing: Self.versionText,
+                            showsChevron: false
+                        )
+                    }
+                    .buttonStyle(.plain)
+
+                    Divider().opacity(0.65).padding(.vertical, 10)
+
+                    Button {
+                        showsWhatsNew = true
+                    } label: {
+                        settingsRow("更新日志", systemImage: "sparkles", tint: .blue)
+                    }
+                    .buttonStyle(.plain)
+
+                    Divider().opacity(0.65).padding(.vertical, 10)
+
+                    NavigationLink {
+                        PrivacyPolicyView()
+                    } label: {
+                        settingsRow("隐私政策", systemImage: "hand.raised.fill", tint: .blue)
+                    }
+                    .buttonStyle(.plain)
+
+                    Divider().opacity(0.65).padding(.vertical, 10)
+
+                    NavigationLink {
+                        OpenSourceLicensesView()
+                    } label: {
+                        settingsRow("开源许可与致谢", systemImage: "doc.text.fill", tint: .secondary)
+                    }
+                    .buttonStyle(.plain)
+
+                    Divider().opacity(0.65).padding(.vertical, 10)
+
+                    NavigationLink {
+                        SupportView()
+                    } label: {
+                        settingsRow("赞助支持", systemImage: "heart.fill", tint: .pink)
+                    }
+                    .buttonStyle(.plain)
+
+                    Divider().opacity(0.65).padding(.vertical, 10)
+
+                    Link(destination: URL(string: "https://qm.qq.com/q/k1mGynJlrW")!) {
+                        settingsRow(
+                            "加入QQ交流群",
+                            systemImage: "bubble.left.and.bubble.right.fill",
+                            tint: .cyan,
+                            trailing: "934935585",
+                            showsChevron: false
+                        )
+                    }
+
+                    Divider().opacity(0.65).padding(.vertical, 10)
+
+                    Link(destination: URL(string: "https://github.com/Kelejun/XATUHelper")!) {
+                        settingsRow(
+                            "GitHub 仓库",
+                            systemImage: "chevron.left.forwardslash.chevron.right",
+                            tint: .primary,
+                            trailing: "Kelejun/XATUHelper",
+                            showsChevron: false
+                        )
+                    }
+
+                    Divider().opacity(0.65).padding(.vertical, 10)
+
+                    settingsRow(
+                        "备案号",
+                        systemImage: "checkmark.shield.fill",
+                        tint: .green,
+                        trailing: "粤ICP备2026181989号-1A",
+                        showsChevron: false
+                    )
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 18)
+            .xCard(cornerRadius: XRadius.card)
+
+            if !BuildInfo.builtAt.isEmpty {
+                Text("构建于 \(BuildInfo.builtAt)")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+            }
+        }
+    }
+
+    private func settingsRow(
+        _ title: String,
+        systemImage: String,
+        tint: Color,
+        trailing: String? = nil,
+        trailingColor: Color = .secondary,
+        showsChevron: Bool = true
+    ) -> some View {
+        HStack(spacing: 12) {
+            XIconBadge(systemName: systemImage, tint: tint, size: 30)
+            Text(title)
+                .font(.body)
+                .foregroundStyle(.primary)
+            Spacer(minLength: 8)
+            if let trailing {
+                Text(trailing)
+                    .font(.subheadline)
+                    .foregroundStyle(trailingColor)
+                    .lineLimit(1)
+            }
+            if showsChevron {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .contentShape(Rectangle())
     }
 
     private var standaloneAccountSubtitle: String {
@@ -325,6 +531,13 @@ struct ScheduleSettingsContent: View {
             }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .background {
+            ZStack(alignment: .top) {
+                Color(.systemGroupedBackground).ignoresSafeArea()
+                XAmbientTopGlow(height: 160)
+            }
+        }
         .navigationTitle("日程与待办")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: includeOnlineExamInNextExam) { _, _ in
@@ -348,6 +561,13 @@ private struct ReminderSettingsContent: View {
             ScheduleEventNotificationSection()
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .background {
+            ZStack(alignment: .top) {
+                Color(.systemGroupedBackground).ignoresSafeArea()
+                XAmbientTopGlow(height: 160)
+            }
+        }
         .navigationTitle("提醒")
         .withReminderPreviewData()
         .navigationBarTitleDisplayMode(.inline)
@@ -382,55 +602,98 @@ private struct DiagnosticsSettingsSections: View {
     }
 
     var body: some View {
-        Group {
-            Section {
-                Toggle(isOn: $showDiagnostics) {
-                    Label {
-                        Text("显示诊断数据")
-                    } icon: {
-                        Image(systemName: "stethoscope")
-                            .foregroundStyle(.orange)
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 12) {
+                    XCardHeader(
+                        systemName: "stethoscope",
+                        tint: .orange,
+                        title: "诊断",
+                        showsChevron: false
+                    )
+
+                    Toggle(isOn: $showDiagnostics) {
+                        HStack(spacing: 12) {
+                            XIconBadge(systemName: "stethoscope", tint: .orange, size: 30)
+                            Text("显示诊断数据")
+                                .font(.body)
+                        }
                     }
-                }
-                if showDiagnostics {
-                    DiagnosticExportButton {
-                        if app.isGraduateMode {
+
+                    if showDiagnostics {
+                        Divider().opacity(0.65)
+                        DiagnosticExportButton {
+                            if app.isGraduateMode {
+                                return """
+                                ===== XATune 研究生端诊断数据 =====
+                                \(runtimeHeader)
+                                研究生最后一次错误: \(GraduateService.lastError.isEmpty ? "无" : GraduateService.lastError)
+
+                                \(CASService.diagnosticDump)
+
+                                ===== 课表 kbcx_xs.aspx =====
+                                \(GraduateService.lastTimetableRaw.isEmpty ? "(空)" : String(GraduateService.lastTimetableRaw.prefix(30000)))
+
+                                ===== 成绩 xskccjcx.aspx =====
+                                \(GraduateService.lastGradeRaw.isEmpty ? "(空)" : String(GraduateService.lastGradeRaw.prefix(30000)))
+                                """
+                            }
+                            let freeHTML = FreeClassroomService.lastRawHTML.isEmpty
+                                ? "(空)"
+                                : String(FreeClassroomService.lastRawHTML.prefix(12000))
                             return """
-                            ===== XATune 研究生端诊断数据 =====
                             \(runtimeHeader)
-                            研究生最后一次错误: \(GraduateService.lastError.isEmpty ? "无" : GraduateService.lastError)
 
-                            \(CASService.diagnosticDump)
+                            \(EamsService.diagnosticDump)
 
-                            ===== 课表 kbcx_xs.aspx =====
-                            \(GraduateService.lastTimetableRaw.isEmpty ? "(空)" : String(GraduateService.lastTimetableRaw.prefix(30000)))
-
-                            ===== 成绩 xskccjcx.aspx =====
-                            \(GraduateService.lastGradeRaw.isEmpty ? "(空)" : String(GraduateService.lastGradeRaw.prefix(30000)))
+                            ===== 空闲教室 free.action / free!search.action =====
+                            最后一次错误: \(FreeClassroomService.lastError.isEmpty ? "无" : FreeClassroomService.lastError)
+                            \(freeHTML)
                             """
                         }
-                        let freeHTML = FreeClassroomService.lastRawHTML.isEmpty
-                            ? "(空)"
-                            : String(FreeClassroomService.lastRawHTML.prefix(12000))
-                        return """
-                        \(runtimeHeader)
-
-                        \(EamsService.diagnosticDump)
-
-                        ===== 空闲教室 free.action / free!search.action =====
-                        最后一次错误: \(FreeClassroomService.lastError.isEmpty ? "无" : FreeClassroomService.lastError)
-                        \(freeHTML)
-                        """
                     }
                 }
-            } header: {
-                Text("诊断")
-            } footer: {
+                .padding(.horizontal, 20)
+                .padding(.vertical, 18)
+                .xCard(cornerRadius: XRadius.card)
+
                 Text("如果出现解析问题，可导出诊断文件给开发者处理")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
             }
 
             if showCheckinLocation && !app.isGraduateMode {
-                CheckinLocationSettingsSection()
+                NavigationLink {
+                    Form {
+                        CheckinLocationSettingsSection()
+                    }
+                    .formStyle(.grouped)
+                    .scrollContentBackground(.hidden)
+                    .background {
+                        ZStack(alignment: .top) {
+                            Color(.systemGroupedBackground).ignoresSafeArea()
+                            XAmbientTopGlow(height: 160)
+                        }
+                    }
+                    .navigationTitle("签到位置")
+                    .navigationBarTitleDisplayMode(.inline)
+                } label: {
+                    HStack(spacing: 12) {
+                        XIconBadge(systemName: "location.fill", tint: .blue, size: 30)
+                        Text("签到位置设置")
+                            .font(.body)
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 14)
+                    .xCard(cornerRadius: XRadius.card)
+                }
+                .buttonStyle(XCardPressStyle())
             }
         }
     }
@@ -524,6 +787,13 @@ struct TimetableSettingsContent: View {
             }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .background {
+            ZStack(alignment: .top) {
+                Color(.systemGroupedBackground).ignoresSafeArea()
+                XAmbientTopGlow(height: 160)
+            }
+        }
         .navigationTitle("课程表设置")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {

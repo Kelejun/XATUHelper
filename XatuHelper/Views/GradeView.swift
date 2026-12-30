@@ -13,7 +13,11 @@ struct GradeView: View {
     @State private var searchText = ""
 
     private var accent: Color {
-        colorScheme == .dark ? CampusFeatureColors.grade : Color(red: 0.52, green: 0.40, blue: 0)
+        colorScheme == .dark ? CampusFeatureColors.grade : Color(red: 0.85, green: 0.56, blue: 0.04)
+    }
+
+    private var goldTint: Color {
+        colorScheme == .dark ? CampusFeatureColors.grade : Color(red: 0.94, green: 0.70, blue: 0.12)
     }
 
     private var isSearching: Bool {
@@ -62,8 +66,8 @@ struct GradeView: View {
             Color(.systemGroupedBackground)
                 .ignoresSafeArea()
             XAmbientTopGlow(
-                color: CampusFeatureColors.grade,
-                secondaryColor: CampusFeatureColors.grade.opacity(0.4),
+                color: goldTint,
+                secondaryColor: goldTint.opacity(0.4),
                 height: 220
             )
 
@@ -290,7 +294,7 @@ struct GradeView: View {
     }
 
     private var overview: some View {
-        let tint = CampusFeatureColors.grade
+        let tint = goldTint
         return VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 20) {
                 HStack(alignment: .top, spacing: 12) {

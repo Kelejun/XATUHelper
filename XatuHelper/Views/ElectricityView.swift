@@ -61,12 +61,6 @@ struct ElectricityView: View {
                         .padding(.vertical, 18)
                         .xCard(cornerRadius: XRadius.card)
 
-                        Text("每天第一次查到余额时记一条，同一天刷新多次只留一条。")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6)
-                            .padding(.top, -6)
-
                         VStack(alignment: .leading, spacing: 12) {
                             XCardHeader(
                                 systemName: "building.2.fill",
@@ -427,9 +421,9 @@ struct ElectricityView: View {
         guard !values.isEmpty else { return nil }
         let average = values.reduce(0, +) / Double(values.count)
         if app.isAmountElectricity {
-            return String(format: "有记录的 %d 天，平均每天花 %.2f 元", values.count, average)
+            return String(format: "最近 %d 天，平均每天花 %.2f 元", values.count, average)
         }
-        return String(format: "有记录的 %d 天，平均每天用 %.2f 度", values.count, average)
+        return String(format: "最近 %d 天，平均每天用 %.2f 度", values.count, average)
     }
 
     @ViewBuilder

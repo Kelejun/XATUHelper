@@ -21,7 +21,7 @@ struct PrivacyPolicyLink: View {
     }
 }
 
-private struct PrivacyPolicyView: View {
+struct PrivacyPolicyView: View {
     private static let paragraphs: [String] = {
         guard let url = Bundle.main.url(forResource: "PrivacyPolicy", withExtension: "md"),
               let policy = try? String(contentsOf: url, encoding: .utf8) else { return [] }

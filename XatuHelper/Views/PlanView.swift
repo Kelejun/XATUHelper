@@ -8,6 +8,7 @@ struct PlanView: View {
     @State private var searchText = ""
     /// nil 表示不筛选
     @State private var termFilter: String?
+    @State private var expandedSectionIDs: Set<String> = []
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -251,12 +252,39 @@ struct PlanView: View {
     }
 
     private func moduleRow(_ section: PlanSection) -> some View {
-        DisclosureGroup {
-            PlanSectionContent(section: section, tint: moduleTint(section), number: number, detail: detailFor)
-        } label: {
-            sectionRow(section)
+        let isExpanded = expandedSectionIDs.contains(section.id)
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.snappy(duration: 0.24)) {
+                    if isExpanded {
+                        expandedSectionIDs.remove(section.id)
+                    } else {
+                        expandedSectionIDs.insert(section.id)
+                    }
+                }
+            } label: {
+                HStack(alignment: .center, spacing: 10) {
+                    sectionRow(section)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if isExpanded {
+                PlanSectionContent(
+                    section: section,
+                    expandedIDs: $expandedSectionIDs,
+                    number: number,
+                    detail: detailFor
+                )
+                .padding(.top, 8)
+                .transition(.opacity)
+            }
         }
-        .font(.subheadline)
     }
 
     private func moduleTint(_ section: PlanSection) -> Color {
@@ -382,20 +410,74 @@ struct PlanView: View {
 /// 递归展开：点某一层，直接看到它下面的分组和课程。
 private struct PlanSectionContent: View {
     let section: PlanSection
-    let tint: Color
+    @Binding var expandedIDs: Set<String>
     let number: (Double) -> String
     let detail: (PlanCourse) -> String?
 
     var body: some View {
-        ForEach(section.children) { child in
-            DisclosureGroup {
-                PlanSectionContent(section: child, tint: tint, number: number, detail: detail)
-            } label: {
-                label(child)
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(section.children.enumerated()), id: \.element.id) { idx, child in
+                if idx > 0 {
+                    Divider()
+                        .opacity(0.5)
+                        .padding(.vertical, 6)
+                }
+                let isOpen = expandedIDs.contains(child.id)
+                VStack(alignment: .leading, spacing: 0) {
+                    Button {
+                        withAnimation(.snappy(duration: 0.24)) {
+                            if isOpen {
+                                expandedIDs.remove(child.id)
+                            } else {
+                                expandedIDs.insert(child.id)
+                            }
+                        }
+                    } label: {
+                        HStack(alignment: .center, spacing: 8) {
+                            label(child)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(.tertiary)
+                                .rotationEffect(.degrees(isOpen ? 90 : 0))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    if isOpen {
+                        PlanSectionContent(
+                            section: child,
+                            expandedIDs: $expandedIDs,
+                            number: number,
+                            detail: detail
+                        )
+                        .padding(.top, 6)
+                        .transition(.opacity)
+                    }
+                }
+            }
+
+            if !section.children.isEmpty && !section.courses.isEmpty {
+                Divider()
+                    .opacity(0.5)
+                    .padding(.vertical, 6)
+            }
+
+            ForEach(Array(section.courses.enumerated()), id: \.element.id) { idx, course in
+                if idx > 0 {
+                    Divider()
+                        .opacity(0.5)
+                        .padding(.vertical, 6)
+                }
+                PlanCourseRow(course: course, number: number, detail: detail(course))
             }
         }
-        ForEach(section.courses) { course in
-            PlanCourseRow(course: course, number: number, detail: detail(course))
+        .padding(.leading, 12)
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 1)
+                .fill(Color(.separator).opacity(0.45))
+                .frame(width: 2)
+                .padding(.vertical, 2)
         }
     }
 
@@ -408,7 +490,7 @@ private struct PlanSectionContent: View {
             Spacer(minLength: 0)
             Text("\(number(section.earned)) / \(number(section.required)) 学分")
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(section.shortfall <= 0 ? .green : tint)
+                .foregroundStyle(section.shortfall <= 0 ? .green : .secondary)
                 .multilineTextAlignment(.trailing)
         }
         .padding(.vertical, 4)
