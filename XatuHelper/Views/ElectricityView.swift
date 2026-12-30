@@ -162,19 +162,23 @@ struct ElectricityView: View {
                 preparingCharge = false
             }
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 if preparingCharge {
-                    ProgressView().tint(.orange)
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(.orange)
                 } else {
                     Image(systemName: "yensign.circle.fill")
                 }
-                Text(preparingCharge ? "正在打开充值…" : "电费充值")
+                Text(preparingCharge ? "正在打开…" : "电费充值")
                     .fontWeight(.medium)
+                    .lineLimit(1)
             }
             .font(.subheadline)
             .foregroundStyle(.orange)
             .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .frame(height: 40)
+            .fixedSize(horizontal: true, vertical: false)
             .background(Color.orange.opacity(0.12), in: Capsule())
         }
         .buttonStyle(.borderless)
@@ -189,14 +193,16 @@ struct ElectricityView: View {
             ZStack {
                 Circle().fill(Color.orange.opacity(0.12))
                 if app.electricityLoading {
-                    ProgressView().tint(.orange)
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(.orange)
                 } else {
                     Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.orange)
                 }
             }
-            .frame(width: 44, height: 44)
+            .frame(width: 40, height: 40)
         }
         .buttonStyle(.borderless)
         .disabled(app.electricityLoading)
