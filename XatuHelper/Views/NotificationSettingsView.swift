@@ -255,6 +255,81 @@ struct CourseActivitySettingsSection: View {
     }
 }
 
+struct CourseActivitySettingsContent: View {
+    @AppStorage(CourseActivityController.beforeKey) private var before = false
+    @AppStorage(CourseActivityController.beforeLeadKey) private var beforeLead = CourseActivityController.defaultBeforeLeadMinutes
+    @AppStorage(CourseActivityController.duringKey) private var during = false
+    @AppStorage(CourseActivityController.beforeExamKey) private var beforeExam = false
+    @AppStorage(CourseActivityController.examLeadKey) private var examLead = CourseActivityController.defaultExamLeadMinutes
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var activitiesEnabled = ActivityAuthorizationInfo().areActivitiesEnabled
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 12) {
+                    XCardHeader(systemName: "clock.badge", tint: .blue, title: "课前提醒", showsChevron: false)
+                    Toggle("课前", isOn: $before)
+                    if before {
+                        LeadPicker(title: "提前", options: CourseActivityController.beforeLeadOptions, minutes: $beforeLead)
+                    }
+                    CourseActivityPreview(phase: .before(beforeLead))
+                    CourseActivityPreview(phase: .between)
+                    if (before || during || beforeExam) && !activitiesEnabled {
+                        Text("系统设置中未开启实时活动，开启后才会显示。")
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                    }
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .xCard(tint: .blue, tintStrength: 0.06, cornerRadius: XRadius.card)
+
+                VStack(alignment: .leading, spacing: 12) {
+                    XCardHeader(systemName: "play.circle.fill", tint: .indigo, title: "课中进度", showsChevron: false)
+                    Toggle("课中", isOn: $during)
+                    CourseActivityPreview(phase: .during)
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .xCard(tint: .indigo, tintStrength: 0.06, cornerRadius: XRadius.card)
+
+                VStack(alignment: .leading, spacing: 12) {
+                    XCardHeader(systemName: "doc.text.fill", tint: CampusFeatureColors.exam, title: "考前倒计时", showsChevron: false)
+                    Toggle("考前", isOn: $beforeExam)
+                    if beforeExam {
+                        LeadPicker(title: "提前", options: CourseActivityController.examLeadOptions, minutes: $examLead)
+                    }
+                    CourseActivityPreview(phase: .exam(examLead))
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .xCard(tint: CampusFeatureColors.exam, tintStrength: 0.06, cornerRadius: XRadius.card)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+            .padding(.bottom, 24)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
+        }
+        .background {
+            ZStack(alignment: .top) {
+                Color(.systemGroupedBackground).ignoresSafeArea()
+                XAmbientTopGlow(color: .indigo, secondaryColor: .blue, height: 180)
+            }
+        }
+        .navigationTitle("实时活动与灵动岛")
+        .withReminderPreviewData()
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { activitiesEnabled = ActivityAuthorizationInfo().areActivitiesEnabled }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                activitiesEnabled = ActivityAuthorizationInfo().areActivitiesEnabled
+            }
+        }
+    }
+}
+
 private struct PromptActions: View {
     let title: String
     var canEnable = true

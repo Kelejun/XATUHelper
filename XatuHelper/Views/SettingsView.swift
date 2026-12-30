@@ -269,18 +269,7 @@ struct SettingsContent: View {
                     Divider().opacity(0.65).padding(.vertical, 10)
 
                     NavigationLink {
-                        Form { CourseActivitySettingsSection() }
-                            .formStyle(.grouped)
-                            .scrollContentBackground(.hidden)
-                            .background {
-                                ZStack(alignment: .top) {
-                                    Color(.systemGroupedBackground).ignoresSafeArea()
-                                    XAmbientTopGlow(color: .indigo, secondaryColor: .blue, height: 180)
-                                }
-                            }
-                            .navigationTitle("实时活动与灵动岛")
-                            .withReminderPreviewData()
-                            .navigationBarTitleDisplayMode(.inline)
+                        CourseActivitySettingsContent()
                     } label: {
                         settingsRow("实时活动与灵动岛", systemImage: "platter.filled.top.and.arrow.up.iphone", tint: .indigo)
                     }

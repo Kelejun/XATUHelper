@@ -979,132 +979,160 @@ private struct AIImportSetupView: View {
     @State private var showPromptPreview = false
 
     var body: some View {
-        Form {
-            Section("导入步骤") {
-                aiStepRow(
-                    number: "1",
-                    title: "截图学期完整课表",
-                    detail: "在教务系统截取整学期的完整课表（不要只截单周课表）；若页面带有校名、作息时间或开学日期，一并截入可自动识别。"
-                )
-                aiStepRow(
-                    number: "2",
-                    title: "将提示词与截图发给 AI",
-                    detail: "复制下方专用提示词，连同课表截图发给任意支持识图的 AI（建议开启「深度思考」或「专家模式」提升识别准确率）。"
-                )
-                aiStepRow(
-                    number: "3",
-                    title: "粘贴 AI 回复并解析",
-                    detail: "将 AI 返回的完整 JSON 内容粘贴到下方输入框，点击底部「解析并预览课表」即可核对并导入。"
-                )
-            }
-
-            Section("专用提示词") {
-                Button {
-                    UIPasteboard.general.string = AITimetableImport.prompt
-                    UINotificationFeedbackGenerator().notificationOccurred(.success)
-                    copiedPrompt = true
-                    Task {
-                        try? await Task.sleep(for: .seconds(2))
-                        copiedPrompt = false
-                    }
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: copiedPrompt ? "checkmark.circle.fill" : "doc.on.doc")
-                        Text(copiedPrompt ? "已复制提示词，去发给 AI 吧" : "一键复制 AI 提示词")
-                            .fontWeight(.semibold)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 14) {
+                    XCardHeader(systemName: "list.number", tint: .indigo, title: "导入步骤", showsChevron: false)
+                    aiStepRow(
+                        number: "1",
+                        title: "截图学期完整课表",
+                        detail: "在教务系统截取整学期的完整课表（不要只截单周课表）；若页面带有校名、作息时间或开学日期，一并截入可自动识别。"
+                    )
+                    aiStepRow(
+                        number: "2",
+                        title: "将提示词与截图发给 AI",
+                        detail: "复制下方专用提示词，连同课表截图发给任意支持识图的 AI（建议开启「深度思考」或「专家模式」提升识别准确率）。"
+                    )
+                    aiStepRow(
+                        number: "3",
+                        title: "粘贴 AI 回复并解析",
+                        detail: "将 AI 返回的完整 JSON 内容粘贴到下方输入框，点击底部「解析并预览课表」即可核对并导入。"
+                    )
                 }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.roundedRectangle(radius: XRadius.inner))
-                .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .xCard(tint: .indigo, tintStrength: 0.06, cornerRadius: XRadius.card)
 
-                Button {
-                    withAnimation(.snappy(duration: 0.22)) {
-                        showPromptPreview.toggle()
-                    }
-                } label: {
-                    HStack {
-                        Text("查看提示词全文")
-                            .foregroundStyle(.primary)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                            .rotationEffect(.degrees(showPromptPreview ? 90 : 0))
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                if showPromptPreview {
-                    Text(AITimetableImport.prompt)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        .padding(.vertical, 4)
-                        .transition(.opacity)
-                }
-            }
-
-            Section {
-                ZStack(alignment: .topLeading) {
-                    if responseText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Text("在此粘贴 AI 返回的 JSON 内容…")
-                            .font(.subheadline)
-                            .foregroundStyle(.tertiary)
-                            .padding(.top, 8)
-                            .padding(.leading, 4)
-                            .allowsHitTesting(false)
-                    }
-                    TextEditor(text: $responseText)
-                        .font(.footnote.monospaced())
-                        .frame(minHeight: 150)
-                        .scrollContentBackground(.hidden)
-                        .onChange(of: responseText) { _, _ in
-                            if parseError != nil { parseError = nil }
-                        }
-                }
-
-                HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 12) {
+                    XCardHeader(systemName: "sparkles", tint: .blue, title: "专用提示词", showsChevron: false)
                     Button {
-                        if let text = UIPasteboard.general.string, !text.isEmpty {
-                            responseText = text
-                            parseError = nil
+                        UIPasteboard.general.string = AITimetableImport.prompt
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        copiedPrompt = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(2))
+                            copiedPrompt = false
                         }
                     } label: {
-                        Label("从剪贴板粘贴", systemImage: "doc.on.clipboard")
-                            .font(.subheadline)
-                    }
-                    .buttonStyle(.borderless)
-
-                    Spacer()
-
-                    if !responseText.isEmpty {
-                        Button(role: .destructive) {
-                            responseText = ""
-                            parseError = nil
-                        } label: {
-                            Text("清空")
-                                .font(.subheadline)
+                        HStack(spacing: 8) {
+                            Image(systemName: copiedPrompt ? "checkmark.circle.fill" : "doc.on.doc")
+                            Text(copiedPrompt ? "已复制提示词，去发给 AI 吧" : "一键复制 AI 提示词")
+                                .fontWeight(.semibold)
                         }
-                        .buttonStyle(.borderless)
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 46)
+                        .background(
+                            RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous)
+                                .fill(copiedPrompt ? Color.green : Color.accentColor)
+                        )
+                    }
+                    .buttonStyle(XCardPressStyle())
+
+                    Divider().opacity(0.6)
+
+                    Button {
+                        withAnimation(.snappy(duration: 0.22)) {
+                            showPromptPreview.toggle()
+                        }
+                    } label: {
+                        HStack {
+                            Text("查看提示词全文")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                                .rotationEffect(.degrees(showPromptPreview ? 90 : 0))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    if showPromptPreview {
+                        Text(AITimetableImport.prompt)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
+                            .transition(.opacity)
                     }
                 }
-            } header: {
-                Text("粘贴 AI 返回结果")
-            }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .xCard(cornerRadius: XRadius.card)
 
-            if let parseError {
-                Section {
+                VStack(alignment: .leading, spacing: 12) {
+                    XCardHeader(systemName: "curlybraces", tint: .teal, title: "粘贴 AI 返回结果", showsChevron: false)
+                    ZStack(alignment: .topLeading) {
+                        if responseText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Text("在此粘贴 AI 返回的 JSON 内容…")
+                                .font(.subheadline)
+                                .foregroundStyle(.tertiary)
+                                .padding(.top, 10)
+                                .padding(.leading, 8)
+                                .allowsHitTesting(false)
+                        }
+                        TextEditor(text: $responseText)
+                            .font(.footnote.monospaced())
+                            .frame(minHeight: 150)
+                            .padding(4)
+                            .scrollContentBackground(.hidden)
+                            .onChange(of: responseText) { _, _ in
+                                if parseError != nil { parseError = nil }
+                            }
+                    }
+                    .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
+
+                    HStack(spacing: 12) {
+                        Button {
+                            if let text = UIPasteboard.general.string, !text.isEmpty {
+                                responseText = text
+                                parseError = nil
+                            }
+                        } label: {
+                            Label("从剪贴板粘贴", systemImage: "doc.on.clipboard")
+                                .font(.subheadline.weight(.medium))
+                        }
+                        .buttonStyle(.borderless)
+
+                        Spacer()
+
+                        if !responseText.isEmpty {
+                            Button(role: .destructive) {
+                                responseText = ""
+                                parseError = nil
+                            } label: {
+                                Text("清空")
+                                    .font(.subheadline.weight(.medium))
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                    }
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .xCard(cornerRadius: XRadius.card)
+
+                if let parseError {
                     Label(parseError, systemImage: "exclamationmark.triangle.fill")
                         .font(.footnote)
                         .foregroundStyle(.red)
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .xCard(tint: .red, tintStrength: 0.1, cornerRadius: XRadius.callout)
                 }
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+            .padding(.bottom, 20)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
         }
-        .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) {
             Button {
                 parseAndContinue()
@@ -1115,7 +1143,7 @@ private struct AIImportSetupView: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: 50)
                     .background(
-                        RoundedRectangle(cornerRadius: XRadius.callout, style: .continuous)
+                        Capsule()
                             .fill(responseText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                   ? Color.secondary.opacity(0.35)
                                   : Color.accentColor)
@@ -1123,9 +1151,11 @@ private struct AIImportSetupView: View {
             }
             .buttonStyle(XCardPressStyle())
             .disabled(responseText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 20)
             .padding(.top, 8)
             .padding(.bottom, 12)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
         }
         .background {
             ZStack {
@@ -1396,132 +1426,160 @@ private struct SupplementAIInputView: View {
     @State private var showPromptPreview = false
 
     var body: some View {
-        Form {
-            Section("导入步骤") {
-                stepRow(
-                    number: "1",
-                    title: "准备机构或补充课表",
-                    detail: "截取培训班、机构、社团或补充实验课表图片（或整理成文字），包含具体日期、起止时间即可，无需手动对齐校内节次。"
-                )
-                stepRow(
-                    number: "2",
-                    title: "将提示词发给任意 AI",
-                    detail: "复制下方专用提示词，连同课表图片或文字发给任意 AI，获取标准 JSON 回复。"
-                )
-                stepRow(
-                    number: "3",
-                    title: "粘贴并勾选叠加",
-                    detail: "解析后可逐条勾选要加入的课程，并以独立批次叠加到当前课表，教务刷新不会丢失，也可整批撤销。"
-                )
-            }
-
-            Section("专用提示词") {
-                Button {
-                    UIPasteboard.general.string = prompt
-                    UINotificationFeedbackGenerator().notificationOccurred(.success)
-                    copiedPrompt = true
-                    Task {
-                        try? await Task.sleep(for: .seconds(2))
-                        copiedPrompt = false
-                    }
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: copiedPrompt ? "checkmark.circle.fill" : "doc.on.doc")
-                        Text(copiedPrompt ? "已复制提示词，去发给 AI 吧" : "一键复制 AI 提示词")
-                            .fontWeight(.semibold)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 14) {
+                    XCardHeader(systemName: "list.number", tint: .indigo, title: "导入步骤", showsChevron: false)
+                    stepRow(
+                        number: "1",
+                        title: "准备机构或补充课表",
+                        detail: "截取培训班、机构、社团或补充实验课表图片（或整理成文字），包含具体日期、起止时间即可，无需手动对齐校内节次。"
+                    )
+                    stepRow(
+                        number: "2",
+                        title: "将提示词发给任意 AI",
+                        detail: "复制下方专用提示词，连同课表图片或文字发给任意 AI，获取标准 JSON 回复。"
+                    )
+                    stepRow(
+                        number: "3",
+                        title: "粘贴并勾选叠加",
+                        detail: "解析后可逐条勾选要加入的课程，并以独立批次叠加到当前课表，教务刷新不会丢失，也可整批撤销。"
+                    )
                 }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.roundedRectangle(radius: XRadius.inner))
-                .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .xCard(tint: .indigo, tintStrength: 0.06, cornerRadius: XRadius.card)
 
-                Button {
-                    withAnimation(.snappy(duration: 0.22)) {
-                        showPromptPreview.toggle()
-                    }
-                } label: {
-                    HStack {
-                        Text("查看提示词全文")
-                            .foregroundStyle(.primary)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                            .rotationEffect(.degrees(showPromptPreview ? 90 : 0))
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                if showPromptPreview {
-                    Text(prompt)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        .padding(.vertical, 4)
-                        .transition(.opacity)
-                }
-            }
-
-            Section {
-                ZStack(alignment: .topLeading) {
-                    if responseText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Text("在此粘贴 AI 返回的 JSON 内容…")
-                            .font(.subheadline)
-                            .foregroundStyle(.tertiary)
-                            .padding(.top, 8)
-                            .padding(.leading, 4)
-                            .allowsHitTesting(false)
-                    }
-                    TextEditor(text: $responseText)
-                        .font(.footnote.monospaced())
-                        .frame(minHeight: 150)
-                        .scrollContentBackground(.hidden)
-                        .onChange(of: responseText) { _, _ in
-                            if parseError != nil { parseError = nil }
-                        }
-                }
-
-                HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 12) {
+                    XCardHeader(systemName: "sparkles", tint: .blue, title: "专用提示词", showsChevron: false)
                     Button {
-                        if let text = UIPasteboard.general.string, !text.isEmpty {
-                            responseText = text
-                            parseError = nil
+                        UIPasteboard.general.string = prompt
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        copiedPrompt = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(2))
+                            copiedPrompt = false
                         }
                     } label: {
-                        Label("从剪贴板粘贴", systemImage: "doc.on.clipboard")
-                            .font(.subheadline)
-                    }
-                    .buttonStyle(.borderless)
-
-                    Spacer()
-
-                    if !responseText.isEmpty {
-                        Button(role: .destructive) {
-                            responseText = ""
-                            parseError = nil
-                        } label: {
-                            Text("清空")
-                                .font(.subheadline)
+                        HStack(spacing: 8) {
+                            Image(systemName: copiedPrompt ? "checkmark.circle.fill" : "doc.on.doc")
+                            Text(copiedPrompt ? "已复制提示词，去发给 AI 吧" : "一键复制 AI 提示词")
+                                .fontWeight(.semibold)
                         }
-                        .buttonStyle(.borderless)
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 46)
+                        .background(
+                            RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous)
+                                .fill(copiedPrompt ? Color.green : Color.accentColor)
+                        )
+                    }
+                    .buttonStyle(XCardPressStyle())
+
+                    Divider().opacity(0.6)
+
+                    Button {
+                        withAnimation(.snappy(duration: 0.22)) {
+                            showPromptPreview.toggle()
+                        }
+                    } label: {
+                        HStack {
+                            Text("查看提示词全文")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                                .rotationEffect(.degrees(showPromptPreview ? 90 : 0))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    if showPromptPreview {
+                        Text(prompt)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
+                            .transition(.opacity)
                     }
                 }
-            } header: {
-                Text("粘贴 AI 返回结果")
-            }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .xCard(cornerRadius: XRadius.card)
 
-            if let parseError {
-                Section {
+                VStack(alignment: .leading, spacing: 12) {
+                    XCardHeader(systemName: "curlybraces", tint: .teal, title: "粘贴 AI 返回结果", showsChevron: false)
+                    ZStack(alignment: .topLeading) {
+                        if responseText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Text("在此粘贴 AI 返回的 JSON 内容…")
+                                .font(.subheadline)
+                                .foregroundStyle(.tertiary)
+                                .padding(.top, 10)
+                                .padding(.leading, 8)
+                                .allowsHitTesting(false)
+                        }
+                        TextEditor(text: $responseText)
+                            .font(.footnote.monospaced())
+                            .frame(minHeight: 150)
+                            .padding(4)
+                            .scrollContentBackground(.hidden)
+                            .onChange(of: responseText) { _, _ in
+                                if parseError != nil { parseError = nil }
+                            }
+                    }
+                    .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
+
+                    HStack(spacing: 12) {
+                        Button {
+                            if let text = UIPasteboard.general.string, !text.isEmpty {
+                                responseText = text
+                                parseError = nil
+                            }
+                        } label: {
+                            Label("从剪贴板粘贴", systemImage: "doc.on.clipboard")
+                                .font(.subheadline.weight(.medium))
+                        }
+                        .buttonStyle(.borderless)
+
+                        Spacer()
+
+                        if !responseText.isEmpty {
+                            Button(role: .destructive) {
+                                responseText = ""
+                                parseError = nil
+                            } label: {
+                                Text("清空")
+                                    .font(.subheadline.weight(.medium))
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                    }
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .xCard(cornerRadius: XRadius.card)
+
+                if let parseError {
                     Label(parseError, systemImage: "exclamationmark.triangle.fill")
                         .font(.footnote)
                         .foregroundStyle(.red)
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .xCard(tint: .red, tintStrength: 0.1, cornerRadius: XRadius.callout)
                 }
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+            .padding(.bottom, 20)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
         }
-        .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) {
             Button {
                 do {
@@ -1542,7 +1600,7 @@ private struct SupplementAIInputView: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: 50)
                     .background(
-                        RoundedRectangle(cornerRadius: XRadius.callout, style: .continuous)
+                        Capsule()
                             .fill(responseText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                   ? Color.secondary.opacity(0.35)
                                   : Color.accentColor)
@@ -1550,9 +1608,11 @@ private struct SupplementAIInputView: View {
             }
             .buttonStyle(XCardPressStyle())
             .disabled(responseText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 20)
             .padding(.top, 8)
             .padding(.bottom, 12)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
         }
         .background {
             ZStack {

@@ -205,66 +205,67 @@ struct WhatsNewSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                ScrollView {
-                    VStack(spacing: 28) {
-                        Text(release.title)
-                            .font(.largeTitle.bold())
-                            .multilineTextAlignment(.center)
-                            .padding(.top, 36)
-                            .padding(.horizontal, 28)
-                            .accessibilityAddTraits(.isHeader)
+            ScrollView {
+                VStack(spacing: 28) {
+                    Text(release.title)
+                        .font(.largeTitle.bold())
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 36)
+                        .padding(.horizontal, 28)
+                        .accessibilityAddTraits(.isHeader)
 
-                        VStack(alignment: .leading, spacing: 18) {
-                            ForEach(release.highlights) { item in
-                                HStack(alignment: .top, spacing: 14) {
-                                    XIconBadge(systemName: item.systemImage, tint: item.color, size: 40)
+                    VStack(alignment: .leading, spacing: 18) {
+                        ForEach(release.highlights) { item in
+                            HStack(alignment: .top, spacing: 14) {
+                                XIconBadge(systemName: item.systemImage, tint: item.color, size: 40)
 
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(item.title)
-                                            .font(.headline)
-                                            .foregroundStyle(.primary)
-                                        Text(item.detail)
-                                            .font(.subheadline)
-                                            .foregroundStyle(.secondary)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(item.title)
+                                        .font(.headline)
+                                        .foregroundStyle(.primary)
+                                    Text(item.detail)
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
-                        .padding(18)
-                        .xCard(cornerRadius: XRadius.card)
-                        .padding(.horizontal, 20)
-                        .frame(maxWidth: 520)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.bottom, 32)
+                    .padding(18)
+                    .xCard(cornerRadius: XRadius.card)
+                    .padding(.horizontal, 20)
+                    .frame(maxWidth: 520)
                 }
-
-                VStack(spacing: 12) {
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, 24)
+            }
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 10) {
                     HStack(spacing: 10) {
                         Button {
                             showsFullChangelog = true
                         } label: {
-                            Label("完整日志", systemImage: "list.bullet.rectangle.portrait")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.blue)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 44)
-                                .xCard(tint: .blue, tintStrength: 0.08, cornerRadius: XRadius.callout)
+                            XGlassCapsule {
+                                Label("完整日志", systemImage: "list.bullet.rectangle.portrait")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.blue)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 44)
+                            }
                         }
                         .buttonStyle(XCardPressStyle())
 
                         Button {
                             showsSupport = true
                         } label: {
-                            Label("赞助支持", systemImage: "heart.fill")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.pink)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 44)
-                                .xCard(tint: .pink, tintStrength: 0.08, cornerRadius: XRadius.callout)
+                            XGlassCapsule {
+                                Label("赞助支持", systemImage: "heart.fill")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.pink)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 44)
+                            }
                         }
                         .buttonStyle(XCardPressStyle())
                     }
@@ -287,15 +288,15 @@ struct WhatsNewSheet: View {
                                     startPoint: .topLeading,
                                     endPoint: .bottomTrailing
                                 ),
-                                in: RoundedRectangle(cornerRadius: XRadius.callout, style: .continuous)
+                                in: Capsule()
                             )
-                            .contentShape(RoundedRectangle(cornerRadius: XRadius.callout, style: .continuous))
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(XCardPressStyle())
                 }
                 .padding(.horizontal, 20)
-                .padding(.top, 10)
-                .padding(.bottom, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 16)
                 .frame(maxWidth: 520)
                 .frame(maxWidth: .infinity)
             }
