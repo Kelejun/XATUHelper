@@ -12,6 +12,7 @@ final class WatchReceiver: NSObject, ObservableObject, WCSessionDelegate {
     private let session = WCSession.default
     private var pendingTasks: [WKWatchConnectivityRefreshBackgroundTask] = []
     private var contentObservation: NSKeyValueObservation?
+    private var queuedUserInfoMessages: [[String: Any]] = []
 
     override private init() {
         super.init()
@@ -31,6 +32,7 @@ final class WatchReceiver: NSObject, ObservableObject, WCSessionDelegate {
 
     var snapshot: WatchSnapshot { cache.snapshot ?? .empty }
     var waitingForData: Bool { cache.descriptor?.loggedIn == true && cache.snapshot == nil }
+    var hasPendingTodoSync: Bool { !(cache.pendingTodoActions ?? []).isEmpty }
 
     func start() {
         #if DEBUG
@@ -50,6 +52,58 @@ final class WatchReceiver: NSObject, ObservableObject, WCSessionDelegate {
         session.sendMessage(["request": "snapshot"], replyHandler: { [weak self] reply in
             Task { @MainActor in self?.receive(context: reply) }
         }, errorHandler: { _ in /* Cached data remains available while the phone is unreachable. */ })
+    }
+
+    func setScheduleCompleted(id: String, isCompleted: Bool) {
+        let action = WatchTodoAction(
+            actionID: UUID().uuidString,
+            accountID: snapshot.accountID,
+            itemID: id,
+            isCompleted: isCompleted,
+            timestamp: Date()
+        )
+        var updated = cache
+        guard updated.applyLocalTodoAction(action) else { return }
+
+        #if DEBUG
+        if WatchPreview.enabled {
+            cache = updated
+            return
+        }
+        #endif
+
+        save(updated)
+        start()
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        guard let payload = try? encoder.encode(action) else { return }
+        let message: [String: Any] = ["action": "setScheduleCompleted", "payload": payload]
+        sendOrQueueAction(message)
+    }
+
+    private func sendOrQueueAction(_ message: [String: Any]) {
+        guard session.activationState == .activated else {
+            queuedUserInfoMessages.append(message)
+            return
+        }
+        if session.isReachable {
+            session.sendMessage(message, replyHandler: { [weak self] reply in
+                Task { @MainActor in self?.receive(context: reply) }
+            }, errorHandler: { [weak self] _ in
+                Task { @MainActor in self?.session.transferUserInfo(message) }
+            })
+        } else {
+            session.transferUserInfo(message)
+        }
+    }
+
+    private func flushQueuedActions() {
+        guard session.activationState == .activated, !queuedUserInfoMessages.isEmpty else { return }
+        let queued = queuedUserInfoMessages
+        queuedUserInfoMessages.removeAll()
+        for message in queued {
+            session.transferUserInfo(message)
+        }
     }
 
     func acceptBackgroundTask(_ task: WKWatchConnectivityRefreshBackgroundTask) {
@@ -98,6 +152,7 @@ final class WatchReceiver: NSObject, ObservableObject, WCSessionDelegate {
         let context = session.receivedApplicationContext
         Task { @MainActor in
             self.receive(context: context)
+            self.flushQueuedActions()
             self.requestLatest()
         }
     }

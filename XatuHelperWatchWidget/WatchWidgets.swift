@@ -25,11 +25,12 @@ struct WatchWidgetProvider: TimelineProvider {
 }
 
 private enum WatchWidgetKind: String {
-    case course = "courses", electricity, holiday, exam = "exams"
+    case course = "courses", deadline = "todos", electricity, holiday, exam = "exams"
 
     var icon: String {
         switch self {
         case .course: return "book.closed.fill"
+        case .deadline: return "checklist"
         case .electricity: return "bolt.fill"
         case .holiday: return "sun.max.fill"
         case .exam: return "pencil.and.list.clipboard"
@@ -47,6 +48,19 @@ private struct WatchComplicationView: View {
     }
     private var holiday: WatchSnapshot.Holiday? { entry.snapshot.nextHoliday(at: entry.date) }
     private var exam: WatchSnapshot.Exam? { entry.snapshot.upcomingExams(at: entry.date).first }
+    private var deadlineBuckets: [(urgency: WatchSnapshot.DeadlineUrgency, items: [WatchSnapshot.ScheduleEntry])] {
+        entry.snapshot.deadlineBuckets(at: entry.date)
+    }
+    private var pendingDeadlinesCount: Int {
+        deadlineBuckets.reduce(0) { $0 + $1.items.count }
+    }
+    private var overdueCount: Int {
+        entry.snapshot.urgentDeadlineSummary(at: entry.date).overdue
+    }
+    private var nextDeadline: WatchSnapshot.ScheduleEntry? {
+        entry.snapshot.upcomingDeadlines(at: entry.date, limit: 1).first
+            ?? deadlineBuckets.first?.items.first
+    }
     private var examCountdown: String {
         guard let exam else { return "—" }
         let days = WatchSnapshot.days(from: entry.date, to: exam.start)
@@ -55,35 +69,63 @@ private struct WatchComplicationView: View {
     private var url: URL { URL(string: "xatuwatch://\(kind.rawValue)")! }
     private var icon: String { kind.icon }
 
+    private var unsupportedForMode: Bool {
+        switch kind {
+        case .course, .deadline, .exam:
+            return false
+        case .electricity:
+            return !entry.snapshot.supportsElectricity
+        case .holiday:
+            return !entry.snapshot.supportsHoliday
+        }
+    }
+
+    private var unsupportedMessage: String {
+        entry.snapshot.isStandalone ? "仅限西安工大" : "请在手机绑定"
+    }
+
     private var tint: Color {
         switch kind {
         case .course: return CampusCourseColors.color(index: lesson?.colorIndex)
-        case .electricity: return .yellow
-        case .exam: return .indigo
-        case .holiday: return .mint
+        case .deadline:
+            if overdueCount > 0 { return .red }
+            return pendingDeadlinesCount > 0 ? .orange : .teal
+        case .electricity: return .orange
+        case .exam: return CampusFeatureColors.exam
+        case .holiday: return .teal
         }
     }
 
     private var title: String {
         guard entry.snapshot.loggedIn else { return "请在手机端同步" }
         switch kind {
-        case .exam: return exam?.name ?? (entry.snapshot.examsUpdatedAt == nil ? "考试尚未同步" : "暂无待考科目")
-        case .course: return lesson?.name ?? "暂无后续课程"
-        case .electricity: return "\(entry.snapshot.balance ?? "—") \(entry.snapshot.resolvedBalanceUnit)"
+        case .deadline:
+            return nextDeadline?.title ?? "暂无待办"
+        case .exam:
+            return exam?.name ?? (entry.snapshot.examsUpdatedAt == nil ? "考试尚未同步" : "暂无待考科目")
+        case .course:
+            return lesson?.name ?? "暂无后续课程"
+        case .electricity:
+            return "\(entry.snapshot.balance ?? "—") \(entry.snapshot.resolvedBalanceUnit)"
         case .holiday:
             guard let holiday else { return "请更新校历" }
             let days = WatchSnapshot.days(from: entry.date, to: holiday.date)
             return days == 0 ? "今天\(holiday.title)" : "\(holiday.title)还有 \(days) 天"
         }
     }
+
     private var detail: String {
         switch kind {
         case .course: return lesson.map { $0.room.isEmpty ? "教室待定" : $0.room } ?? "打开手机更新课表"
+        case .deadline:
+            if overdueCount > 0 { return "已逾期 \(overdueCount) 项" }
+            return pendingDeadlinesCount > 0 ? "待办 · \(pendingDeadlinesCount) 项" : "待办"
         case .electricity: return entry.snapshot.roomName ?? "请在手机端绑定宿舍"
         case .exam: return exam == nil ? "考试倒计时" : "考试 · " + examCountdown
         case .holiday: return holiday.map(\.title) ?? "假期倒计时"
         }
     }
+
     private var time: String {
         switch kind {
         case .course:
@@ -92,12 +134,18 @@ private struct WatchComplicationView: View {
             let prefix = calendar.isDate(lesson.start, inSameDayAs: entry.date) ? "" : WatchSnapshot.dayLabel(lesson.start, relativeTo: entry.date) + " "
             let current = entry.snapshot.currentLesson(at: entry.date) != nil
             return current ? "\(WatchSnapshot.clock(lesson.end)) 下课" : "\(prefix)\(WatchSnapshot.clock(lesson.start)) 上课"
+        case .deadline:
+            guard let nextDeadline else { return "近期安排已清空" }
+            if let ddl = nextDeadline.deadline {
+                let rel = WatchSnapshot.deadlineRelativeText(ddl, relativeTo: entry.date)
+                return nextDeadline.displayCourseName.map { "\(rel) · \($0)" } ?? rel
+            }
+            return nextDeadline.remainingTaskLabel ?? nextDeadline.typeLabel
         case .electricity:
             return entry.snapshot.balanceUpdatedAt.map { "查询于 \(WatchSnapshot.format($0, "M/d HH:mm"))" } ?? "尚未查询"
         case .exam:
             guard let exam else { return "打开 iPhone 查看考试安排" }
-            let hasStartTime = exam.time.range(of: #"\d{1,2}[:：]\d{2}"#, options: .regularExpression) != nil
-            return WatchSnapshot.format(exam.start, hasStartTime ? "M月d日 · HH:mm" : "M月d日")
+            return WatchSnapshot.format(exam.start, exam.knowsStartTime ? "M月d日 · HH:mm" : "M月d日")
         case .holiday: return holiday.map { WatchSnapshot.format($0.date, "M月d日") } ?? ""
         }
     }
@@ -110,42 +158,92 @@ private struct WatchComplicationView: View {
                 } else {
                     Label("待同步", systemImage: icon).font(.caption2)
                 }
-            } else if entry.snapshot.isStandalone && kind != .course && kind != .exam {
-                standaloneUnsupportedView
+            } else if unsupportedForMode {
+                modeUnsupportedView
             } else {
                 switch family {
                 case .accessoryCorner:
-                    Text(examCountdown)
-                        .font(.system(.body, design: .rounded, weight: .bold))
-                        .widgetAccentable()
-                        .widgetLabel { Text(title) }
+                    if kind == .deadline {
+                        Text(pendingDeadlinesCount > 0 ? "\(pendingDeadlinesCount)" : "✓")
+                            .font(.system(.body, design: .rounded, weight: .bold))
+                            .monospacedDigit()
+                            .widgetAccentable()
+                            .widgetLabel { Text(nextDeadline?.title ?? "暂无待办") }
+                    } else {
+                        Text(examCountdown)
+                            .font(.system(.body, design: .rounded, weight: .bold))
+                            .monospacedDigit()
+                            .widgetAccentable()
+                            .widgetLabel { Text(title) }
+                    }
                 case .accessoryInline:
-                    if kind == .exam, exam != nil {
+                    if kind == .deadline {
+                        if let nextDeadline, let ddl = nextDeadline.deadline {
+                            Label("\(WatchSnapshot.deadlineRelativeText(ddl, relativeTo: entry.date)) · \(nextDeadline.title)", systemImage: icon)
+                        } else {
+                            Label(pendingDeadlinesCount > 0 ? "待办 \(pendingDeadlinesCount) 项 · \(title)" : "暂无待办", systemImage: icon)
+                        }
+                    } else if kind == .exam, exam != nil {
                         Label(examCountdown + " · " + title, systemImage: icon)
                     } else {
                         Label(kind == .course ? "\(detail) · \(title)" : title, systemImage: icon)
                     }
                 case .accessoryCircular where kind != .course:
-                    VStack(spacing: 2) {
-                        if kind == .exam {
-                            Image(systemName: icon).font(.caption2).widgetAccentable()
-                            Text(examCountdown).font(.system(size: 19, weight: .bold, design: .rounded))
-                                .lineLimit(1).minimumScaleFactor(0.65)
-                            Text(exam == nil ? title : "考试").font(.system(size: 9)).lineLimit(1)
+                    VStack(spacing: 1) {
+                        if kind == .deadline {
+                            Image(systemName: overdueCount > 0 ? "exclamationmark.circle.fill" : icon)
+                                .font(.caption2)
+                                .foregroundStyle(tint)
+                                .widgetAccentable()
+                            Text(pendingDeadlinesCount > 0 ? "\(pendingDeadlinesCount)" : "✓")
+                                .font(.system(size: 19, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.65)
+                            Text(overdueCount > 0 ? "逾期" : "待办")
+                                .font(.system(size: 9))
+                                .lineLimit(1)
+                        } else if kind == .exam {
+                            Image(systemName: icon)
+                                .font(.caption2)
+                                .foregroundStyle(tint)
+                                .widgetAccentable()
+                            Text(examCountdown)
+                                .font(.system(size: 18, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.65)
+                            Text(exam == nil ? title : "考试")
+                                .font(.system(size: 9))
+                                .lineLimit(1)
                         } else if kind == .holiday, let holiday {
                             Text("\(max(0, WatchSnapshot.days(from: entry.date, to: holiday.date)))")
-                                .font(.system(size: 22, weight: .bold, design: .rounded))
-                            Text(holiday.title).font(.system(size: 9)).lineLimit(1)
+                                .font(.system(size: 21, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                            Text(holiday.title)
+                                .font(.system(size: 9))
+                                .lineLimit(1)
                         } else {
-                            Image(systemName: icon).font(.caption2)
-                            Text(entry.snapshot.balance ?? "—").font(.system(size: 16, weight: .bold, design: .rounded)).minimumScaleFactor(0.5).lineLimit(1)
-                            Text(entry.snapshot.resolvedBalanceUnit).font(.system(size: 9))
+                            Image(systemName: icon)
+                                .font(.caption2)
+                                .foregroundStyle(tint)
+                                .widgetAccentable()
+                            Text(entry.snapshot.balance ?? "—")
+                                .font(.system(size: 16, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                                .minimumScaleFactor(0.5)
+                                .lineLimit(1)
+                            Text(entry.snapshot.resolvedBalanceUnit)
+                                .font(.system(size: 9))
                         }
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 default:
                     HStack(spacing: 7) {
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(tint).frame(width: 5).widgetAccentable()
+                        RoundedRectangle(cornerRadius: 2, style: .continuous)
+                            .fill(tint)
+                            .frame(width: 4)
+                            .widgetAccentable()
                         ViewThatFits(in: .vertical) {
                             rectangularDetails(titleLines: 2)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -163,33 +261,32 @@ private struct WatchComplicationView: View {
     }
 
     @ViewBuilder
-    private var standaloneUnsupportedView: some View {
+    private var modeUnsupportedView: some View {
         switch family {
         case .accessoryCorner:
-            Text("不支持")
+            Text("—")
                 .font(.system(.caption, design: .rounded, weight: .bold))
                 .widgetAccentable()
-                .widgetLabel { Text("仅限西安工大") }
+                .widgetLabel { Text(unsupportedMessage) }
         case .accessoryInline:
-            Label("不支持 · 仅限西安工大", systemImage: icon)
+            Label("暂不支持 · \(unsupportedMessage)", systemImage: icon)
         case .accessoryCircular:
             VStack(spacing: 2) {
                 Image(systemName: icon).font(.caption2).widgetAccentable()
-                Text("不支持").font(.system(size: 13, weight: .bold, design: .rounded))
-                    .lineLimit(1).minimumScaleFactor(0.6)
-                Text("仅限西安工大").font(.system(size: 8))
+                Text("—").font(.system(size: 15, weight: .bold, design: .rounded))
+                Text(unsupportedMessage).font(.system(size: 7))
                     .lineLimit(1).minimumScaleFactor(0.55)
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         default:
             HStack(spacing: 7) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(tint).frame(width: 5).widgetAccentable()
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(tint).frame(width: 4).widgetAccentable()
                 VStack(alignment: .leading, spacing: 2) {
                     Label(rectangularHeading, systemImage: icon)
                         .font(.caption).foregroundStyle(tint).widgetAccentable()
                         .lineLimit(1)
-                    Text("暂不支持").font(.headline).lineLimit(1)
-                    Text("仅限西安工大").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    Text("暂不可用").font(.headline).lineLimit(1)
+                    Text(unsupportedMessage).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -215,9 +312,8 @@ private struct WatchComplicationView: View {
             } else {
                 Label {
                     if kind == .exam, let exam {
-                        let room = exam.room.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let seat = exam.seat.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let venue = [room, seat.isEmpty ? "" : "座位 " + seat]
+                        let venue = [exam.room.trimmingCharacters(in: .whitespacesAndNewlines),
+                                     exam.displaySeat.map { "座位 \($0)" } ?? ""]
                             .filter { !$0.isEmpty }.joined(separator: " · ")
                         ViewThatFits(in: .horizontal) {
                             if !venue.isEmpty { Text(rectangularHeading + " · " + venue).fixedSize() }
@@ -227,15 +323,25 @@ private struct WatchComplicationView: View {
                         Text(rectangularHeading)
                     }
                 } icon: {
-                    Image(systemName: icon)
+                    Image(systemName: kind == .deadline && overdueCount > 0 ? "exclamationmark.circle.fill" : icon)
                 }
-                    .font(.caption).foregroundStyle(tint).widgetAccentable()
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                Text(title).font(.headline).foregroundStyle(kind == .exam ? Color.primary : tint)
-                    .widgetAccentable().lineLimit(titleLines).minimumScaleFactor(0.75)
+                .font(.caption)
+                .foregroundStyle(tint)
+                .widgetAccentable()
+                .lineLimit(1)
+                .layoutPriority(1)
+
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(kind == .exam || kind == .deadline ? Color.primary : tint)
+                    .widgetAccentable()
+                    .lineLimit(titleLines)
+                    .minimumScaleFactor(0.75)
             }
-            Text(time).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            Text(time)
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
                 .layoutPriority(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -243,7 +349,7 @@ private struct WatchComplicationView: View {
 
     private var rectangularHeading: String {
         switch kind {
-        case .course, .exam: return detail
+        case .course, .deadline, .exam: return detail
         case .electricity: return entry.snapshot.electricityBalanceLabel
         case .holiday: return "假期倒计时"
         }
@@ -261,16 +367,44 @@ struct WatchCourseWidget: Widget {
     }
 }
 
+struct WatchDeadlineWidget: Widget {
+    private var preview: WatchSnapshot {
+        var snapshot = WatchSnapshot.empty
+        snapshot.loggedIn = true
+        snapshot.scheduleEntries = [
+            .init(
+                id: "preview-ddl",
+                kind: .homework,
+                typeLabel: "作业",
+                title: "实验报告：傅里叶变换",
+                courseName: "高等数学",
+                deadline: Date().addingTimeInterval(4 * 3600)
+            )
+        ]
+        return snapshot
+    }
+
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "WatchDeadline", provider: WatchWidgetProvider(preview: preview)) {
+            WatchComplicationView(entry: $0, kind: .deadline)
+        }
+        .configurationDisplayName("近期待办")
+        .description("查看逾期与即将截止的作业和任务。")
+        .supportedFamilies([.accessoryCircular, .accessoryRectangular, .accessoryInline, .accessoryCorner])
+    }
+}
+
 struct WatchElectricityWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "WatchElectricity", provider: WatchWidgetProvider()) {
             WatchComplicationView(entry: $0, kind: .electricity)
         }
         .configurationDisplayName("宿舍电费")
-        .description("手机最近查询的剩余电量。")
+        .description("手机最近查询的剩余电量或金额。")
         .supportedFamilies([.accessoryCircular, .accessoryRectangular, .accessoryInline])
     }
 }
+
 struct WatchHolidayWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "WatchHoliday", provider: WatchWidgetProvider()) {
@@ -281,6 +415,7 @@ struct WatchHolidayWidget: Widget {
         .supportedFamilies([.accessoryCircular, .accessoryRectangular, .accessoryInline])
     }
 }
+
 struct WatchExamWidget: Widget {
     private var preview: WatchSnapshot {
         var snapshot = WatchSnapshot.empty
@@ -307,6 +442,7 @@ struct WatchExamWidget: Widget {
 struct WatchWidgets: WidgetBundle {
     var body: some Widget {
         WatchCourseWidget()
+        WatchDeadlineWidget()
         WatchElectricityWidget()
         WatchHolidayWidget()
         WatchExamWidget()

@@ -78,9 +78,24 @@ final class PhoneWatchBridge: NSObject, WCSessionDelegate {
     nonisolated func sessionWatchStateDidChange(_ session: WCSession) {
         Task { @MainActor in self.sendLatest() }
     }
+    private func handleWatchAction(_ message: [String: Any]) {
+        guard message["action"] as? String == "setScheduleCompleted",
+              let data = message["payload"] as? Data,
+              let action = try? PropertyListDecoder().decode(WatchTodoAction.self, from: data) else {
+            return
+        }
+        app?.setScheduleItemCompleted(
+            id: action.itemID,
+            isCompleted: action.isCompleted,
+            accountID: action.accountID,
+            at: action.timestamp
+        )
+    }
+
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any],
                              replyHandler: @escaping ([String: Any]) -> Void) {
         Task { @MainActor in
+            self.handleWatchAction(message)
             self.publish(force: true)
             var reply: [String: Any] = [:]
             if let latest = self.latest {
@@ -90,6 +105,12 @@ final class PhoneWatchBridge: NSObject, WCSessionDelegate {
             }
             if let data = self.pendingData, data.count < 48_000 { reply["snapshot"] = data }
             replyHandler(reply)
+        }
+    }
+    nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+        Task { @MainActor in
+            self.handleWatchAction(userInfo)
+            self.publish(force: true)
         }
     }
     nonisolated func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
@@ -102,7 +123,7 @@ extension AppState {
         let calendar = WatchSnapshot.campusCalendar
         let includeOnline = ScheduleDisplaySettings.includeOnlineExamInNextExam
         let items = ScheduleAggregator.mergedExamItems(
-            officialExams: isUndergraduateMode ? currentExams : [],
+            officialExams: activeOfficialExams,
             scheduleItems: scheduleItems,
             calendar: calendar
         )
@@ -128,7 +149,55 @@ extension AppState {
                 room: exam.room,
                 seat: exam.seat,
                 note: exam.note,
-                hasStartTime: knowsStart
+                hasStartTime: knowsStart,
+                isOnline: item.isOnline,
+                isCustom: item.isCustom
+            )
+        }
+    }
+
+    private func makeWatchScheduleEntries(now: Date, calendar: Calendar) -> [WatchSnapshot.ScheduleEntry] {
+        let completedCutoff = calendar.date(byAdding: .day, value: -14, to: now) ?? now.addingTimeInterval(-14 * 86400)
+        let eventCutoff = calendar.date(byAdding: .day, value: -30, to: now) ?? now.addingTimeInterval(-30 * 86400)
+
+        return scheduleItems.compactMap { item in
+            let deadline = item.resolvedDeadline
+            if item.kind.supportsCompletion && item.isCompleted {
+                let completedRef = item.completedAt ?? item.updatedAt
+                guard completedRef >= completedCutoff else { return nil }
+            } else if !item.kind.isDeadlineBased {
+                let reference = item.endDate ?? item.startDate ?? item.updatedAt
+                if reference < eventCutoff { return nil }
+            }
+
+            let kind: WatchSnapshot.ScheduleKind
+            switch item.kind {
+            case .event: kind = .event
+            case .homework: kind = .homework
+            case .customExam: kind = .customExam
+            case .onlineExam: kind = .onlineExam
+            case .onlineStudy: kind = .onlineStudy
+            }
+
+            return WatchSnapshot.ScheduleEntry(
+                id: item.id,
+                kind: kind,
+                typeLabel: item.displayTypeLabel,
+                title: item.title,
+                courseName: item.courseName,
+                startDate: item.startDate,
+                endDate: item.endDate,
+                deadline: deadline,
+                isAllDay: item.isAllDay,
+                location: item.location,
+                seat: item.seat,
+                durationMinutes: item.durationMinutes,
+                remainingTaskCount: item.remainingTaskCount,
+                note: item.note,
+                isCompleted: item.isCompleted,
+                completedAt: item.completedAt,
+                isFromChaoxing: item.source == .chaoxing,
+                updatedAt: item.updatedAt
             )
         }
     }
@@ -139,6 +208,7 @@ extension AppState {
             empty.generatedAt = Date()
             return empty
         }
+        let now = Date()
         let calendar = WatchSnapshot.campusCalendar
         let base = calendar.startOfDay(for: reminderMonday)
         var lessons: [WatchSnapshot.Lesson] = []
@@ -148,8 +218,8 @@ extension AppState {
             for block in occurrences.filter({ $0.weeks.contains(week) }).courseBlocks() where !block.isPlaceholder && !block.isRemote {
                 guard (1...7).contains(block.day),
                       let day = calendar.date(byAdding: .day, value: (week - 1) * 7 + block.day - 1, to: base),
-                      let start = calendar.date(byAdding: .minute, value: PeriodSchedule.startMinutes(of: block), to: day),
-                      let end = calendar.date(byAdding: .minute, value: PeriodSchedule.endMinutes(of: block), to: day), end > start else { continue }
+                      let start = calendar.date(byAdding: .minute, value: periodSchedule.startMinutes(of: block), to: day),
+                      let end = calendar.date(byAdding: .minute, value: periodSchedule.endMinutes(of: block), to: day), end > start else { continue }
                 lessons.append(.init(id: "\(week)-\(block.id)", name: block.name, room: block.shortRoom,
                                      fullRoom: block.room, teacher: block.teacher, periods: block.periodText,
                                      start: start, end: end, colorIndex: CoursePalette.index(forCourseKey: block.courseKey)))
@@ -166,16 +236,30 @@ extension AppState {
                 }
             }
         }
-        return WatchSnapshot(generatedAt: Date(), accountID: studentID, loggedIn: true,
-                             isStandaloneMode: isStandaloneMode, semester: homeSemesterName,
-                             weekOneMonday: base, timetableUpdatedAt: homeFetchedAt,
-                             examsUpdatedAt: isStandaloneMode ? nil : examsFetchedAt,
-                             lessons: lessons.sorted { $0.start < $1.start },
-                             exams: datedExams,
-                             balance: isStandaloneMode ? nil : electricityBalance,
-                             balanceUnit: isStandaloneMode ? nil : dorm?.balanceUnit,
-                             balanceUpdatedAt: isStandaloneMode ? nil : electricityCheckedAt,
-                             roomName: isStandaloneMode ? nil : dorm?.roomName,
-                             holidays: holidays.sorted { $0.date < $1.date })
+        let showElectricity = !isStandaloneMode && canUseCAS
+        let accountKey = scheduleAccountKey.isEmpty ? studentID : scheduleAccountKey
+        let scheduleEntries = makeWatchScheduleEntries(now: now, calendar: calendar)
+        let latestScheduleUpdate = scheduleEntries.map(\.updatedAt).max()
+        return WatchSnapshot(
+            generatedAt: now,
+            accountID: accountKey,
+            loggedIn: true,
+            isStandaloneMode: isStandaloneMode,
+            isGraduateMode: isGraduateMode,
+            canUseCAS: canUseCAS,
+            semester: homeSemesterName,
+            weekOneMonday: base,
+            timetableUpdatedAt: homeFetchedAt,
+            examsUpdatedAt: isStandaloneMode ? nil : examsFetchedAt,
+            scheduleUpdatedAt: latestScheduleUpdate,
+            lessons: lessons.sorted { $0.start < $1.start },
+            exams: datedExams,
+            scheduleEntries: scheduleEntries,
+            balance: showElectricity ? electricityBalance : nil,
+            balanceUnit: showElectricity ? dorm?.balanceUnit : nil,
+            balanceUpdatedAt: showElectricity ? electricityCheckedAt : nil,
+            roomName: showElectricity ? dorm?.roomName : nil,
+            holidays: holidays.sorted { $0.date < $1.date }
+        )
     }
 }

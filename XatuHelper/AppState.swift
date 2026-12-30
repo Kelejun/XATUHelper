@@ -2875,6 +2875,29 @@ final class AppState: ObservableObject {
         scheduleItemsDidChange()
     }
 
+    /// 供 Apple Watch 等外部同步入口调用的幂等完成状态更新。
+    func setScheduleItemCompleted(id: String, isCompleted: Bool, accountID: String? = nil, at timestamp: Date = Date()) {
+        guard !isDemoMode else { return }
+        let account = scheduleAccountKey
+        guard !account.isEmpty else { return }
+        if let accountID, !accountID.isEmpty, accountID != account, accountID != studentID {
+            return
+        }
+        let source = scheduleItems.isEmpty ? scheduleStore.items(account: account) : scheduleItems
+        guard var item = source.first(where: { $0.id == id }),
+              item.kind.supportsCompletion,
+              item.updatedAt <= timestamp,
+              item.isCompleted != isCompleted else {
+            return
+        }
+        item.isCompleted = isCompleted
+        item.completedAt = isCompleted ? timestamp : nil
+        item.manualCompleted = isCompleted
+        item.updatedAt = timestamp
+        scheduleItems = scheduleStore.upsert(item, account: account)
+        scheduleItemsDidChange()
+    }
+
     func postponeScheduleItemDeadline(id: String, byDays days: Int = 1) {
         guard let existing = scheduleItems.first(where: { $0.id == id }) else { return }
         let base = existing.resolvedDeadline ?? Date()

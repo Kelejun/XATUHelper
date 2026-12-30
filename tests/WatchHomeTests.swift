@@ -51,7 +51,178 @@ struct WatchHomeTests {
         precondition(snapshot.homeExam(at: day(1)) == nil)
         checkCourseProgress(on: friday)
         checkExamActivity(on: friday)
+        checkScheduleAndDeadlines(on: friday)
+        checkWatchCacheTodoConvergence(on: friday)
+        checkModesAndLowBalance()
         print("Passed Watch home and timetable checks")
+    }
+
+    static func checkScheduleAndDeadlines(on day: Date) {
+        let calendar = WatchSnapshot.campusCalendar
+        func time(_ minute: Int, offset: Int = 0) -> Date {
+            calendar.date(byAdding: .minute, value: minute + offset * 1440, to: day)!
+        }
+
+        let now = time(600) // 10:00
+        let overdue = WatchSnapshot.ScheduleEntry(
+            id: "overdue", kind: .homework, typeLabel: "作业", title: "逾期作业",
+            deadline: time(540, offset: 0)
+        )
+        let today = WatchSnapshot.ScheduleEntry(
+            id: "today", kind: .homework, typeLabel: "作业", title: "今天作业",
+            deadline: time(1200, offset: 0)
+        )
+        let within3 = WatchSnapshot.ScheduleEntry(
+            id: "d3", kind: .homework, typeLabel: "作业", title: "三天内作业",
+            deadline: time(720, offset: 2)
+        )
+        let within7 = WatchSnapshot.ScheduleEntry(
+            id: "d7", kind: .onlineExam, typeLabel: "线上考", title: "七天内线上考",
+            deadline: time(720, offset: 5)
+        )
+        let later = WatchSnapshot.ScheduleEntry(
+            id: "later", kind: .homework, typeLabel: "作业", title: "更晚作业",
+            deadline: time(720, offset: 10)
+        )
+        let studyLow = WatchSnapshot.ScheduleEntry(
+            id: "s1", kind: .onlineStudy, typeLabel: "线上课", title: "A课程学习",
+            courseName: "A", remainingTaskCount: 2
+        )
+        let studyHigh = WatchSnapshot.ScheduleEntry(
+            id: "s2", kind: .onlineStudy, typeLabel: "线上课", title: "B课程学习",
+            courseName: "B", remainingTaskCount: 5
+        )
+        let completed = WatchSnapshot.ScheduleEntry(
+            id: "done", kind: .homework, typeLabel: "作业", title: "已完成作业",
+            deadline: time(400), isCompleted: true, completedAt: time(450)
+        )
+        let allDayEvent = WatchSnapshot.ScheduleEntry(
+            id: "allday", kind: .event, typeLabel: "日程", title: "全天事件",
+            startDate: time(0), isAllDay: true
+        )
+        let timedEvent = WatchSnapshot.ScheduleEntry(
+            id: "event", kind: .event, typeLabel: "日程", title: "组会",
+            startDate: time(840), endDate: time(900)
+        )
+        let customExamEntry = WatchSnapshot.ScheduleEntry(
+            id: "custom-ex", kind: .customExam, typeLabel: "考试", title: "自定义期中",
+            startDate: time(720), endDate: time(840)
+        )
+
+        var snapshot = WatchSnapshot.empty
+        snapshot.loggedIn = true
+        snapshot.lessons = [
+            .init(id: "l1", name: "高数", room: "教1", fullRoom: "教1", teacher: "", periods: "1-2",
+                  start: time(500), end: time(600))
+        ]
+        snapshot.exams = [
+            .init(id: "schedule-custom-ex", name: "自定义期中", start: time(720), end: time(840),
+                  time: "12:00-14:00", room: "教2", seat: "", note: ""),
+            .init(id: "official-ex", name: "教务考试", start: time(960), end: time(1080),
+                  time: "16:00-18:00", room: "教3", seat: "5", note: "")
+        ]
+        snapshot.scheduleEntries = [later, today, overdue, studyLow, studyHigh, within7, within3, completed, allDayEvent, timedEvent, customExamEntry]
+
+        let buckets = snapshot.deadlineBuckets(at: now)
+        precondition(buckets.map(\.urgency) == [.overdue, .today, .withinThreeDays, .withinSevenDays, .later, .noDeadline])
+        precondition(buckets.last?.items.map(\.id) == ["s2", "s1"])
+        precondition(snapshot.completedDeadlines().map(\.id) == ["done"])
+
+        let summary = snapshot.urgentDeadlineSummary(at: now)
+        precondition(summary.overdue == 1 && summary.urgent == 3)
+        precondition(WatchSnapshot.deadlineRelativeText(overdue.deadline!, relativeTo: now) == "已逾期")
+        precondition(WatchSnapshot.deadlineRelativeText(today.deadline!, relativeTo: now) == "今天 20:00")
+        precondition(WatchSnapshot.deadlineRelativeText(within3.deadline!, relativeTo: now) == "后天 12:00")
+        precondition(WatchSnapshot.deadlineRelativeText(within7.deadline!, relativeTo: now) == "5 天后")
+
+        let todaySchedule = snapshot.daySchedule(on: day)
+        precondition(todaySchedule.pinnedItems.map(\.id) == ["allday"])
+        // Custom exam from exams[] matching schedule-custom-ex must be deduplicated against scheduleEntries.
+        // Today's 7 items: l1, done, overdue, custom-ex, event, official-ex, today.
+        precondition(todaySchedule.timelineItems.count == 7)
+        precondition(todaySchedule.timelineItems.filter {
+            if case .exam = $0 { return true }
+            return false
+        }.count == 1)
+
+        precondition(snapshot.nextActiveDay(after: day) == time(0, offset: 2))
+        precondition(snapshot.upcomingActiveDays(from: day, horizonDays: 14, limit: 10).count == 4)
+        precondition(snapshot.currentOrNextTodayEvent(at: now)?.id == "event")
+
+        let timelineDates = snapshot.timelineDates(after: now, horizon: 48 * 3600)
+        precondition(timelineDates.contains(today.deadline!))
+        precondition(timelineDates.contains(timedEvent.startDate!))
+    }
+
+    static func checkWatchCacheTodoConvergence(on day: Date) {
+        let t0 = day.addingTimeInterval(100)
+        let t1 = day.addingTimeInterval(200)
+        let t2 = day.addingTimeInterval(300)
+
+        var snap = WatchSnapshot.empty
+        snap.accountID = "u1"
+        snap.loggedIn = true
+        snap.generatedAt = t0
+        snap.scheduleEntries = [
+            .init(id: "item1", kind: .homework, typeLabel: "作业", title: "测试作业", updatedAt: t0)
+        ]
+
+        var cache = WatchCache()
+        precondition(cache.receive(snap))
+
+        let action = WatchTodoAction(actionID: "a1", accountID: "u1", itemID: "item1", isCompleted: true, timestamp: t1)
+        precondition(cache.applyLocalTodoAction(action))
+        precondition(cache.snapshot?.resolvedScheduleEntries.first?.isCompleted == true)
+        precondition(cache.pendingTodoActions?.count == 1)
+
+        // Older snapshot arriving late must NOT revert optimistic completion.
+        var stale = snap
+        stale.generatedAt = t0.addingTimeInterval(50)
+        precondition(cache.receive(stale))
+        precondition(cache.snapshot?.resolvedScheduleEntries.first?.isCompleted == true)
+        precondition(cache.pendingTodoActions?.count == 1)
+
+        // Newer snapshot confirms and clears pending action.
+        var fresh = snap
+        fresh.generatedAt = t2
+        fresh.scheduleEntries = [
+            .init(id: "item1", kind: .homework, typeLabel: "作业", title: "测试作业", isCompleted: true, completedAt: t1, updatedAt: t1)
+        ]
+        precondition(cache.receive(fresh))
+        precondition(cache.pendingTodoActions == nil)
+        precondition(cache.snapshot?.resolvedScheduleEntries.first?.isCompleted == true)
+
+        // Switching account clears pending actions.
+        let action2 = WatchTodoAction(actionID: "a2", accountID: "u1", itemID: "item1", isCompleted: false, timestamp: t2.addingTimeInterval(10))
+        precondition(cache.applyLocalTodoAction(action2))
+        var otherUserDesc = WatchSyncDescriptor(snap)
+        otherUserDesc.accountID = "u2"
+        otherUserDesc.generatedAt = t2.addingTimeInterval(20)
+        precondition(cache.receive(otherUserDesc))
+        precondition(cache.snapshot == nil)
+        precondition(cache.pendingTodoActions == nil)
+    }
+
+    static func checkModesAndLowBalance() {
+        var undergrad = WatchSnapshot.empty
+        undergrad.balance = "8.5"
+        precondition(undergrad.supportsElectricity && undergrad.supportsHoliday && undergrad.isLowBalance)
+        undergrad.balance = "¥12.00"
+        precondition(!undergrad.isLowBalance)
+
+        var gradUnbound = WatchSnapshot.empty
+        gradUnbound.isGraduateMode = true
+        gradUnbound.canUseCAS = false
+        precondition(!gradUnbound.supportsElectricity && gradUnbound.supportsHoliday)
+
+        var gradBound = WatchSnapshot.empty
+        gradBound.isGraduateMode = true
+        gradBound.canUseCAS = true
+        precondition(gradBound.supportsElectricity && gradBound.supportsHoliday)
+
+        var standalone = WatchSnapshot.empty
+        standalone.isStandaloneMode = true
+        precondition(!standalone.supportsElectricity && !standalone.supportsHoliday)
     }
 
     static func checkExamActivity(on day: Date) {
