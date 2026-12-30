@@ -54,6 +54,10 @@ struct TimetableEditTests {
         try testChainedCrossWeekMovesAndRemoval()
         try testFixedDateCrossWeekMoveFollowsCalibration()
         try testManualCourseDiscreteWeekList()
+        try testRelatedCourseBlocksMatching()
+        try testBatchMoveSameWeekMultipleSlotsRoomOnly()
+        try testBatchMoveSameWeekMultipleSlotsCrossWeekAndPeriod()
+        try testBatchRemoveSameWeekMultipleSlotsWithPartialWeekOverlap()
         print("TimetableEditTests: all tests passed")
     }
 
@@ -269,5 +273,127 @@ struct TimetableEditTests {
         let blocks = edited.occurrences.courseBlocks()
         assertEqual(blocks.count, 1, "discrete weekList creates single merged block")
         assertEqual(blocks[0].weeks, [1, 3, 5, 7, 11], "discrete weeks preserved after JSON round-trip")
+    }
+
+    static func testRelatedCourseBlocksMatching() throws {
+        let base = [
+            lesson(id: "en-mon-1", courseKey: "EN01", name: "大学英语", room: "教1-101", day: 1, period: 1, weeks: [1, 2, 3]),
+            lesson(id: "en-mon-2", courseKey: "EN01", name: "大学英语", room: "教1-101", day: 1, period: 2, weeks: [1, 2, 3]),
+            lesson(id: "en-wed-3", courseKey: "EN01", name: "大学英语", room: "教1-102", day: 3, period: 3, weeks: [1, 2]),
+            lesson(id: "en-wed-4", courseKey: "EN01", name: "大学英语", room: "教1-102", day: 3, period: 4, weeks: [1, 2]),
+            lesson(id: "math-1", courseKey: "MATH01", name: "高等数学", room: "教2-101", day: 2, period: 1, weeks: [1, 2]),
+            lesson(id: "blank-a", courseKey: "  ", name: "体育", room: "操场", day: 4, period: 5, weeks: [1, 2]),
+            lesson(id: "blank-b", courseKey: "", name: "体育", room: "体育馆", day: 5, period: 7, weeks: [1, 2])
+        ]
+        let blocks = base.courseBlocks()
+        let monBlock = blocks.first { $0.courseKey == "EN01" && $0.day == 1 }!
+        let relatedEN = monBlock.relatedCourseBlocks(in: blocks)
+        assertEqual(relatedEN.count, 2, "same courseKey should match both slots")
+        assertEqual(relatedEN.map(\.day), [1, 3], "related blocks should be sorted by day/period")
+
+        let blankBlock = blocks.first { $0.name == "体育" && $0.day == 4 }!
+        let relatedPE = blankBlock.relatedCourseBlocks(in: blocks)
+        assertEqual(relatedPE.count, 2, "blank courseKey should fall back to trimmed name match")
+        assertEqual(relatedPE.map(\.day), [4, 5], "fallback matched blocks sorted by day/period")
+
+        let mathBlock = blocks.first { $0.courseKey == "MATH01" }!
+        let relatedMath = mathBlock.relatedCourseBlocks(in: blocks)
+        assertEqual(relatedMath.count, 1, "unrelated course should only contain itself")
+        assertEqual(relatedMath[0].id, mathBlock.id, "self included")
+    }
+
+    static func testBatchMoveSameWeekMultipleSlotsRoomOnly() throws {
+        let monday = makeMonday()
+        let base = [
+            lesson(id: "en-mon-1", courseKey: "EN01", name: "大学英语", room: "教1-101", day: 1, period: 1, weeks: [1, 2, 3]),
+            lesson(id: "en-mon-2", courseKey: "EN01", name: "大学英语", room: "教1-101", day: 1, period: 2, weeks: [1, 2, 3]),
+            lesson(id: "en-wed-3", courseKey: "EN01", name: "大学英语", room: "教1-102", day: 3, period: 3, weeks: [1, 2, 3]),
+            lesson(id: "en-wed-4", courseKey: "EN01", name: "大学英语", room: "教1-102", day: 3, period: 4, weeks: [1, 2, 3])
+        ]
+        let blocks = base.courseBlocks()
+        let edits = TimetableEdit.makeBatchMove(
+            blocks: blocks,
+            selectedWeeks: [2],
+            spec: .init(roomOverride: "教3-501", weekOffset: 0),
+            monday: monday
+        )
+        assertEqual(edits.count, 2, "expected 2 edits for 2 slots")
+        let result = EditedTimetable(base: base, edits: edits, monday: monday, unitCount: 12)
+        assertTrue(result.pending.isEmpty, "no pending edits")
+
+        let updatedBlocks = result.occurrences.courseBlocks()
+        let monWeek2 = updatedBlocks.first { $0.day == 1 && $0.weeks == [2] }!
+        assertEqual(monWeek2.startPeriod, 1, "monday startPeriod preserved")
+        assertEqual(monWeek2.endPeriod, 2, "monday endPeriod preserved")
+        assertEqual(monWeek2.room, "教3-501", "monday week 2 room updated")
+
+        let wedWeek2 = updatedBlocks.first { $0.day == 3 && $0.weeks == [2] }!
+        assertEqual(wedWeek2.startPeriod, 3, "wednesday startPeriod preserved")
+        assertEqual(wedWeek2.endPeriod, 4, "wednesday endPeriod preserved")
+        assertEqual(wedWeek2.room, "教3-501", "wednesday week 2 room updated")
+
+        let monUntouched = updatedBlocks.first { $0.day == 1 && $0.room == "教1-101" }!
+        assertEqual(monUntouched.weeks, [1, 3], "unselected weeks untouched for monday")
+        let wedUntouched = updatedBlocks.first { $0.day == 3 && $0.room == "教1-102" }!
+        assertEqual(wedUntouched.weeks, [1, 3], "unselected weeks untouched for wednesday")
+    }
+
+    static func testBatchMoveSameWeekMultipleSlotsCrossWeekAndPeriod() throws {
+        let monday = makeMonday()
+        let base = [
+            lesson(id: "en-mon-1", courseKey: "EN01", name: "大学英语", room: "教1-101", day: 1, period: 1, weeks: [3]),
+            lesson(id: "en-mon-2", courseKey: "EN01", name: "大学英语", room: "教1-101", day: 1, period: 2, weeks: [3]),
+            lesson(id: "en-wed-3", courseKey: "EN01", name: "大学英语", room: "教1-101", day: 3, period: 3, weeks: [3]),
+            lesson(id: "en-wed-4", courseKey: "EN01", name: "大学英语", room: "教1-101", day: 3, period: 4, weeks: [3]),
+            lesson(id: "phy-wed-5", courseKey: "PHY", name: "大学物理", room: "教2-202", day: 3, period: 5, weeks: [4])
+        ]
+        let enBlocks = base.courseBlocks().filter { $0.courseKey == "EN01" }
+        let edits = TimetableEdit.makeBatchMove(
+            blocks: enBlocks,
+            selectedWeeks: [3],
+            spec: .init(targetStartPeriod: 5, roomOverride: nil, weekOffset: 1),
+            monday: monday
+        )
+        assertEqual(edits.count, 2, "expected 2 move edits")
+        let result = EditedTimetable(base: base, edits: edits, monday: monday, unitCount: 12)
+        assertTrue(result.pending.isEmpty, "no pending edits")
+
+        let prefixes = edits.map(\.prefix)
+        let allBlocks = result.occurrences.courseBlocks()
+        let added = allBlocks.filter { block in prefixes.contains { block.id.hasPrefix($0) } }
+        let others = allBlocks.filter { block in !prefixes.contains { block.id.hasPrefix($0) } }
+
+        assertEqual(added.count, 2, "both slots moved")
+        assertTrue(added.allSatisfy { $0.weeks == [4] && $0.startPeriod == 5 && $0.endPeriod == 6 }, "both shifted +1 week and to period 5-6")
+        assertEqual(added.map(\.day), [1, 3], "original weekdays preserved")
+
+        let conflicts = TimetableConflict.find(added: added, among: others)
+        assertEqual(conflicts.count, 1, "should detect conflict with physics in week 4")
+        assertEqual(conflicts[0].course.name, "大学物理", "conflict course name")
+        assertEqual(conflicts[0].weeks, [4], "conflict week")
+    }
+
+    static func testBatchRemoveSameWeekMultipleSlotsWithPartialWeekOverlap() throws {
+        let monday = makeMonday()
+        let base = [
+            lesson(id: "en-mon-1", courseKey: "EN01", name: "大学英语", room: "教1-101", day: 1, period: 1, weeks: [1, 2]),
+            lesson(id: "en-mon-2", courseKey: "EN01", name: "大学英语", room: "教1-101", day: 1, period: 2, weeks: [1, 2]),
+            lesson(id: "en-wed-3", courseKey: "EN01", name: "大学英语", room: "教1-101", day: 3, period: 3, weeks: [2, 3]),
+            lesson(id: "en-wed-4", courseKey: "EN01", name: "大学英语", room: "教1-101", day: 3, period: 4, weeks: [2, 3])
+        ]
+        let blocks = base.courseBlocks()
+        let edits = TimetableEdit.makeBatchRemove(
+            blocks: blocks,
+            selectedWeeks: [1, 2],
+            monday: monday
+        )
+        assertEqual(edits.count, 2, "both slots have overlapping weeks with [1, 2]")
+        let result = EditedTimetable(base: base, edits: edits, monday: monday, unitCount: 12)
+        assertTrue(result.pending.isEmpty, "partial week overlap should not produce pending edits")
+
+        let remaining = result.occurrences.courseBlocks()
+        assertEqual(remaining.count, 1, "only wednesday week 3 should remain")
+        assertEqual(remaining[0].day, 3, "remaining day is wednesday")
+        assertEqual(remaining[0].weeks, [3], "remaining week is [3]")
     }
 }

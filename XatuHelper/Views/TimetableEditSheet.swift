@@ -59,12 +59,16 @@ struct TimetableEditSheet: View {
     @State private var firstDate = Date()
     @State private var lastDate = Date()
     @State private var selectedWeeks: Set<Int> = []
+    @State private var selectedBlockIDs: Set<String> = []
+    @State private var batchStartPeriod: Int? = nil
+    @State private var initialRoom = ""
     @State private var weekOffset = 0
     @State private var error: String?
     @State private var conflicts: [TimetableConflict] = []
     @State private var editID = UUID()
     @State private var scope: [String] = []
     @State private var initialized = false
+    @Namespace private var rangeModeNamespace
 
     private let dayLabels = ["一", "二", "三", "四", "五", "六", "日"]
 
@@ -116,18 +120,59 @@ struct TimetableEditSheet: View {
         }.sorted()
     }
 
-    private var maximumStart: Int { max(1, app.unitCount - (operation.block?.span ?? 1) + 1) }
+    private var relatedBlocks: [CourseBlock] {
+        guard let block = operation.block else { return [] }
+        let displayable = app.occurrences.courseBlocks().filter {
+            $0.id == block.id || TimetableDisplaySettings.shouldDisplay($0)
+        }
+        return block.relatedCourseBlocks(in: displayable)
+    }
+
+    private var selectedBlocks: [CourseBlock] {
+        relatedBlocks.filter { selectedBlockIDs.contains($0.id) }
+    }
+
+    private var isMultiSlot: Bool {
+        selectedBlocks.count > 1
+    }
+
+    private var activeSingleBlock: CourseBlock? {
+        selectedBlocks.count == 1 ? selectedBlocks.first : operation.block
+    }
+
+    private var commonBatchSpan: Int? {
+        guard let first = selectedBlocks.first else { return nil }
+        return selectedBlocks.allSatisfy { $0.span == first.span } ? first.span : nil
+    }
+
+    private var availableWeeksForSelection: [Int] {
+        let sourceBlocks = selectedBlocks.isEmpty ? (operation.block.map { [$0] } ?? []) : selectedBlocks
+        return Array(Set(sourceBlocks.flatMap(\.weeks).filter(TimetableDates.weeks.contains))).sorted()
+    }
+
+    private var effectiveSelectedWeeks: Set<Int> {
+        selectedWeeks.intersection(availableWeeksForSelection)
+    }
+
+    private var maximumStart: Int { max(1, app.unitCount - (activeSingleBlock?.span ?? 1) + 1) }
+    private var batchMaximumStart: Int? { commonBatchSpan.map { max(1, app.unitCount - $0 + 1) } }
     private var trimmedRoom: String { room.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var roomModifiedInBatch: Bool { trimmedRoom != initialRoom }
+
+    private var hasConsistentRoomsInSelection: Bool {
+        guard let first = selectedBlocks.first else { return true }
+        return selectedBlocks.allSatisfy { $0.room == first.room }
+    }
 
     private var weekOffsetRange: ClosedRange<Int> {
-        guard let first = selectedWeeks.min(), let last = selectedWeeks.max() else { return 0...0 }
+        guard let first = effectiveSelectedWeeks.min(), let last = effectiveSelectedWeeks.max() else { return 0...0 }
         let lower = TimetableDates.weeks.lowerBound - first
         let upper = TimetableDates.weeks.upperBound - last
         return lower <= upper ? lower...upper : 0...0
     }
 
     private var singleSelectedWeek: Int? {
-        selectedWeeks.count == 1 ? selectedWeeks.first : nil
+        effectiveSelectedWeeks.count == 1 ? effectiveSelectedWeeks.first : nil
     }
 
     private var effectiveWeekOffset: Int {
@@ -155,16 +200,69 @@ struct TimetableEditSheet: View {
     }
 
     private var changesTime: Bool {
-        guard let block = operation.block else { return true }
-        return block.day != day || block.startPeriod != start || effectiveWeekOffset != 0
+        switch mode {
+        case .add:
+            return true
+        case .remove:
+            return false
+        case .move:
+            if isMultiSlot {
+                return effectiveWeekOffset != 0 || batchStartPeriod != nil
+            }
+            guard let block = activeSingleBlock else { return true }
+            return block.day != day || block.startPeriod != start || effectiveWeekOffset != 0
+        }
+    }
+
+    private var currentMoveEdits: [TimetableEdit] {
+        guard mode == .move else { return [] }
+        if isMultiSlot {
+            let spec = TimetableEdit.BatchMoveSpec(
+                targetDay: nil,
+                targetStartPeriod: batchStartPeriod,
+                roomOverride: roomModifiedInBatch ? trimmedRoom : nil,
+                weekOffset: effectiveWeekOffset
+            )
+            return TimetableEdit.makeBatchMove(
+                blocks: selectedBlocks,
+                selectedWeeks: effectiveSelectedWeeks,
+                spec: spec,
+                monday: app.semesterStartMonday,
+                primaryID: editID
+            )
+        } else if let block = activeSingleBlock {
+            let roomOverride = trimmedRoom == block.room ? nil : trimmedRoom
+            let spec = TimetableEdit.BatchMoveSpec(
+                targetDay: day,
+                targetStartPeriod: start,
+                roomOverride: roomOverride,
+                weekOffset: effectiveWeekOffset
+            )
+            return TimetableEdit.makeBatchMove(
+                blocks: [block],
+                selectedWeeks: effectiveSelectedWeeks,
+                spec: spec,
+                monday: app.semesterStartMonday,
+                primaryID: editID
+            )
+        }
+        return []
     }
 
     private var valid: Bool {
         guard initialized, scope == currentScope, app.canEditTimetable else { return false }
         if mode == .add { return !course.name.isEmpty && !dates.isEmpty && start <= end }
-        return !selectedWeeks.isEmpty && (mode == .remove || (
-            start <= maximumStart && (changesTime || operation.block?.room != trimmedRoom)
-        ))
+        guard !selectedBlocks.isEmpty, !effectiveSelectedWeeks.isEmpty else { return false }
+        if mode == .remove { return true }
+        if isMultiSlot {
+            if let batchStart = batchStartPeriod, let maxStart = batchMaximumStart, batchStart > maxStart {
+                return false
+            }
+            return (effectiveWeekOffset != 0 || batchStartPeriod != nil || roomModifiedInBatch)
+                && !currentMoveEdits.isEmpty
+        }
+        guard let block = activeSingleBlock else { return false }
+        return start <= maximumStart && (changesTime || block.room != trimmedRoom) && !currentMoveEdits.isEmpty
     }
 
     private var sheetTint: Color {
@@ -202,12 +300,22 @@ struct TimetableEditSheet: View {
                                             .font(.headline)
                                             .foregroundStyle(.primary)
                                             .lineLimit(2)
-                                        Text("原时间：周\(block.weekdayLabel) \(block.periodText)")
-                                            .font(.subheadline)
-                                            .foregroundStyle(.secondary)
+                                        if isMultiSlot {
+                                            Text("已选 \(selectedBlocks.count) 个时段 · \(selectedBlocks.map { "周\($0.weekdayLabel)" }.joined(separator: "、"))")
+                                                .font(.subheadline)
+                                                .foregroundStyle(.secondary)
+                                        } else if let current = activeSingleBlock {
+                                            Text("原时间：周\(current.weekdayLabel) \(current.periodText)")
+                                                .font(.subheadline)
+                                                .foregroundStyle(.secondary)
+                                        }
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 }
+                            }
+
+                            if relatedBlocks.count > 1 {
+                                slotSelectionCard(for: block)
                             }
 
                             if mode == .move {
@@ -222,7 +330,7 @@ struct TimetableEditSheet: View {
                                     if singleSelectedWeek != nil {
                                         weekPickerRow("目标周次", selection: targetWeekBinding, range: TimetableDates.weeks)
                                         Divider()
-                                    } else if !selectedWeeks.isEmpty {
+                                    } else if !effectiveSelectedWeeks.isEmpty {
                                         HStack {
                                             Text("周次调整")
                                                 .font(.subheadline)
@@ -235,29 +343,66 @@ struct TimetableEditSheet: View {
                                             .labelsHidden()
                                         }
                                         if effectiveWeekOffset != 0 {
-                                            let targets = selectedWeeks.sorted().map { $0 + effectiveWeekOffset }
+                                            let targets = effectiveSelectedWeeks.sorted().map { $0 + effectiveWeekOffset }
                                             LabeledContent("调至周次", value: "第 \(weekList(targets)) 周")
                                                 .font(.subheadline)
                                         }
                                         Divider()
                                     }
 
-                                    weekdayButtons(singleSelection: true)
-                                    Divider()
-                                    periodPickerRow("起始节次", selection: $start, range: 1...maximumStart)
-                                    Divider()
-                                    HStack {
-                                        Text("结束节次")
-                                            .font(.subheadline)
-                                            .foregroundStyle(.secondary)
-                                        Spacer()
-                                        Text("第 \(start + block.span - 1) 节")
-                                            .font(.subheadline.weight(.medium))
-                                            .monospacedDigit()
-                                    }
-                                    Divider()
-                                    TextField("教室（选填）", text: $room)
+                                    if isMultiSlot {
+                                        if let maxStart = batchMaximumStart, let span = commonBatchSpan {
+                                            HStack {
+                                                Text("节次调整")
+                                                    .font(.subheadline)
+                                                Spacer()
+                                                Picker("节次调整", selection: $batchStartPeriod) {
+                                                    Text("保持原节次").tag(Int?.none)
+                                                    ForEach(1...maxStart, id: \.self) { value in
+                                                        Text("第 \(value) 节").tag(Optional(value))
+                                                    }
+                                                }
+                                                .labelsHidden()
+                                            }
+                                            if let batchStart = batchStartPeriod {
+                                                HStack {
+                                                    Text("结束节次")
+                                                        .font(.subheadline)
+                                                        .foregroundStyle(.secondary)
+                                                    Spacer()
+                                                    Text("第 \(batchStart + span - 1) 节")
+                                                        .font(.subheadline.weight(.medium))
+                                                        .monospacedDigit()
+                                                }
+                                            }
+                                            Divider()
+                                        }
+                                        TextField(
+                                            hasConsistentRoomsInSelection ? "教室（选填）" : "教室（留空保持各时段原教室）",
+                                            text: $room
+                                        )
                                         .font(.subheadline)
+                                        Text("各时段将保留原星期，以上修改将同步应用到所选时段。")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    } else {
+                                        weekdayButtons(singleSelection: true)
+                                        Divider()
+                                        periodPickerRow("起始节次", selection: $start, range: 1...maximumStart)
+                                        Divider()
+                                        HStack {
+                                            Text("结束节次")
+                                                .font(.subheadline)
+                                                .foregroundStyle(.secondary)
+                                            Spacer()
+                                            Text("第 \(start + (activeSingleBlock?.span ?? block.span) - 1) 节")
+                                                .font(.subheadline.weight(.medium))
+                                                .monospacedDigit()
+                                        }
+                                        Divider()
+                                        TextField("教室（选填）", text: $room)
+                                            .font(.subheadline)
+                                    }
                                 }
                             }
 
@@ -356,6 +501,32 @@ struct TimetableEditSheet: View {
                     weekOffset = range.upperBound
                 }
             }
+            .onChange(of: selectedBlockIDs) { _, _ in
+                guard initialized else { return }
+                let available = Set(availableWeeksForSelection)
+                var nextWeeks = selectedWeeks.intersection(available)
+                if nextWeeks.isEmpty, available.contains(week) {
+                    nextWeeks = [week]
+                }
+                if nextWeeks != selectedWeeks {
+                    selectedWeeks = nextWeeks
+                }
+                batchStartPeriod = nil
+                if selectedBlocks.count == 1, let single = selectedBlocks.first {
+                    day = single.day
+                    start = min(single.startPeriod, max(1, app.unitCount - single.span + 1))
+                    room = single.room
+                    initialRoom = single.room
+                } else if selectedBlocks.count > 1 {
+                    if let first = selectedBlocks.first, selectedBlocks.allSatisfy({ $0.room == first.room }) {
+                        room = first.room
+                        initialRoom = first.room
+                    } else {
+                        room = ""
+                        initialRoom = ""
+                    }
+                }
+            }
             .onChange(of: draftKey) { _, _ in clearConflicts() }
         }
     }
@@ -373,7 +544,8 @@ struct TimetableEditSheet: View {
     private var draftKey: [String] {
         [name, teacher, room, String(day), days.sorted().description, String(start), String(end),
          rangeMode.rawValue, String(firstWeek), String(lastWeek), firstDate.description,
-         lastDate.description, selectedWeeks.sorted().description, String(effectiveWeekOffset)]
+         lastDate.description, selectedWeeks.sorted().description, String(effectiveWeekOffset),
+         selectedBlockIDs.sorted().description, String(describing: batchStartPeriod)]
     }
 
     @ViewBuilder private var addFields: some View {
@@ -405,16 +577,11 @@ struct TimetableEditSheet: View {
                 .onChange(of: start) { _, value in end = max(value, end) }
             Divider()
 
-            HStack {
-                Text("范围")
+            HStack(spacing: 8) {
+                Text("循环")
                     .font(.subheadline)
-                Spacer()
-                Picker("范围", selection: $rangeMode) {
-                    ForEach(RangeMode.allCases.filter { $0 != .dates || app.canUseTimetableDates }, id: \.self) {
-                        Text($0.rawValue).tag($0)
-                    }
-                }
-                .labelsHidden()
+                Spacer(minLength: 4)
+                rangeModeToggle
             }
 
             weekdayButtons(singleSelection: rangeMode == .once)
@@ -564,14 +731,134 @@ struct TimetableEditSheet: View {
         return offset > 0 ? "延后 \(offset) 周" : "提前 \(-offset) 周"
     }
 
+    private var rangeModeToggle: some View {
+        let modes = RangeMode.allCases.filter { $0 != .dates || app.canUseTimetableDates }
+        return HStack(spacing: 2) {
+            ForEach(modes, id: \.self) { option in
+                let isSelected = rangeMode == option
+                Button {
+                    guard rangeMode != option else { return }
+                    UISelectionFeedbackGenerator().selectionChanged()
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                        rangeMode = option
+                    }
+                } label: {
+                    Text(option.rawValue)
+                        .font(.footnote.weight(isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? .primary : .secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background {
+                            if isSelected {
+                                Capsule()
+                                    .fill(Color(.secondarySystemGroupedBackground))
+                                    .overlay {
+                                        Capsule().strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
+                                    }
+                                    .shadow(color: Color.black.opacity(0.06), radius: 2, y: 1)
+                                    .matchedGeometryEffect(id: "rangeModeThumb", in: rangeModeNamespace)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(Color(.tertiarySystemFill), in: Capsule())
+    }
+
+    private func slotSelectionCard(for block: CourseBlock) -> some View {
+        editCard {
+            XCardHeader(
+                systemName: "square.stack.3d.up.fill",
+                tint: sheetTint,
+                title: "影响时段",
+                trailing: "已选 \(selectedBlocks.count)/\(relatedBlocks.count)",
+                showsChevron: false
+            )
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    slotPresetChip("仅当前时段") {
+                        selectedBlockIDs = [block.id]
+                    }
+                    slotPresetChip("全选本门课") {
+                        selectedBlockIDs = Set(relatedBlocks.map(\.id))
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+
+            VStack(spacing: 0) {
+                ForEach(Array(relatedBlocks.enumerated()), id: \.element.id) { index, item in
+                    if index > 0 { Divider() }
+                    let isSelected = selectedBlockIDs.contains(item.id)
+                    let subtitle = [item.weeksText, item.shortRoom]
+                        .filter { !$0.isEmpty }
+                        .joined(separator: " · ")
+                    Button {
+                        if isSelected {
+                            selectedBlockIDs.remove(item.id)
+                        } else {
+                            selectedBlockIDs.insert(item.id)
+                        }
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                .font(.title3)
+                                .foregroundStyle(isSelected ? sheetTint : Color(.tertiaryLabel))
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text("周\(item.weekdayLabel) \(item.periodText)")
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(.primary)
+                                    if item.id == block.id {
+                                        Text("当前")
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(sheetTint)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(sheetTint.opacity(0.12), in: Capsule())
+                                    }
+                                }
+                                if !subtitle.isEmpty {
+                                    Text(subtitle)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer(minLength: 4)
+                        }
+                        .padding(.vertical, 10)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("周\(item.weekdayLabel) \(item.periodText)")
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
+            }
+        }
+    }
+
+    private func slotPresetChip(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .font(.caption.weight(.medium))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Color(.tertiarySystemFill), in: Capsule())
+            .buttonStyle(.plain)
+    }
+
     private func weekSelection(_ block: CourseBlock) -> some View {
-        let available = block.weeks.filter(TimetableDates.weeks.contains).sorted()
+        let available = availableWeeksForSelection
         return editCard {
             XCardHeader(
                 systemName: "calendar",
                 tint: sheetTint,
                 title: "影响周次",
-                trailing: selectedWeeks.isEmpty ? nil : "已选 \(selectedWeeks.count) 周",
+                trailing: effectiveSelectedWeeks.isEmpty ? nil : "已选 \(effectiveSelectedWeeks.count) 周",
                 showsChevron: false
             )
             WeekGridSelector(
@@ -589,9 +876,12 @@ struct TimetableEditSheet: View {
         lastWeek = firstWeek
         selectedWeeks = [firstWeek]
         if let block = operation.block {
+            selectedBlockIDs = [block.id]
             day = block.day
-            start = min(block.startPeriod, maximumStart)
+            start = min(block.startPeriod, max(1, app.unitCount - block.span + 1))
             room = block.room
+            initialRoom = block.room
+            batchStartPeriod = nil
         } else {
             let calendar = TimetableDates.calendar
             let today = Date()
@@ -631,32 +921,30 @@ struct TimetableEditSheet: View {
     private func save(allowing accepted: [String] = []) {
         guard valid else { return }
         do {
-            let change: TimetableEdit.Change
-            if let block = operation.block {
-                let source = TimetableEdit.Source(
-                    ids: block.occurrenceIDs, name: block.name, courseKey: block.courseKey,
-                    weeks: selectedWeeks.sorted().map { value in
-                        block.usesFixedDates
-                            ? .date(TimetableDates.date(week: value, day: block.day, monday: app.semesterStartMonday))
-                            : .teachingWeek(value)
-                    }
-                )
-                let roomOverride = trimmedRoom == block.room ? nil : trimmedRoom
-                let offsetOverride = effectiveWeekOffset == 0 ? nil : effectiveWeekOffset
-                change = mode == .move
-                    ? .move(source, .init(day: day, startPeriod: start, room: roomOverride, weekOffset: offsetOverride))
-                    : .remove(source)
+            let newEdits: [TimetableEdit]
+            if operation.block != nil {
+                if mode == .move {
+                    newEdits = currentMoveEdits
+                } else {
+                    newEdits = TimetableEdit.makeBatchRemove(
+                        blocks: selectedBlocks,
+                        selectedWeeks: effectiveSelectedWeeks,
+                        monday: app.semesterStartMonday,
+                        primaryID: editID
+                    )
+                }
             } else {
-                change = .add(course)
+                newEdits = [TimetableEdit(id: editID, change: .add(course))]
             }
-            let edit = TimetableEdit(id: editID, change: change)
-            let edits = app.timetableEdits + [edit]
+            guard !newEdits.isEmpty else { return }
+            let edits = app.timetableEdits + newEdits
             let result = app.editedTimetable(edits)
-            guard result.pending[editID] == nil else { throw TimetableEditError.sourceChanged }
+            guard newEdits.allSatisfy({ result.pending[$0.id] == nil }) else { throw TimetableEditError.sourceChanged }
+            let prefixes = newEdits.map(\.prefix)
             let blocks = result.occurrences.courseBlocks()
-            let added = blocks.filter { $0.id.hasPrefix(edit.prefix) }
-            let others = blocks.filter {
-                !$0.id.hasPrefix(edit.prefix) && TimetableDisplaySettings.shouldDisplay($0)
+            let added = blocks.filter { block in prefixes.contains { block.id.hasPrefix($0) } }
+            let others = blocks.filter { block in
+                !prefixes.contains { block.id.hasPrefix($0) } && TimetableDisplaySettings.shouldDisplay(block)
             }
             let found = changesTime
                 ? TimetableConflict.find(added: added, among: others)

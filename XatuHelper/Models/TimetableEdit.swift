@@ -225,3 +225,120 @@ enum TimetableEditError: LocalizedError {
         }
     }
 }
+
+extension CourseBlock {
+    func isSameCourse(as other: CourseBlock) -> Bool {
+        let lhsKey = courseKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rhsKey = other.courseKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !lhsKey.isEmpty, !rhsKey.isEmpty {
+            return lhsKey == rhsKey
+        }
+        let lhsName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rhsName = other.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !lhsName.isEmpty && lhsName == rhsName
+    }
+
+    func relatedCourseBlocks(in allBlocks: [CourseBlock]) -> [CourseBlock] {
+        var matched = allBlocks.filter { $0.id == id || isSameCourse(as: $0) }
+        if !matched.contains(where: { $0.id == id }) {
+            matched.append(self)
+        }
+        return matched.sorted {
+            ($0.day, $0.startPeriod, $0.endPeriod, $0.id) < ($1.day, $1.startPeriod, $1.endPeriod, $1.id)
+        }
+    }
+}
+
+extension TimetableEdit {
+    struct BatchMoveSpec {
+        var targetDay: Int? = nil
+        var targetStartPeriod: Int? = nil
+        var roomOverride: String? = nil
+        var weekOffset: Int = 0
+    }
+
+    static func makeBatchMove(
+        blocks: [CourseBlock],
+        selectedWeeks: Set<Int>,
+        spec: BatchMoveSpec,
+        monday: Date,
+        primaryID: UUID = UUID()
+    ) -> [TimetableEdit] {
+        let ordered = blocks.sorted {
+            ($0.day, $0.startPeriod, $0.endPeriod, $0.id) < ($1.day, $1.startPeriod, $1.endPeriod, $1.id)
+        }
+        var result: [TimetableEdit] = []
+        for block in ordered {
+            let weeks = Set(block.weeks)
+                .intersection(selectedWeeks)
+                .filter(TimetableDates.weeks.contains)
+                .sorted()
+            guard !weeks.isEmpty else { continue }
+            let destinationDay = spec.targetDay ?? block.day
+            let destinationStart = spec.targetStartPeriod ?? block.startPeriod
+            let roomOverride: String?
+            if let override = spec.roomOverride {
+                roomOverride = override == block.room ? nil : override
+            } else {
+                roomOverride = nil
+            }
+            let changesBlock = destinationDay != block.day
+                || destinationStart != block.startPeriod
+                || spec.weekOffset != 0
+                || roomOverride != nil
+            guard changesBlock else { continue }
+            let source = Source(
+                ids: block.occurrenceIDs,
+                name: block.name,
+                courseKey: block.courseKey,
+                weeks: weeks.map { value in
+                    block.usesFixedDates
+                        ? .date(TimetableDates.date(week: value, day: block.day, monday: monday))
+                        : .teachingWeek(value)
+                }
+            )
+            let offsetOverride = spec.weekOffset == 0 ? nil : spec.weekOffset
+            let destination = Destination(
+                day: destinationDay,
+                startPeriod: destinationStart,
+                room: roomOverride,
+                weekOffset: offsetOverride
+            )
+            let editID = result.isEmpty ? primaryID : UUID()
+            result.append(TimetableEdit(id: editID, change: .move(source, destination)))
+        }
+        return result
+    }
+
+    static func makeBatchRemove(
+        blocks: [CourseBlock],
+        selectedWeeks: Set<Int>,
+        monday: Date,
+        primaryID: UUID = UUID()
+    ) -> [TimetableEdit] {
+        let ordered = blocks.sorted {
+            ($0.day, $0.startPeriod, $0.endPeriod, $0.id) < ($1.day, $1.startPeriod, $1.endPeriod, $1.id)
+        }
+        var result: [TimetableEdit] = []
+        for block in ordered {
+            let weeks = Set(block.weeks)
+                .intersection(selectedWeeks)
+                .filter(TimetableDates.weeks.contains)
+                .sorted()
+            guard !weeks.isEmpty else { continue }
+            let source = Source(
+                ids: block.occurrenceIDs,
+                name: block.name,
+                courseKey: block.courseKey,
+                weeks: weeks.map { value in
+                    block.usesFixedDates
+                        ? .date(TimetableDates.date(week: value, day: block.day, monday: monday))
+                        : .teachingWeek(value)
+                }
+            )
+            let editID = result.isEmpty ? primaryID : UUID()
+            result.append(TimetableEdit(id: editID, change: .remove(source)))
+        }
+        return result
+    }
+}
