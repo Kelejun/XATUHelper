@@ -171,22 +171,6 @@ struct InfoView: View {
             case .settings: return .gray
             }
         }
-
-        /// 校园页收敛色：仅按 3 大业务分组 + 网页/设置分配克制主色，消除同屏色相杂乱
-        var groupTint: Color {
-            switch self {
-            case .exam, .grade, .plan, .calendar:
-                return Color(red: 0.16, green: 0.44, blue: 0.90)
-            case .bill, .netfee, .checkin, .leave:
-                return .orange
-            case .library, .xgyj, .notices, .freeClassroom:
-                return .teal
-            case .jwgl, .yjsy, .ehall:
-                return .accentColor
-            case .settings:
-                return .secondary
-            }
-        }
     }
 
     @AppStorage("campus_pinned_entries_v1") private var pinnedRaw: String = ""
@@ -449,13 +433,7 @@ struct InfoView: View {
     }
 
     private func serviceIcon(_ entry: Entry, size: CGFloat = 32) -> some View {
-        let shape = RoundedRectangle(cornerRadius: size * 0.30, style: .continuous)
-        return Image(systemName: entry.icon)
-            .font(.system(size: size * 0.48, weight: .semibold))
-            .foregroundStyle(entry.groupTint)
-            .frame(width: size, height: size)
-            .background(Color(.tertiarySystemFill), in: shape)
-            .accessibilityHidden(true)
+        XIconBadge(systemName: entry.icon, tint: entry.tint, size: size)
     }
 
     private var pinnedSection: some View {
@@ -711,7 +689,7 @@ struct InfoView: View {
                                 HStack(spacing: 7) {
                                     Image(systemName: entry.icon)
                                         .font(.system(size: 14, weight: .semibold))
-                                        .foregroundStyle(entry.groupTint)
+                                        .foregroundStyle(entry.tint)
                                     Text(entry.title)
                                         .font(.subheadline.weight(.medium))
                                         .foregroundStyle(.primary)
