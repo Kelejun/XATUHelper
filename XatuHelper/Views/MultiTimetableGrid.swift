@@ -60,10 +60,9 @@ struct DualWeekGrid: View {
                         isPadLayout: navigate != nil
                     )
                 }
-                .background(Color(.systemBackground))
                 .overlay(alignment: .bottom) {
                     Rectangle()
-                        .fill(Color(.separator).opacity(0.6))
+                        .fill(Color(.separator).opacity(0.35))
                         .frame(height: 0.5)
                 }
 
@@ -87,7 +86,6 @@ struct DualWeekGrid: View {
                 }
                 .scrollBounceBehavior(.basedOnSize)
             }
-            .background(Color(.systemBackground))
         }
     }
 
@@ -312,10 +310,9 @@ struct GroupWeekGrid: View {
                         isPadLayout: navigate != nil
                     )
                 }
-                .background(Color(.systemBackground))
                 .overlay(alignment: .bottom) {
                     Rectangle()
-                        .fill(Color(.separator).opacity(0.6))
+                        .fill(Color(.separator).opacity(0.35))
                         .frame(height: 0.5)
                 }
 
@@ -339,7 +336,6 @@ struct GroupWeekGrid: View {
                 }
                 .scrollBounceBehavior(.basedOnSize)
             }
-            .background(Color(.systemBackground))
         }
     }
 

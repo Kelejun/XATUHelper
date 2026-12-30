@@ -453,37 +453,69 @@ struct TimetableView: View {
     }
 
     private var coreContent: some View {
-        VStack(spacing: 0) {
+        let isDark = colorScheme == .dark
+        let sheetShape = UnevenRoundedRectangle(
+            topLeadingRadius: XRadius.card,
+            bottomLeadingRadius: 0,
+            bottomTrailingRadius: 0,
+            topTrailingRadius: XRadius.card,
+            style: .continuous
+        )
+
+        return ZStack(alignment: .top) {
+            Color(.systemGroupedBackground)
+                .ignoresSafeArea()
+            XAmbientTopGlow(height: 180)
+
             VStack(spacing: 0) {
-                weekBar
+                VStack(spacing: 0) {
+                    weekBar
 
-                if let message = app.errorMessage {
-                    Text(message)
-                        .font(.footnote)
-                        .foregroundStyle(.orange)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 6)
+                    if let message = app.errorMessage {
+                        Text(message)
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 6)
+                    }
                 }
-            }
-            .background {
-                ZStack(alignment: .top) {
-                    Color(.systemGroupedBackground)
-                        .ignoresSafeArea(edges: .top)
-                    XAmbientTopGlow(height: 110)
-                }
-            }
-            .overlay(alignment: .bottom) {
-                Rectangle()
-                    .fill(Color(.separator).opacity(0.4))
-                    .frame(height: 0.5)
-            }
 
-            GeometryReader { visible in
-                GeometryReader { full in
-                    pager(width: full.size.width, height: full.size.height, visibleHeight: visible.size.height)
+                GeometryReader { visible in
+                    GeometryReader { full in
+                        pager(width: full.size.width, height: full.size.height, visibleHeight: visible.size.height)
+                    }
+                    .ignoresSafeArea(.container, edges: navigate == nil ? .bottom : [])
                 }
-                .ignoresSafeArea(.container, edges: navigate == nil ? .bottom : [])
+                .background {
+                    sheetShape
+                        .fill(Color(.secondarySystemGroupedBackground))
+                        .ignoresSafeArea(.container, edges: navigate == nil || UIDevice.current.userInterfaceIdiom == .pad ? .bottom : [])
+                        .shadow(color: isDark ? .clear : .black.opacity(0.04), radius: 10, x: 0, y: -2)
+                }
+                .overlay {
+                    sheetShape.strokeBorder(
+                        LinearGradient(
+                            stops: [
+                                .init(
+                                    color: isDark ? Color.white.opacity(0.14) : Color.white.opacity(0.95),
+                                    location: 0
+                                ),
+                                .init(
+                                    color: isDark ? Color.white.opacity(0.02) : Color.black.opacity(0.04),
+                                    location: 0.25
+                                ),
+                                .init(color: .clear, location: 0.5)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 0.5
+                    )
+                    .ignoresSafeArea(.container, edges: navigate == nil || UIDevice.current.userInterfaceIdiom == .pad ? .bottom : [])
+                    .allowsHitTesting(false)
+                }
+                .clipShape(sheetShape)
             }
         }
         // iPad 没有底部标签栏，让课表视口延伸到手势区底边，避免残留白条。
@@ -794,7 +826,8 @@ struct TimetableView: View {
             .layoutPriority(1)
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 7)
+        .padding(.top, 6)
+        .padding(.bottom, 10)
     }
 
     private func timetableEmptyState(

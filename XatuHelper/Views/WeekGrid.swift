@@ -51,10 +51,9 @@ struct WeekGrid: View {
                     }
                     headerRow(dayWidth: dayWidth)
                 }
-                .background(Color(.systemBackground))
                 .overlay(alignment: .bottom) {
                     Rectangle()
-                        .fill(Color(.separator).opacity(0.6))
+                        .fill(Color(.separator).opacity(0.35))
                         .frame(height: 0.5)
                 }
 
@@ -74,7 +73,6 @@ struct WeekGrid: View {
                 }
                 .scrollBounceBehavior(.basedOnSize)
             }
-            .background(Color(.systemBackground))
         }
     }
 

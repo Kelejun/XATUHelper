@@ -245,8 +245,12 @@ struct InfoView: View {
 
     private func loadPinnedEntries(force: Bool = false) {
         if didLoadPinned && !force { return }
-        pinnedList = computePinnedEntries()
-        didLoadPinned = true
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            pinnedList = computePinnedEntries()
+            didLoadPinned = true
+        }
     }
 
     private func persistPinnedEntries() {
@@ -318,19 +322,24 @@ struct InfoView: View {
 
     var body: some View {
         NavigationStack {
-            GeometryReader { proxy in
-                ZStack(alignment: .top) {
-                    Color(.systemGroupedBackground)
-                        .ignoresSafeArea()
+            ZStack(alignment: .top) {
+                Color(.systemGroupedBackground)
+                    .ignoresSafeArea()
 
-                    if !usesWorkspace {
-                        XAmbientTopGlow(height: 220)
-                    }
+                if !usesWorkspace {
+                    XAmbientTopGlow(height: 220)
+                }
 
-                    ScrollView {
-                        if usesWorkspace {
+                if usesWorkspace {
+                    GeometryReader { proxy in
+                        ScrollView {
                             tabletServices(width: proxy.size.width)
-                        } else if isSearching {
+                        }
+                        .scrollDismissesKeyboard(.interactively)
+                    }
+                } else {
+                    ScrollView {
+                        if isSearching {
                             searchResultsView
                         } else {
                             phoneServices
@@ -432,8 +441,8 @@ struct InfoView: View {
         .padding(.bottom, 28)
         .frame(maxWidth: 1080)
         .frame(maxWidth: .infinity)
-        .animation(.spring(response: 0.34, dampingFraction: 0.82), value: pinnedList)
-        .animation(.spring(response: 0.28, dampingFraction: 0.85), value: isEditingPins)
+        .animation(didLoadPinned ? .spring(response: 0.34, dampingFraction: 0.82) : nil, value: pinnedList)
+        .animation(didLoadPinned ? .spring(response: 0.28, dampingFraction: 0.85) : nil, value: isEditingPins)
         .onDrop(of: [.text], isTargeted: nil) { _ in
             draggingEntry = nil
             return false
@@ -473,8 +482,8 @@ struct InfoView: View {
                         pinnedCard(entry)
                     }
                 }
-                .animation(.spring(response: 0.34, dampingFraction: 0.82), value: pinnedList)
-                .animation(.spring(response: 0.28, dampingFraction: 0.85), value: isEditingPins)
+                .animation(didLoadPinned ? .spring(response: 0.34, dampingFraction: 0.82) : nil, value: pinnedList)
+                .animation(didLoadPinned ? .spring(response: 0.28, dampingFraction: 0.85) : nil, value: isEditingPins)
 
                 if isEditingPins {
                     Text("拖动常用卡片可排序，点击下方图标可增减（最多 \(Self.maxPinnedCount) 项）")
@@ -630,8 +639,8 @@ struct InfoView: View {
         }
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
-        .animation(.spring(response: 0.28, dampingFraction: 0.82), value: pinnedList)
-        .animation(.spring(response: 0.28, dampingFraction: 0.82), value: isEditingPins)
+        .animation(didLoadPinned ? .spring(response: 0.28, dampingFraction: 0.82) : nil, value: pinnedList)
+        .animation(didLoadPinned ? .spring(response: 0.28, dampingFraction: 0.82) : nil, value: isEditingPins)
 
         if isEditingPins {
             Button {
