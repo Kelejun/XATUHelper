@@ -705,6 +705,7 @@ struct HomeView: View {
             .frame(maxWidth: 1180, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .top)
         }
+        .modifier(HomeTopScrollEdgeHidden())
     }
 
     @ViewBuilder
@@ -1566,6 +1567,18 @@ private struct HomeTransparentTitleConfigurator: UIViewControllerRepresentable {
                 }
                 current = vc.parent
             }
+        }
+    }
+}
+
+/// 隐藏 iOS 26 滚动区域顶部的默认模糊遮罩，不影响底部 Tab 栏边缘效果。
+private struct HomeTopScrollEdgeHidden: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            content
         }
     }
 }
