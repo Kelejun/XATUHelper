@@ -730,8 +730,11 @@ struct ScheduleItemEditorSheet: View {
                                 }
                             }
                             .padding(.horizontal, 20)
-                            .padding(.vertical, 2)
+                            .padding(.top, 10)
+                            .padding(.bottom, 12)
                         }
+                        .padding(.top, -8)
+                        .padding(.bottom, -10)
                     }
                 }
 

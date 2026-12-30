@@ -554,9 +554,12 @@ struct ScheduleView: View {
                     filterChip(title: "线上学习", kind: .onlineStudy)
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 2)
-                .padding(.bottom, 2)
+                .padding(.top, 10)
+                .padding(.bottom, 12)
             }
+            .padding(.top, -8)
+            .padding(.bottom, -10)
+            .zIndex(1)
 
             if buckets.isEmpty && completed.isEmpty {
                 ScrollView {
