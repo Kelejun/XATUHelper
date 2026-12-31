@@ -14,6 +14,7 @@ struct HomeView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isMainTabActive) private var isMainTabActive
     @State private var now = Date()
     @State private var calendarInfo: CalendarService.Info?
     @State private var cachedSnapshot: HomeCachedSnapshot?
@@ -26,11 +27,14 @@ struct HomeView: View {
     @State private var showsAddScheduleItem = false
     @State private var addingScheduleKind: ScheduleItemKind = .homework
     @State private var editingScheduleItem: ScheduleItem?
+    @State private var selectedCourseSelection: TimetableSelection?
     @State private var pendingToggleIDs: Set<String> = []
     @State private var pendingToggleTasks: [String: Task<Void, Never>] = [:]
     @AppStorage(TimetableDisplaySettings.hideRemoteCoursesKey) private var hideRemoteCourses = true
     @AppStorage(ScheduleDisplaySettings.includeOnlineExamInNextExamKey) private var includeOnlineExamInNextExam = false
     @AppStorage(TimetableScheduleHubView.segmentStorageKey) private var timetableHubSegmentRaw: String = TimetableScheduleHubView.Segment.timetable.rawValue
+    @AppStorage(HomeCardLayoutConfig.orderStorageKey) private var homeCardOrderRaw = HomeCardLayoutConfig.defaultOrderRaw
+    @AppStorage(HomeCardLayoutConfig.hiddenStorageKey) private var homeCardHiddenRaw = ""
 
     private let campusCalendar = ExamRecord.campusCalendar
 
@@ -80,6 +84,19 @@ struct HomeView: View {
         } else {
             navigate?(.timetable)
         }
+    }
+
+    private func openCourseDetail(_ block: CourseBlock, showingTomorrow: Bool, referenceNow: Date) {
+        let targetDate = showingTomorrow
+            ? (campusCalendar.date(byAdding: .day, value: 1, to: referenceNow) ?? referenceNow)
+            : referenceNow
+        let computedWeek = TimetableDates.week(of: targetDate, monday: app.reminderMonday)
+        let week = max(1, computedWeek > 0 ? computedWeek : app.homeWeek)
+        selectedCourseSelection = TimetableSelection(
+            week: week,
+            blocks: [block],
+            readOnly: false
+        )
     }
 
     // MARK: - 问候语与首页快照缓存
@@ -490,6 +507,10 @@ struct HomeView: View {
         .sheet(item: $editingScheduleItem) { item in
             ScheduleItemEditorSheet(editingItem: item)
         }
+        .sheet(item: $selectedCourseSelection) { selection in
+            CourseDetailSheet(selection: selection)
+                .presentationDetents([.medium, .large])
+        }
         .task {
             guard !app.hasPlayedIntro else {
                 showsGreeting = true
@@ -560,7 +581,9 @@ struct HomeView: View {
         ]
         let meta = metaParts.compactMap { $0 }.joined(separator: " · ")
 
-        return Button(action: openTimetableTab) {
+        return Button {
+            openCourseDetail(block, showingTomorrow: false, referenceNow: referenceNow)
+        } label: {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .center, spacing: 6) {
                     Image(systemName: isActive ? "book.fill" : "clock.fill")
@@ -615,11 +638,37 @@ struct HomeView: View {
     private func homeOverview(width: CGFloat, compactHeight: Bool) -> some View {
         let snapshot = cachedSnapshot ?? computeSnapshot(for: currentSnapshotKey, at: now)
         let isStandaloneEmpty = app.isStandaloneMode && app.reminderOccurrences.isEmpty && app.scheduleItems.isEmpty
-        let hasSupporting = !isStandaloneEmpty
-        let wide = hasSupporting && width >= 740 && !dynamicTypeSize.isAccessibilitySize
-        let hero = heroCourseEntry(snapshot)
+        let orderedCards = HomeCardLayoutConfig.resolvedOrder(from: homeCardOrderRaw)
+        let hiddenCards = HomeCardLayoutConfig.resolvedHidden(from: homeCardHiddenRaw)
+        let showsFocusCard = !hiddenCards.contains(.focusCourse)
+        let hero = showsFocusCard ? heroCourseEntry(snapshot) : nil
         let remainingTimeline = hero.map { h in snapshot.displayedTimeline.filter { $0.id != h.entry.id } } ?? snapshot.displayedTimeline
         let hasRemainingSchedule = !snapshot.displayedPinned.isEmpty || !remainingTimeline.isEmpty
+
+        let visibleCards: [HomeCardKind] = orderedCards.filter { kind in
+            guard kind.isAvailable(standaloneMode: app.isStandaloneMode),
+                  !hiddenCards.contains(kind) else {
+                return false
+            }
+            switch kind {
+            case .focusCourse:
+                return hero != nil
+            case .todaySchedule:
+                return hero == nil || hasRemainingSchedule
+            case .upcomingDeadlines:
+                return !snapshot.upcomingDeadlines.isEmpty
+            case .electricity:
+                return true
+            case .holiday:
+                return snapshot.nextHoliday != nil
+            case .nextExam:
+                return app.isGraduateMode ? snapshot.nextExamItem != nil : true
+            }
+        }
+
+        let primaryCards = visibleCards.filter(\.isPrimaryColumn)
+        let secondaryCards = visibleCards.filter { !$0.isPrimaryColumn }
+        let wide = !primaryCards.isEmpty && !secondaryCards.isEmpty && width >= 740 && !dynamicTypeSize.isAccessibilitySize
 
         return ScrollView {
             VStack(alignment: .leading, spacing: 24) {
@@ -632,65 +681,55 @@ struct HomeView: View {
                     if isStandaloneEmpty {
                         VStack(alignment: .leading, spacing: 14) {
                             standaloneOverviewCard
-                            examOverview(snapshot, fillHeight: false)
+                            if !hiddenCards.contains(.nextExam) {
+                                examOverview(snapshot, fillHeight: false)
+                            }
                         }
+                        .transition(.offset(y: 40).combined(with: .opacity))
+                    } else if visibleCards.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            XCardHeader(
+                                systemName: "square.grid.2x2",
+                                tint: .secondary,
+                                title: "已隐藏所有首页卡片",
+                                showsChevron: false
+                            )
+                            Text("可在「设置 → 首页卡片」中重新开启并调整顺序。")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(20)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .xCard()
                         .transition(.offset(y: 40).combined(with: .opacity))
                     } else if wide {
                         AlignedHomeColumns {
                             VStack(alignment: .leading, spacing: 14) {
-                                if let hero {
-                                    focusCourseCard(
-                                        block: hero.block,
-                                        start: hero.start,
-                                        end: hero.end,
-                                        isActive: hero.isActive,
-                                        referenceNow: snapshot.referenceNow
+                                ForEach(primaryCards) { card in
+                                    renderHomeCard(
+                                        card,
+                                        snapshot: snapshot,
+                                        hero: hero,
+                                        fillHeight: shouldFillColumnCard(card, in: primaryCards, isPrimary: true)
                                     )
-                                }
-                                if hero == nil || hasRemainingSchedule {
-                                    overviewButton(action: openTimetableTab, fillHeight: snapshot.upcomingDeadlines.isEmpty) {
-                                        scheduleOverview(snapshot, excludingID: hero?.entry.id)
-                                    }
-                                }
-                                if !snapshot.upcomingDeadlines.isEmpty {
-                                    upcomingDDLCard(snapshot)
                                 }
                             }
 
-                            if app.isStandaloneMode {
-                                examOverview(snapshot, fillHeight: true)
-                            } else {
-                                supportingCards(snapshot, fillHeight: true)
+                            VStack(alignment: .leading, spacing: 14) {
+                                ForEach(secondaryCards) { card in
+                                    renderHomeCard(
+                                        card,
+                                        snapshot: snapshot,
+                                        hero: hero,
+                                        fillHeight: shouldFillColumnCard(card, in: secondaryCards, isPrimary: false)
+                                    )
+                                }
                             }
                         }
                         .transition(.offset(y: 40).combined(with: .opacity))
                     } else {
-                        VStack(alignment: .leading, spacing: 14) {
-                            if let hero {
-                                focusCourseCard(
-                                    block: hero.block,
-                                    start: hero.start,
-                                    end: hero.end,
-                                    isActive: hero.isActive,
-                                    referenceNow: snapshot.referenceNow
-                                )
-                            }
-                            if hero == nil || hasRemainingSchedule {
-                                overviewButton(action: openTimetableTab, fillHeight: false) {
-                                    scheduleOverview(snapshot, excludingID: hero?.entry.id)
-                                }
-                            }
-                            if !snapshot.upcomingDeadlines.isEmpty {
-                                upcomingDDLCard(snapshot)
-                            }
-
-                            if app.isStandaloneMode {
-                                examOverview(snapshot, fillHeight: false)
-                            } else {
-                                supportingCards(snapshot, fillHeight: false)
-                            }
-                        }
-                        .transition(.offset(y: 40).combined(with: .opacity))
+                        compactHomeCardsStack(visibleCards: visibleCards, snapshot: snapshot, hero: hero)
+                            .transition(.offset(y: 40).combined(with: .opacity))
                     }
 
                     if let fetchedAt = app.homeFetchedAt {
@@ -706,6 +745,90 @@ struct HomeView: View {
             .frame(maxWidth: .infinity, alignment: .top)
         }
         .modifier(HomeTopScrollEdgeHidden())
+        .xTabContentTransition(isActive: isMainTabActive)
+    }
+
+    private func shouldFillColumnCard(_ card: HomeCardKind, in columnCards: [HomeCardKind], isPrimary: Bool) -> Bool {
+        if isPrimary {
+            return card == .todaySchedule && !columnCards.contains(.upcomingDeadlines)
+        }
+        return true
+    }
+
+    private func compactHomeCardsStack(
+        visibleCards: [HomeCardKind],
+        snapshot: HomeCachedSnapshot,
+        hero: (entry: ScheduleAggregator.DayEntry, block: CourseBlock, start: Date, end: Date, isActive: Bool)?
+    ) -> some View {
+        let canPairCompact = !usesWorkspace && !dynamicTypeSize.isAccessibilitySize
+        var groups: [[HomeCardKind]] = []
+        var idx = 0
+        while idx < visibleCards.count {
+            let current = visibleCards[idx]
+            if canPairCompact,
+               idx + 1 < visibleCards.count {
+                let next = visibleCards[idx + 1]
+                let isPair = (current == .electricity && next == .holiday) || (current == .holiday && next == .electricity)
+                if isPair {
+                    groups.append([current, next])
+                    idx += 2
+                    continue
+                }
+            }
+            groups.append([current])
+            idx += 1
+        }
+
+        return VStack(alignment: .leading, spacing: 14) {
+            ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
+                if group.count == 2 {
+                    HStack(alignment: .top, spacing: 14) {
+                        renderHomeCard(group[0], snapshot: snapshot, hero: hero, fillHeight: true)
+                        renderHomeCard(group[1], snapshot: snapshot, hero: hero, fillHeight: true)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                } else if let only = group.first {
+                    renderHomeCard(only, snapshot: snapshot, hero: hero, fillHeight: false)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func renderHomeCard(
+        _ kind: HomeCardKind,
+        snapshot: HomeCachedSnapshot,
+        hero: (entry: ScheduleAggregator.DayEntry, block: CourseBlock, start: Date, end: Date, isActive: Bool)?,
+        fillHeight: Bool
+    ) -> some View {
+        switch kind {
+        case .focusCourse:
+            if let hero {
+                focusCourseCard(
+                    block: hero.block,
+                    start: hero.start,
+                    end: hero.end,
+                    isActive: hero.isActive,
+                    referenceNow: snapshot.referenceNow
+                )
+            }
+        case .todaySchedule:
+            scheduleOverviewCard(snapshot, excludingID: hero?.entry.id, fillHeight: fillHeight)
+        case .upcomingDeadlines:
+            upcomingDDLCard(snapshot)
+        case .electricity:
+            overviewButton(.electricity, fillHeight: fillHeight, tint: electricityCardTint) {
+                electricityCard
+            }
+        case .holiday:
+            if let holiday = snapshot.nextHoliday {
+                overviewButton(.calendar, fillHeight: fillHeight, tint: .teal) {
+                    holidayCard(holiday)
+                }
+            }
+        case .nextExam:
+            examOverview(snapshot, fillHeight: fillHeight)
+        }
     }
 
     @ViewBuilder
@@ -760,48 +883,6 @@ struct HomeView: View {
 
     private var electricityCardTint: Color {
         app.isLowBalance ? .orange : Color(red: 0.92, green: 0.56, blue: 0.10)
-    }
-
-    private func supportingCards(_ snapshot: HomeCachedSnapshot, fillHeight: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if app.isGraduateMode {
-                if !usesWorkspace && !dynamicTypeSize.isAccessibilitySize {
-                    HStack(alignment: .top, spacing: 14) {
-                        overviewButton(.electricity, fillHeight: true, tint: electricityCardTint) { electricityCard }
-                        if let holiday = snapshot.nextHoliday {
-                            overviewButton(.calendar, fillHeight: true, tint: .teal) { holidayCard(holiday) }
-                        }
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    if snapshot.nextExamItem != nil {
-                        examOverview(snapshot, fillHeight: false)
-                    }
-                } else {
-                    overviewButton(.electricity, fillHeight: fillHeight, tint: electricityCardTint) { electricityCard }
-                    if snapshot.nextExamItem != nil {
-                        examOverview(snapshot, fillHeight: fillHeight)
-                    }
-                    if let holiday = snapshot.nextHoliday {
-                        overviewButton(.calendar, fillHeight: fillHeight, tint: .teal) { holidayCard(holiday) }
-                    }
-                }
-            } else if !usesWorkspace && !dynamicTypeSize.isAccessibilitySize {
-                HStack(alignment: .top, spacing: 14) {
-                    overviewButton(.electricity, fillHeight: true, tint: electricityCardTint) { electricityCard }
-                    if let holiday = snapshot.nextHoliday {
-                        overviewButton(.calendar, fillHeight: true, tint: .teal) { holidayCard(holiday) }
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                examOverview(snapshot, fillHeight: false)
-            } else {
-                overviewButton(.electricity, fillHeight: fillHeight, tint: electricityCardTint) { electricityCard }
-                examOverview(snapshot, fillHeight: fillHeight)
-                if let holiday = snapshot.nextHoliday {
-                    overviewButton(.calendar, fillHeight: fillHeight, tint: .teal) { holidayCard(holiday) }
-                }
-            }
-        }
     }
 
     private func examOverview(_ snapshot: HomeCachedSnapshot, fillHeight: Bool, padding: CGFloat = 20) -> some View {
@@ -906,7 +987,7 @@ struct HomeView: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(XRowPressStyle(cornerRadius: XRadius.inner))
                 .foregroundStyle(.primary)
 
                 Menu {
@@ -978,7 +1059,7 @@ struct HomeView: View {
                         .animation(.easeInOut(duration: 0.2), value: displayCompleted)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(XRowPressStyle(cornerRadius: XRadius.inner))
                     .foregroundStyle(.primary)
 
                     DeadlineCheckButton(
@@ -1060,7 +1141,11 @@ struct HomeView: View {
 
     // MARK: - 今日日程卡片
 
-    private func scheduleOverview(_ snapshot: HomeCachedSnapshot, excludingID: String? = nil) -> some View {
+    private func scheduleOverviewCard(
+        _ snapshot: HomeCachedSnapshot,
+        excludingID: String? = nil,
+        fillHeight: Bool = false
+    ) -> some View {
         let timeline = excludingID.map { id in
             snapshot.displayedTimeline.filter { $0.id != id }
         } ?? snapshot.displayedTimeline
@@ -1076,41 +1161,95 @@ struct HomeView: View {
         }()
 
         return VStack(alignment: .leading, spacing: 14) {
-            XCardHeader(
-                systemName: "calendar",
-                tint: .blue,
-                title: headerTitle,
-                trailing: snapshot.weekdayLabel
-            )
+            Button(action: openTimetableTab) {
+                XCardHeader(
+                    systemName: "calendar",
+                    tint: .blue,
+                    title: headerTitle,
+                    trailing: snapshot.weekdayLabel
+                )
+                .padding(.vertical, 2)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(XRowPressStyle(cornerRadius: XRadius.inner))
+            .foregroundStyle(.primary)
 
             if snapshot.displayedPinned.isEmpty && timeline.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "sun.horizon.fill")
-                        .font(.system(size: 32, weight: .light))
-                        .foregroundStyle(.teal)
-                        .frame(width: 60, height: 60)
-                        .background(Color.teal.opacity(0.08), in: Circle())
-                    Text("明天没有日程安排").font(.headline)
-                    Text("点击查看日程或添加作业、考试安排")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
+                Button(action: openTimetableTab) {
+                    VStack(spacing: 8) {
+                        Image(systemName: "sun.horizon.fill")
+                            .font(.system(size: 32, weight: .light))
+                            .foregroundStyle(.teal)
+                            .frame(width: 60, height: 60)
+                            .background(Color.teal.opacity(0.08), in: Circle())
+                        Text("明天没有日程安排").font(.headline)
+                        Text("点击查看日程或添加作业、考试安排")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
+                .buttonStyle(XRowPressStyle(cornerRadius: XRadius.inner))
+                .foregroundStyle(.primary)
             } else {
                 VStack(spacing: 8) {
                     ForEach(snapshot.displayedPinned) { item in
-                        pinnedOverviewRow(item, referenceNow: snapshot.referenceNow)
+                        Button {
+                            editingScheduleItem = item
+                        } label: {
+                            pinnedOverviewRow(item, referenceNow: snapshot.referenceNow)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(XRowPressStyle(cornerRadius: XRadius.inner))
+                        .foregroundStyle(.primary)
                     }
                     if !snapshot.displayedPinned.isEmpty && !timeline.isEmpty {
                         Divider().opacity(0.45)
                             .padding(.vertical, 4)
                     }
                     ForEach(timeline) { entry in
-                        dayEntryOverviewRow(entry, snapshot: snapshot)
+                        dayEntryOverviewButton(entry, snapshot: snapshot)
                     }
                 }
             }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
+        .xCard()
+    }
+
+    @ViewBuilder
+    private func dayEntryOverviewButton(_ entry: ScheduleAggregator.DayEntry, snapshot: HomeCachedSnapshot) -> some View {
+        switch entry {
+        case .course(let block, _, _):
+            Button {
+                openCourseDetail(block, showingTomorrow: snapshot.showingTomorrow, referenceNow: snapshot.referenceNow)
+            } label: {
+                dayEntryOverviewRow(entry, snapshot: snapshot)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(XRowPressStyle(cornerRadius: XRadius.inner))
+            .foregroundStyle(.primary)
+        case .officialExam:
+            Button {
+                openHomePage(.exam)
+            } label: {
+                dayEntryOverviewRow(entry, snapshot: snapshot)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(XRowPressStyle(cornerRadius: XRadius.inner))
+            .foregroundStyle(.primary)
+        case .item(let item):
+            Button {
+                editingScheduleItem = item
+            } label: {
+                dayEntryOverviewRow(entry, snapshot: snapshot)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(XRowPressStyle(cornerRadius: XRadius.inner))
+            .foregroundStyle(.primary)
         }
     }
 

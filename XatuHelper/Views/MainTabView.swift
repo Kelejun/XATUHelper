@@ -119,6 +119,7 @@ struct MainTabView: View {
     @EnvironmentObject var app: AppState
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selection: Tab = .home
     @State private var timetableWeek: Int?
     @State private var showsSettings = false
@@ -369,6 +370,7 @@ struct MainTabView: View {
             }
         } detail: {
             page(sidebarSelection ?? .home)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: sidebarSelection)
         }
         .navigationSplitViewStyle(.balanced)
         .toolbar(removing: .sidebarToggle)
@@ -476,19 +478,23 @@ struct MainTabView: View {
         TabView(selection: $selection) {
             HomeView(openExamRequest: $standaloneExamRequest)
                 .environment(\.campusNavigation, { sidebarSelection = $0 })
+                .environment(\.isMainTabActive, selection == .home)
                 .tabItem { Label("首页", systemImage: "house") }
                 .tag(Tab.home)
             TimetableScheduleHubView(visibleWeek: $timetableWeek)
+                .environment(\.isMainTabActive, selection == .timetable)
                 .tabItem { Label("课程表", systemImage: "calendar") }
                 .tag(Tab.timetable)
             if app.isStandaloneMode {
                 NavigationStack {
                     SettingsContent()
                 }
+                .environment(\.isMainTabActive, selection == .settings)
                 .tabItem { Label("设置", systemImage: "gearshape") }
                 .tag(Tab.settings)
             } else {
                 page(sidebarSelection == .home || sidebarSelection == .timetable ? .info : sidebarSelection ?? .info)
+                    .environment(\.isMainTabActive, selection == .info)
                     .tabItem { Label("校园", systemImage: "building.columns") }
                     .tag(Tab.info)
             }

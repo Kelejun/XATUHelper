@@ -216,7 +216,7 @@ struct ScheduleItemEditorSheet: View {
         let canPostpone = item.kind.isDeadlineBased && !item.isCompleted && item.resolvedDeadline != nil
 
         ZStack(alignment: .top) {
-            XAmbientTopGlow(color: accent, secondaryColor: accent.opacity(0.45), height: 200)
+            XAmbientTopGlow(color: accent, secondaryColor: accent.opacity(0.45), height: 190)
                 .opacity(0.75)
 
             ScrollView {
@@ -468,11 +468,12 @@ struct ScheduleItemEditorSheet: View {
                                         }
                                     }
                                 }
-                                .transition(.opacity.combined(with: .move(edge: .top)))
+                                .transition(.opacity)
                             }
                         }
                         .padding(20)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .clipped()
                         .xCard(cornerRadius: XRadius.card)
                     }
 

@@ -210,7 +210,7 @@ struct WhatsNewSheet: View {
                     Text(release.title)
                         .font(.largeTitle.bold())
                         .multilineTextAlignment(.center)
-                        .padding(.top, 36)
+                        .padding(.top, 10)
                         .padding(.horizontal, 28)
                         .accessibilityAddTraits(.isHeader)
 
@@ -306,7 +306,9 @@ struct WhatsNewSheet: View {
                     XAmbientTopGlow(color: .blue, secondaryColor: .indigo, height: 260)
                 }
             }
-            .toolbar(.hidden, for: .navigationBar)
+            .navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $showsFullChangelog) {
                 WhatsNewFullChangelogView(release: release)
             }
@@ -331,42 +333,55 @@ struct WhatsNewFullChangelogView: View {
     }
 
     var body: some View {
-        List {
-            Section(release.version) {
-                ForEach(flatten(release.changelogSections), id: \.id) { entry in
-                    Text("\(Text("\(entry.category)：").fontWeight(.semibold).foregroundStyle(entry.color))\(entry.text)")
-                        .font(.subheadline)
-                        .foregroundStyle(.primary)
-                        .lineSpacing(3)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.vertical, 4)
-                }
-            }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                changelogCard(title: release.version, sections: release.changelogSections, tint: .blue)
 
-            ForEach(release.previousReleases) { group in
-                Section(group.title) {
-                    ForEach(flatten(group.sections), id: \.id) { entry in
-                        Text("\(Text("\(entry.category)：").fontWeight(.semibold).foregroundStyle(entry.color))\(entry.text)")
-                            .font(.subheadline)
-                            .foregroundStyle(.primary)
-                            .lineSpacing(3)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.vertical, 4)
-                    }
+                ForEach(release.previousReleases) { group in
+                    changelogCard(title: group.title, sections: group.sections, tint: .indigo)
                 }
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+            .padding(.bottom, 28)
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
         .background {
-            ZStack {
+            ZStack(alignment: .top) {
                 Color(.systemGroupedBackground).ignoresSafeArea()
                 XAmbientTopGlow(color: .blue, secondaryColor: .indigo, height: 180)
             }
         }
         .navigationTitle("完整日志")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
+    }
+
+    private func changelogCard(
+        title: String,
+        sections: [WhatsNewChangelogSection],
+        tint: Color
+    ) -> some View {
+        let entries = flatten(sections)
+        return VStack(alignment: .leading, spacing: 12) {
+            XCardHeader(systemName: "tag.fill", tint: tint, title: title, showsChevron: false)
+
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                    if index > 0 {
+                        Divider().opacity(0.65).padding(.vertical, 10)
+                    }
+                    Text("\(Text("\(entry.category)：").fontWeight(.semibold).foregroundStyle(entry.color))\(entry.text)")
+                        .font(.subheadline)
+                        .foregroundStyle(.primary)
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .xCard(cornerRadius: XRadius.card)
     }
 }
 

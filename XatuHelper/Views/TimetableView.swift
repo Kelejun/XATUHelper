@@ -900,9 +900,18 @@ struct CourseDetailSheet: View {
 
     var body: some View {
         let heroTint = selection.blocks.first.map(CoursePalette.color(for:)) ?? Color.accentColor
+        let singleEditableBlock: CourseBlock? = {
+            guard selection.blocks.count == 1, let first = selection.blocks.first else { return nil }
+            let resolved = resolvedBlock(first)
+            if (!selection.readOnly && app.canEditTimetable) || selection.manualPeerID != nil {
+                return resolved
+            }
+            return nil
+        }()
+
         NavigationStack {
             ZStack(alignment: .top) {
-                XAmbientTopGlow(color: heroTint, secondaryColor: heroTint.opacity(0.45), height: 180)
+                XAmbientTopGlow(color: heroTint, secondaryColor: heroTint.opacity(0.45), height: 190)
                     .opacity(0.75)
 
                 ScrollView {
@@ -913,10 +922,7 @@ struct CourseDetailSheet: View {
 
                             courseHeroCard(block: block, tint: tint)
                             courseInfoCard(block: block, tint: tint)
-
-                            if !selection.readOnly || selection.manualPeerID != nil {
-                                courseActionCards(block: block, tint: tint)
-                            }
+                            courseDeleteCard(block: block)
                         }
                     }
                     .frame(maxWidth: 720)
@@ -929,13 +935,28 @@ struct CourseDetailSheet: View {
             .navigationTitle(selection.blocks.count > 1 ? "课程冲突" : "课程详情")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
+                ToolbarItem(placement: .cancellationAction) {
                     Button {
                         dismiss()
                     } label: {
                         Image(systemName: "xmark")
                     }
                     .accessibilityLabel("关闭")
+                }
+
+                if let editable = singleEditableBlock {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            if selection.manualPeerID != nil {
+                                editingManualBlock = editable
+                            } else {
+                                editMode = .move(editable)
+                            }
+                        } label: {
+                            Image(systemName: "square.and.pencil")
+                        }
+                        .accessibilityLabel("修改课程")
+                    }
                 }
             }
             .sheet(item: $editMode) { mode in
@@ -961,6 +982,7 @@ struct CourseDetailSheet: View {
                 )
             }
         }
+        .presentationDragIndicator(.visible)
     }
 
     private func resolvedBlock(_ selected: CourseBlock) -> CourseBlock {
@@ -984,26 +1006,116 @@ struct CourseDetailSheet: View {
             "周\(block.weekdayLabel) \(block.displayTimeText)",
             block.room.isEmpty ? nil : block.shortRoom
         ].compactMap { $0 }
+        let isConflictMode = selection.blocks.count > 1
+        let canEditThisBlock = (!selection.readOnly && app.canEditTimetable) || selection.manualPeerID != nil
+        let showQuickEditButton = isConflictMode && canEditThisBlock
+        let showQuickAddDDL = !selection.readOnly
+        let courseTag = block.isRemote ? "网课" : (block.courseKey.hasPrefix("local-") ? "自定义课程" : "课程")
 
-        return HStack(spacing: 14) {
-            XIconBadge(systemName: "book.closed.fill", tint: tint, size: 42)
+        return VStack(alignment: .leading, spacing: 14) {
+            ScheduleFlowLayout(horizontalSpacing: 6, verticalSpacing: 6) {
+                HStack(spacing: 4) {
+                    Image(systemName: "book.closed.fill")
+                    Text(courseTag)
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(tint)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(tint.opacity(0.12), in: Capsule())
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(block.name)
-                    .font(.title3.bold())
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-                    .textSelection(.enabled)
-                Text(subtitleParts.joined(separator: " · "))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                if let owner = selection.ownerName {
+                    Text(owner)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color(.tertiarySystemFill), in: Capsule())
+                }
+
+                if !block.weeksText.isEmpty {
+                    Text(block.weeksText)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color(.tertiarySystemFill), in: Capsule())
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(block.name)
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+
+                HStack(spacing: 6) {
+                    Image(systemName: "clock")
+                        .font(.caption)
+                    Text(subtitleParts.joined(separator: " · "))
+                        .font(.subheadline)
+                        .monospacedDigit()
+                }
+                .foregroundStyle(.secondary)
+            }
+
+            if showQuickAddDDL || showQuickEditButton {
+                HStack(spacing: 10) {
+                    if showQuickAddDDL {
+                        Button {
+                            addingDDLForCourse = block.name
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "checklist")
+                                Text("为此课程添加待办")
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.orange)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 44)
+                            .background(
+                                Color.orange.opacity(0.14),
+                                in: RoundedRectangle(cornerRadius: XRadius.callout, style: .continuous)
+                            )
+                            .overlay {
+                                RoundedRectangle(cornerRadius: XRadius.callout, style: .continuous)
+                                    .strokeBorder(Color.orange.opacity(0.32), lineWidth: 0.75)
+                            }
+                        }
+                        .buttonStyle(XCardPressStyle())
+                    }
+
+                    if showQuickEditButton {
+                        Button {
+                            if selection.manualPeerID != nil {
+                                editingManualBlock = block
+                            } else {
+                                editMode = .move(block)
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "pencil")
+                                Text("修改")
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 16)
+                            .frame(height: 44)
+                            .background(
+                                Color(.tertiarySystemFill),
+                                in: RoundedRectangle(cornerRadius: XRadius.callout, style: .continuous)
+                            )
+                        }
+                        .buttonStyle(XCardPressStyle())
+                    }
+                }
+                .padding(.top, 2)
+            }
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .xCard(tint: tint, tintStrength: 0.12, cornerRadius: XRadius.card)
+        .xCard(tint: tint, tintStrength: 0.11, cornerRadius: XRadius.card)
     }
 
     private func courseInfoCard(block: CourseBlock, tint: Color) -> some View {
@@ -1054,47 +1166,15 @@ struct CourseDetailSheet: View {
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.primary)
                 .multilineTextAlignment(.trailing)
+                .monospacedDigit()
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
                 .textSelection(.enabled)
         }
     }
 
     @ViewBuilder
-    private func courseActionCards(block: CourseBlock, tint: Color) -> some View {
-        let hasPrimaryActions = !selection.readOnly || selection.manualPeerID != nil
-        if hasPrimaryActions {
-            VStack(spacing: 0) {
-                if !selection.readOnly {
-                    Button {
-                        addingDDLForCourse = block.name
-                    } label: {
-                        courseActionRow(title: "为此课程添加作业 / 待办", systemImage: "checklist", tint: .orange)
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                if !selection.readOnly, app.canEditTimetable {
-                    Divider().padding(.leading, 46)
-                    Button {
-                        editMode = .move(block)
-                    } label: {
-                        courseActionRow(title: "修改课程", systemImage: "pencil", tint: tint)
-                    }
-                    .buttonStyle(.plain)
-                } else if selection.manualPeerID != nil {
-                    Button {
-                        editingManualBlock = block
-                    } label: {
-                        courseActionRow(title: "编辑课程", systemImage: "pencil", tint: tint)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 6)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .xCard(cornerRadius: XRadius.card)
-        }
-
+    private func courseDeleteCard(block: CourseBlock) -> some View {
         if !selection.readOnly, app.canEditTimetable {
             Button(role: .destructive) {
                 editMode = .remove(block)
@@ -1131,26 +1211,11 @@ struct CourseDetailSheet: View {
         }
     }
 
-    private func courseActionRow(title: String, systemImage: String, tint: Color) -> some View {
-        HStack(spacing: 12) {
-            XIconBadge(systemName: systemImage, tint: tint, size: 32)
-            Text(title)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.primary)
-            Spacer(minLength: 4)
-            Image(systemName: "chevron.right")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.tertiary)
-        }
-        .padding(.vertical, 10)
-        .contentShape(Rectangle())
-    }
-
     private func detailIcon(_ systemName: String, tint: Color = .secondary) -> some View {
         Image(systemName: systemName)
             .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(tint)
-            .frame(width: 20, alignment: .center)
+            .frame(width: 18, alignment: .center)
     }
 
     private func detailLabel(_ title: String, systemImage: String, tint: Color = .secondary) -> some View {
@@ -1360,6 +1425,8 @@ struct TimetableScheduleHubView: View {
     }
 
     @Binding var visibleWeek: Int?
+    @Environment(\.isMainTabActive) private var isMainTabActive
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(TimetableScheduleHubView.segmentStorageKey) private var segment: Segment = .timetable
     @State private var hasMountedTimetable = false
     @State private var hasMountedSchedule = false
@@ -1377,6 +1444,7 @@ struct TimetableScheduleHubView: View {
                         isActiveInHub: isActive
                     )
                     .opacity(isActive ? 1 : 0)
+                    .offset(x: (!reduceMotion && !isActive) ? -8 : 0)
                     .allowsHitTesting(isActive)
                     .accessibilityHidden(!isActive)
                     .zIndex(isActive ? 1 : 0)
@@ -1391,11 +1459,14 @@ struct TimetableScheduleHubView: View {
                         isActiveInHub: isActive
                     )
                     .opacity(isActive ? 1 : 0)
+                    .offset(x: (!reduceMotion && !isActive) ? 8 : 0)
                     .allowsHitTesting(isActive)
                     .accessibilityHidden(!isActive)
                     .zIndex(isActive ? 1 : 0)
                 }
             }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.20), value: segment)
+            .xTabContentTransition(isActive: isMainTabActive)
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

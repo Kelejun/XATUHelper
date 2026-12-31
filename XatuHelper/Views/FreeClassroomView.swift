@@ -336,7 +336,9 @@ struct FreeClassroomView: View {
                 .datePickerStyle(.compact)
             }
             .padding(.horizontal, 20)
+            .padding(.vertical, 8)
         }
+        .padding(.vertical, -8)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -363,7 +365,9 @@ struct FreeClassroomView: View {
                 }
             }
             .padding(.horizontal, 20)
+            .padding(.vertical, 8)
         }
+        .padding(.vertical, -8)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -477,7 +481,9 @@ struct FreeClassroomView: View {
                 }
             }
             .padding(.horizontal, 20)
+            .padding(.vertical, 8)
         }
+        .padding(.vertical, -8)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -497,7 +503,13 @@ struct FreeClassroomView: View {
     }
 
     private func chipButton(_ title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        let glowColor = colorScheme == .dark ? accentTint : solidTint
+        return Button {
+            UISelectionFeedbackGenerator().selectionChanged()
+            withAnimation(.easeInOut(duration: 0.15)) {
+                action()
+            }
+        } label: {
             Text(title)
                 .font(.subheadline.weight(isSelected ? .semibold : .regular))
                 .lineLimit(1)
@@ -513,6 +525,12 @@ struct FreeClassroomView: View {
                             .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
                     }
                 }
+                .shadow(
+                    color: isSelected ? glowColor.opacity(colorScheme == .dark ? 0.30 : 0.24) : .clear,
+                    radius: 5,
+                    x: 0,
+                    y: 2
+                )
                 .foregroundStyle(isSelected ? Color.white : Color.primary)
         }
         .buttonStyle(.plain)

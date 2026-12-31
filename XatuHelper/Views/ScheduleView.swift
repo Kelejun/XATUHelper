@@ -940,16 +940,9 @@ struct ScheduleView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(XRowPressStyle(cornerRadius: XRadius.inner))
         }
         .padding(.vertical, 4)
-        .swipeActions(edge: .trailing) {
-            Button("删除", role: .destructive) {
-                withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
-                    app.deleteScheduleItem(id: item.id)
-                }
-            }
-        }
         .contextMenu {
             Button {
                 handleToggleCompleted(item)
@@ -2014,49 +2007,117 @@ private struct DeadlineSwipeRow<Content: View>: View {
                 .transition(.opacity)
             }
 
-            content()
-                .background(offsetX < -1 ? Color(.secondarySystemGroupedBackground) : Color.clear)
-                .offset(x: offsetX)
-                .simultaneousGesture(
-                    TapGesture().onEnded {
-                        if isOpen { closeRow() }
-                    }
-                )
-                .gesture(
-                    DragGesture(minimumDistance: 18, coordinateSpace: .local)
-                        .onChanged { value in
-                            let dx = value.translation.width
-                            let dy = value.translation.height
-                            guard abs(dx) > abs(dy) * 1.4 else { return }
-                            let base = isOpen ? -revealWidth : 0
-                            offsetX = min(0, max(-revealWidth - 18, base + dx))
-                        }
-                        .onEnded { value in
-                            let dx = value.translation.width
-                            let dy = value.translation.height
-                            guard abs(dx) > abs(dy) * 1.4 else {
-                                if isOpen { closeRow() }
-                                return
-                            }
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                                if offsetX < -revealWidth * 0.45 {
-                                    offsetX = -revealWidth
-                                    isOpen = true
-                                } else {
-                                    offsetX = 0
-                                    isOpen = false
-                                }
-                            }
-                        }
-                )
+            rowContent
         }
         .clipped()
+    }
+
+    @ViewBuilder
+    private var rowContent: some View {
+        let base = content()
+            .background(offsetX < -1 ? Color(.secondarySystemGroupedBackground) : Color.clear)
+            .overlay {
+                if isOpen {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            closeRow()
+                        }
+                }
+            }
+            .offset(x: offsetX)
+
+        if #available(iOS 18.0, *) {
+            base.gesture(
+                HorizontalSwipePanGesture(
+                    isOpen: isOpen,
+                    revealWidth: revealWidth,
+                    onChanged: { nextOffset in
+                        offsetX = nextOffset
+                    },
+                    onEnded: { shouldOpen in
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                            offsetX = shouldOpen ? -revealWidth : 0
+                            isOpen = shouldOpen
+                        }
+                    }
+                )
+            )
+        } else {
+            base
+        }
     }
 
     private func closeRow() {
         withAnimation(.spring(response: 0.26, dampingFraction: 0.85)) {
             offsetX = 0
             isOpen = false
+        }
+    }
+}
+
+@available(iOS 18.0, *)
+private struct HorizontalSwipePanGesture: UIGestureRecognizerRepresentable {
+    let isOpen: Bool
+    let revealWidth: CGFloat
+    let onChanged: (CGFloat) -> Void
+    let onEnded: (Bool) -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+        Coordinator(isOpen: isOpen)
+    }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.cancelsTouchesInView = true
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.isOpen = isOpen
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        let dx = recognizer.translation(in: recognizer.view).x
+        let base = isOpen ? -revealWidth : 0
+        switch recognizer.state {
+        case .began, .changed:
+            let next = min(0, max(-revealWidth - 18, base + dx))
+            onChanged(next)
+        case .ended, .cancelled, .failed:
+            let projected = base + dx
+            let velocityX = recognizer.velocity(in: recognizer.view).x
+            let shouldOpen = projected < -revealWidth * 0.45 || velocityX < -420
+            onEnded(shouldOpen && velocityX <= 300)
+        default:
+            break
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var isOpen: Bool
+
+        init(isOpen: Bool) {
+            self.isOpen = isOpen
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer,
+                  let view = pan.view else { return false }
+            let v = pan.velocity(in: view)
+            let t = pan.translation(in: view)
+            guard abs(v.x) > abs(v.y) * 1.8, abs(v.x) > 40 else { return false }
+            if !isOpen && (v.x >= 0 || t.x > 0) { return false }
+            return true
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            false
         }
     }
 }

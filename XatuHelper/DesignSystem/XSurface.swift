@@ -94,13 +94,82 @@ extension View {
 
 /// 卡片按压反馈，遵守系统「减少动态效果」设置
 struct XCardPressStyle: ButtonStyle {
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.982 : 1.0)
-            .opacity(configuration.isPressed ? 0.94 : 1.0)
-            .animation(.spring(response: 0.22, dampingFraction: 0.82), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.968 : 1.0)
+            .opacity(configuration.isPressed ? 0.92 : 1.0)
+            .brightness(configuration.isPressed ? (colorScheme == .dark ? 0.04 : -0.025) : 0)
+            .animation(.spring(response: 0.20, dampingFraction: 0.78), value: configuration.isPressed)
+    }
+}
+
+/// 列表行按压反馈：快按下、顺回弹，遵守系统「减少动态效果」设置
+struct XRowPressStyle: ButtonStyle {
+    var cornerRadius: CGFloat = XRadius.inner
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        configuration.label
+            .background {
+                if configuration.isPressed {
+                    shape.fill(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.055))
+                }
+            }
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.988 : 1.0)
+            .animation(
+                .easeOut(duration: configuration.isPressed ? 0.08 : 0.22),
+                value: configuration.isPressed
+            )
+    }
+}
+
+private struct IsMainTabActiveKey: EnvironmentKey {
+    static let defaultValue: Bool = true
+}
+
+extension EnvironmentValues {
+    var isMainTabActive: Bool {
+        get { self[IsMainTabActiveKey.self] }
+        set { self[IsMainTabActiveKey.self] = newValue }
+    }
+}
+
+/// 轻量 Tab 切入动效：仅在从非激活切换至激活时触发轻微淡入上移，不作用于导航栏外层
+struct XTabContentTransitionModifier: ViewModifier {
+    let isActive: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var revealed = true
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(revealed ? 1 : 0.35)
+            .offset(y: (!reduceMotion && !revealed) ? 8 : 0)
+            .onChange(of: isActive) { wasActive, nowActive in
+                guard !wasActive, nowActive else { return }
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    revealed = false
+                }
+                DispatchQueue.main.async {
+                    withAnimation(.easeOut(duration: 0.22)) {
+                        revealed = true
+                    }
+                }
+            }
+    }
+}
+
+extension View {
+    func xTabContentTransition(isActive: Bool) -> some View {
+        modifier(XTabContentTransitionModifier(isActive: isActive))
     }
 }
 

@@ -205,9 +205,11 @@ struct CampusNoticesView: View {
                 }
             }
             .padding(.horizontal, 20)
-            .padding(.top, 8)
-            .padding(.bottom, 2)
+            .padding(.top, 10)
+            .padding(.bottom, 12)
         }
+        .padding(.top, -2)
+        .padding(.bottom, -10)
         .fixedSize(horizontal: false, vertical: true)
         .zIndex(1)
     }
@@ -228,7 +230,12 @@ struct CampusNoticesView: View {
     }
 
     private func filterChip(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button {
+            UISelectionFeedbackGenerator().selectionChanged()
+            withAnimation(.easeInOut(duration: 0.15)) {
+                action()
+            }
+        } label: {
             Text(title)
                 .font(.subheadline.weight(isSelected ? .semibold : .regular))
                 .lineLimit(1)
@@ -244,6 +251,12 @@ struct CampusNoticesView: View {
                             .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
                     }
                 }
+                .shadow(
+                    color: isSelected ? Color.indigo.opacity(0.26) : .clear,
+                    radius: 5,
+                    x: 0,
+                    y: 2
+                )
                 .foregroundStyle(isSelected ? Color.white : Color.primary)
         }
         .buttonStyle(.plain)
