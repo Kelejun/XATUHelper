@@ -129,50 +129,6 @@ struct XRowPressStyle: ButtonStyle {
     }
 }
 
-private struct IsMainTabActiveKey: EnvironmentKey {
-    static let defaultValue: Bool = true
-}
-
-extension EnvironmentValues {
-    var isMainTabActive: Bool {
-        get { self[IsMainTabActiveKey.self] }
-        set { self[IsMainTabActiveKey.self] = newValue }
-    }
-}
-
-/// 轻量 Tab 切入动效：仅在从非激活切换至激活时触发轻微淡入上移，不作用于导航栏外层
-struct XTabContentTransitionModifier: ViewModifier {
-    let isActive: Bool
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var revealed = true
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(revealed ? 1 : 0.35)
-            .offset(y: (!reduceMotion && !revealed) ? 8 : 0)
-            .onChange(of: isActive) { wasActive, nowActive in
-                guard !wasActive, nowActive else { return }
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) {
-                    revealed = false
-                }
-                DispatchQueue.main.async {
-                    withAnimation(.easeOut(duration: 0.22)) {
-                        revealed = true
-                    }
-                }
-            }
-    }
-}
-
-extension View {
-    func xTabContentTransition(isActive: Bool) -> some View {
-        modifier(XTabContentTransitionModifier(isActive: isActive))
-    }
-}
-
 /// 轻盈的语义色浅底圆角方形 SF Symbol 徽章
 struct XIconBadge: View {
     @Environment(\.colorScheme) private var colorScheme

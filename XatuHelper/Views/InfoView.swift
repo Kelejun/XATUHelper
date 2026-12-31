@@ -8,7 +8,6 @@ struct InfoView: View {
     @Environment(\.campusNavigation) private var navigate
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.isMainTabActive) private var isMainTabActive
 
     private static let maxPinnedCount = 4
     private static let nonePinnedToken = "__none__"
@@ -425,7 +424,6 @@ struct InfoView: View {
         .padding(.bottom, 28)
         .frame(maxWidth: 1080)
         .frame(maxWidth: .infinity)
-        .xTabContentTransition(isActive: isMainTabActive)
         .animation(didLoadPinned ? .spring(response: 0.34, dampingFraction: 0.82) : nil, value: pinnedList)
         .animation(didLoadPinned ? .spring(response: 0.28, dampingFraction: 0.85) : nil, value: isEditingPins)
         .onDrop(of: [.text], isTargeted: nil) { _ in

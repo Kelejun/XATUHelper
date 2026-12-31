@@ -1425,8 +1425,6 @@ struct TimetableScheduleHubView: View {
     }
 
     @Binding var visibleWeek: Int?
-    @Environment(\.isMainTabActive) private var isMainTabActive
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(TimetableScheduleHubView.segmentStorageKey) private var segment: Segment = .timetable
     @State private var hasMountedTimetable = false
     @State private var hasMountedSchedule = false
@@ -1444,7 +1442,6 @@ struct TimetableScheduleHubView: View {
                         isActiveInHub: isActive
                     )
                     .opacity(isActive ? 1 : 0)
-                    .offset(x: (!reduceMotion && !isActive) ? -8 : 0)
                     .allowsHitTesting(isActive)
                     .accessibilityHidden(!isActive)
                     .zIndex(isActive ? 1 : 0)
@@ -1459,14 +1456,11 @@ struct TimetableScheduleHubView: View {
                         isActiveInHub: isActive
                     )
                     .opacity(isActive ? 1 : 0)
-                    .offset(x: (!reduceMotion && !isActive) ? 8 : 0)
                     .allowsHitTesting(isActive)
                     .accessibilityHidden(!isActive)
                     .zIndex(isActive ? 1 : 0)
                 }
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.20), value: segment)
-            .xTabContentTransition(isActive: isMainTabActive)
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
