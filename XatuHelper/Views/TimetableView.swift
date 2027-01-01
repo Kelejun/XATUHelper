@@ -1448,7 +1448,7 @@ struct TimetableScheduleHubView: View {
                             isActiveInHub: isActive
                         )
                         .opacity(isActive ? 1 : 0)
-                        .offset(x: (!reduceMotion && !isActive) ? -18 : 0)
+                        .offset(x: (!reduceMotion && !isActive) ? -28 : 0)
                         .allowsHitTesting(isActive)
                         .accessibilityHidden(!isActive)
                         .zIndex(isActive ? 1 : 0)
@@ -1463,13 +1463,13 @@ struct TimetableScheduleHubView: View {
                             isActiveInHub: isActive
                         )
                         .opacity(isActive ? 1 : 0)
-                        .offset(x: (!reduceMotion && !isActive) ? 18 : 0)
+                        .offset(x: (!reduceMotion && !isActive) ? 28 : 0)
                         .allowsHitTesting(isActive)
                         .accessibilityHidden(!isActive)
                         .zIndex(isActive ? 1 : 0)
                     }
                 }
-                .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.88), value: segment)
+                .animation(reduceMotion ? nil : .spring(duration: 0.48, bounce: 0.10), value: segment)
                 .xTabHorizontalSlide(activeIndex: activeMainTabIndex, tabIndex: 1)
             }
             .navigationTitle("")

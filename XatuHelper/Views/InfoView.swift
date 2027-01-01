@@ -186,6 +186,7 @@ struct InfoView: View {
     @State private var showsSettings = false
     @State private var showsElectricity = false
     @State private var showsLibrary = false
+    @State private var navPath: [Entry] = []
     @State private var webLink: WebLink?
 
     private struct WebLink: Identifiable {
@@ -322,7 +323,7 @@ struct InfoView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navPath) {
             ZStack(alignment: .top) {
                 Color(.systemGroupedBackground)
                     .ignoresSafeArea()
@@ -375,6 +376,9 @@ struct InfoView: View {
             }
             .navigationDestination(isPresented: $showsLibrary) {
                 LibraryView()
+            }
+            .navigationDestination(for: Entry.self) { entry in
+                destinationView(for: entry)
             }
             .sheet(isPresented: $showsSettings) {
                 SettingsSheet()
@@ -559,10 +563,11 @@ struct InfoView: View {
                     )
                 )
         } else {
-            entryControl(entry) {
+            XCardPulseButton {
+                openEntry(entry)
+            } label: {
                 content
             }
-            .buttonStyle(XCardPressStyle())
             .contextMenu {
                 pinContextMenu(for: entry)
             }
@@ -589,7 +594,6 @@ struct InfoView: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: XRadius.card, style: .continuous))
             .xCard(cornerRadius: XRadius.card)
-            .xCardPressContainer()
         }
     }
 
@@ -644,20 +648,20 @@ struct InfoView: View {
         .animation(didLoadPinned ? .spring(response: 0.28, dampingFraction: 0.82) : nil, value: isEditingPins)
 
         if isEditingPins {
-            Button {
+            XRowPulseButton(cornerRadius: 0) {
                 if pinned || canAddMore {
                     togglePin(entry)
                 }
             } label: {
                 rowContent
             }
-            .buttonStyle(XCardChildPressStyle())
             .accessibilityLabel(pinned ? "移出常用 \(entry.title)" : "加入常用 \(entry.title)")
         } else {
-            entryControl(entry) {
+            XRowPulseButton(cornerRadius: 0) {
+                openEntry(entry)
+            } label: {
                 rowContent
             }
-            .buttonStyle(XCardChildPressStyle())
             .contextMenu {
                 pinContextMenu(for: entry)
             }
@@ -688,7 +692,9 @@ struct InfoView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     ForEach(webEntries) { entry in
-                        entryControl(entry) {
+                        XCardPulseButton {
+                            openEntry(entry)
+                        } label: {
                             XGlassCapsule {
                                 HStack(spacing: 7) {
                                     Image(systemName: entry.icon)
@@ -705,7 +711,6 @@ struct InfoView: View {
                                 .padding(.vertical, 10)
                             }
                         }
-                        .buttonStyle(XCardPressStyle())
                         .contextMenu {
                             pinContextMenu(for: entry)
                         }
@@ -725,7 +730,9 @@ struct InfoView: View {
         } else {
             VStack(spacing: 0) {
                 ForEach(Array(filteredEntries.enumerated()), id: \.element.id) { index, entry in
-                    entryControl(entry) {
+                    XRowPulseButton(cornerRadius: 0) {
+                        openEntry(entry)
+                    } label: {
                         HStack(spacing: 12) {
                             serviceIcon(entry, size: 32)
                             VStack(alignment: .leading, spacing: 2) {
@@ -760,7 +767,6 @@ struct InfoView: View {
                             }
                         }
                     }
-                    .buttonStyle(XCardChildPressStyle())
                     .contextMenu {
                         pinContextMenu(for: entry)
                     }
@@ -768,7 +774,6 @@ struct InfoView: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: XRadius.card, style: .continuous))
             .xCard(cornerRadius: XRadius.card)
-            .xCardPressContainer()
             .padding(.horizontal, 20)
             .padding(.top, 4)
             .padding(.bottom, 28)
@@ -881,122 +886,80 @@ struct InfoView: View {
 
             VStack(spacing: 0) {
                 ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                    entryControl(entry) {
+                    XRowPulseButton(cornerRadius: 0) {
+                        openEntry(entry)
+                    } label: {
                         serviceRow(entry, showsDivider: index < entries.count - 1)
                     }
-                    .buttonStyle(XCardChildPressStyle())
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: XRadius.card, style: .continuous))
             .xCard(cornerRadius: XRadius.card)
-            .xCardPressContainer()
         }
     }
 
     // MARK: - 统一路由与辅助
 
+    private func openEntry(_ entry: Entry) {
+        if usesWorkspace, let page = entry.page, navigate != nil {
+            openWorkspacePage(page)
+            return
+        }
+        switch entry {
+        case .bill:
+            performWithCASIfNeeded { showsElectricity = true }
+        case .exam, .grade, .plan, .calendar, .xgyj, .notices, .freeClassroom:
+            navPath.append(entry)
+        case .netfee:
+            performWithCASIfNeeded {
+                webLink = WebLink(
+                    title: "校园网充值",
+                    urlString: "https://self.xatu.edu.cn/Self/sso/packageChange"
+                )
+            }
+        case .checkin:
+            showsCheckin = true
+        case .leave:
+            performWithCASIfNeeded {
+                webLink = WebLink(
+                    title: "请销假",
+                    urlString: "https://ehall.xatu.edu.cn/xsfw/sys/swmxsqjapp/*default/index.do?wxType=1"
+                )
+            }
+        case .ehall:
+            performWithCASIfNeeded {
+                webLink = WebLink(title: "一网通办", urlString: "https://ywtb.xatu.edu.cn/")
+            }
+        case .settings:
+            showsSettings = true
+        case .jwgl:
+            webLink = WebLink(title: "教务系统", urlString: "http://jwgl2018.xatu.edu.cn/")
+        case .yjsy:
+            webLink = WebLink(title: "研究生系统", urlString: "http://yjsy.xatu.edu.cn/pyxx/")
+        case .library:
+            performWithCASIfNeeded { showsLibrary = true }
+        }
+    }
+
     @ViewBuilder
-    private func entryControl<Label: View>(_ entry: Entry, @ViewBuilder label: () -> Label) -> some View {
-        if usesWorkspace, let page = entry.page, let navigate {
-            Button { openWorkspacePage(page) } label: { label() }
-        } else if entry == .bill {
-            Button {
-                performWithCASIfNeeded { showsElectricity = true }
-            } label: {
-                label()
-            }
-        } else if entry == .exam {
-            NavigationLink {
-                ExamView()
-            } label: {
-                label()
-            }
-        } else if entry == .grade {
-            NavigationLink {
-                GradeView()
-            } label: {
-                label()
-            }
-        } else if entry == .plan {
-            NavigationLink {
-                PlanView()
-            } label: {
-                label()
-            }
-        } else if entry == .netfee {
-            Button {
-                performWithCASIfNeeded {
-                    webLink = WebLink(
-                        title: "校园网充值",
-                        urlString: "https://self.xatu.edu.cn/Self/sso/packageChange"
-                    )
-                }
-            } label: {
-                label()
-            }
-        } else if entry == .checkin {
-            Button { showsCheckin = true } label: { label() }
-        } else if entry == .leave {
-            Button {
-                performWithCASIfNeeded {
-                    webLink = WebLink(
-                        title: "请销假",
-                        urlString: "https://ehall.xatu.edu.cn/xsfw/sys/swmxsqjapp/*default/index.do?wxType=1"
-                    )
-                }
-            } label: {
-                label()
-            }
-        } else if entry == .calendar {
-            NavigationLink { SchoolCalendarView() } label: { label() }
-        } else if entry == .ehall {
-            Button {
-                performWithCASIfNeeded {
-                    webLink = WebLink(title: "一网通办", urlString: "https://ywtb.xatu.edu.cn/")
-                }
-            } label: {
-                label()
-            }
-        } else if entry == .settings {
-            Button { showsSettings = true } label: { label() }
-        } else if entry == .jwgl {
-            Button {
-                webLink = WebLink(title: "教务系统", urlString: "http://jwgl2018.xatu.edu.cn/")
-            } label: {
-                label()
-            }
-        } else if entry == .yjsy {
-            Button {
-                webLink = WebLink(title: "研究生系统", urlString: "http://yjsy.xatu.edu.cn/pyxx/")
-            } label: {
-                label()
-            }
-        } else if entry == .xgyj {
-            NavigationLink {
-                XgYjView()
-            } label: {
-                label()
-            }
-        } else if entry == .library {
-            Button {
-                performWithCASIfNeeded { showsLibrary = true }
-            } label: {
-                label()
-            }
-        } else if entry == .notices {
-            NavigationLink {
-                CampusNoticesView()
-            } label: {
-                label()
-            }
-        } else if entry == .freeClassroom {
-            NavigationLink {
-                FreeClassroomView()
-            } label: {
-                label()
-            }
-        } else {
-            Button { pending = entry } label: { label() }
+    private func destinationView(for entry: Entry) -> some View {
+        switch entry {
+        case .exam:
+            ExamView()
+        case .grade:
+            GradeView()
+        case .plan:
+            PlanView()
+        case .calendar:
+            SchoolCalendarView()
+        case .xgyj:
+            XgYjView()
+        case .notices:
+            CampusNoticesView()
+        case .freeClassroom:
+            FreeClassroomView()
+        default:
+            EmptyView()
         }
     }
 
