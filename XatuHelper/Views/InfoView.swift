@@ -328,7 +328,7 @@ struct InfoView: View {
                     .ignoresSafeArea()
 
                 if !usesWorkspace {
-                    XAmbientTopGlow(height: 160)
+                    XAmbientTopGlow(height: XAmbientTopGlow.mainTabHeight)
                 }
 
                 if usesWorkspace {

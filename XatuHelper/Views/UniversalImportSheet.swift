@@ -813,8 +813,11 @@ private struct BridgeSelectionSheet: View {
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background {
-                XAmbientTopGlow(color: .blue, secondaryColor: .cyan, height: 180)
-                    .opacity(0.75)
+                ZStack(alignment: .top) {
+                    Color(.systemGroupedBackground).ignoresSafeArea()
+                    XAmbientTopGlow(color: .blue, secondaryColor: .cyan, height: 180)
+                        .opacity(0.8)
+                }
             }
             .navigationTitle(request.title)
             .navigationBarTitleDisplayMode(.inline)
@@ -878,8 +881,11 @@ private struct BridgePromptSheet: View {
             }
             .scrollContentBackground(.hidden)
             .background {
-                XAmbientTopGlow(color: .blue, secondaryColor: .cyan, height: 180)
-                    .opacity(0.75)
+                ZStack(alignment: .top) {
+                    Color(.systemGroupedBackground).ignoresSafeArea()
+                    XAmbientTopGlow(color: .blue, secondaryColor: .cyan, height: 180)
+                        .opacity(0.8)
+                }
             }
             .navigationTitle(request.title)
             .navigationBarTitleDisplayMode(.inline)
@@ -955,8 +961,11 @@ private struct UniversalTermPickerSheet: View {
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background {
-                XAmbientTopGlow(color: .blue, secondaryColor: .cyan, height: 180)
-                    .opacity(0.75)
+                ZStack(alignment: .top) {
+                    Color(.systemGroupedBackground).ignoresSafeArea()
+                    XAmbientTopGlow(color: .blue, secondaryColor: .cyan, height: 180)
+                        .opacity(0.8)
+                }
             }
             .navigationTitle("选择学期")
             .navigationBarTitleDisplayMode(.inline)

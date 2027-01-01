@@ -405,94 +405,162 @@ struct PeerImportConfirmSheet: View {
     }
 
     var body: some View {
+        let peerTint = PeerPalette.color(for: colorIndex)
         NavigationStack {
-            Form {
-                if let existing = targetExistingPeer {
-                    Section {
-                        Label("将更新「\(existing.nickname)」当前学期的课表。", systemImage: "arrow.triangle.2.circlepath")
-                            .font(.subheadline)
-                            .foregroundStyle(.blue)
-                    }
-                }
-
-                if isExternalSemester {
-                    Section {
-                        Label("已归入当前学期「\(activeSemesterName)」，可直接同屏对比或查空课。", systemImage: "calendar.badge.plus")
-                            .font(.subheadline)
-                            .foregroundStyle(.blue)
-                    }
-                } else if isDifferentLocalSemester {
-                    Section {
-                        Label("该课表属于「\(payload.semesterName)」，保存后将按学期归档到对应学期。", systemImage: "calendar.badge.exclamationmark")
-                            .font(.subheadline)
-                            .foregroundStyle(.orange)
-                    }
-                }
-
-                Section("课表信息") {
-                    let trimmedSchool = schoolName.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !trimmedSchool.isEmpty {
-                        LabeledContent("学校", value: trimmedSchool)
-                    }
-                    LabeledContent("学期", value: payload.semesterName)
-                    if let monday = payload.weekOneMonday {
-                        LabeledContent("第 1 周周一", value: monday)
-                    }
-                    if let schedule = payload.periodSchedule,
-                       let first = schedule.slots.first,
-                       let last = schedule.slots.last {
-                        LabeledContent("作息时间", value: "\(schedule.periodCount) 节（\(first.start)–\(last.end)）")
-                    }
-                    LabeledContent("内容", value: PeerTimetable.describeContent(mode: payload.mode, occurrences: payload.occurrences))
-                    LabeledContent("课时块", value: "\(blockCount) 项")
-                }
-
-                Section("本地备注与配色") {
-                    TextField("昵称", text: $nickname)
-                        .onChange(of: nickname) { _, newValue in
-                            if newValue.count > 20 {
-                                nickname = String(newValue.prefix(20))
-                            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let existing = targetExistingPeer {
+                        HStack(spacing: 10) {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.blue)
+                            Text("将更新「\(existing.nickname)」当前学期的课表。")
+                                .font(.subheadline)
+                                .foregroundStyle(.primary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
                         }
+                        .padding(14)
+                        .xCard(tint: .blue, tintStrength: 0.09, cornerRadius: XRadius.callout)
+                    }
 
-                    if isExternalSemester || !schoolName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        TextField("学校名称（选填）", text: $schoolName)
-                            .onChange(of: schoolName) { _, newValue in
-                                if newValue.count > 24 {
-                                    schoolName = String(newValue.prefix(24))
+                    if isExternalSemester {
+                        HStack(spacing: 10) {
+                            Image(systemName: "calendar.badge.plus")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.blue)
+                            Text("已归入当前学期「\(activeSemesterName)」，可直接同屏对比或查空课。")
+                                .font(.subheadline)
+                                .foregroundStyle(.primary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(14)
+                        .xCard(tint: .blue, tintStrength: 0.09, cornerRadius: XRadius.callout)
+                    } else if isDifferentLocalSemester {
+                        HStack(spacing: 10) {
+                            Image(systemName: "calendar.badge.exclamationmark")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.orange)
+                            Text("该课表属于「\(payload.semesterName)」，保存后将按学期归档到对应学期。")
+                                .font(.subheadline)
+                                .foregroundStyle(.primary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(14)
+                        .xCard(tint: .orange, tintStrength: 0.10, cornerRadius: XRadius.callout)
+                    }
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        XCardHeader(systemName: "info.circle.fill", tint: peerTint, title: "课表信息", showsChevron: false)
+
+                        VStack(spacing: 10) {
+                            let trimmedSchool = schoolName.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !trimmedSchool.isEmpty {
+                                LabeledContent("学校", value: trimmedSchool)
+                                Divider().opacity(0.65)
+                            }
+                            LabeledContent("学期", value: payload.semesterName)
+                            if let monday = payload.weekOneMonday {
+                                Divider().opacity(0.65)
+                                LabeledContent("第 1 周周一", value: monday)
+                            }
+                            if let schedule = payload.periodSchedule,
+                               let first = schedule.slots.first,
+                               let last = schedule.slots.last {
+                                Divider().opacity(0.65)
+                                LabeledContent("作息时间", value: "\(schedule.periodCount) 节（\(first.start)–\(last.end)）")
+                            }
+                            Divider().opacity(0.65)
+                            LabeledContent("内容", value: PeerTimetable.describeContent(mode: payload.mode, occurrences: payload.occurrences))
+                            Divider().opacity(0.65)
+                            LabeledContent("课时块", value: "\(blockCount) 项")
+                        }
+                        .font(.subheadline)
+                    }
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .xCard(cornerRadius: XRadius.card)
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        XCardHeader(systemName: "person.fill", tint: peerTint, title: "本地备注与配色", showsChevron: false)
+
+                        TextField("昵称", text: $nickname)
+                            .onChange(of: nickname) { _, newValue in
+                                if newValue.count > 20 {
+                                    nickname = String(newValue.prefix(20))
                                 }
                             }
-                    }
+                            .padding(.vertical, 2)
 
-                    PeerColorPickerRow(colorIndex: $colorIndex)
-                }
-
-                if isExternalSemester || payload.weekOneMonday != nil || weekOffset != 0 {
-                    Section {
-                        Picker("周次对齐", selection: $weekOffset) {
-                            ForEach(-6...6, id: \.self) { offset in
-                                Text(PeerTimetable.weekOffsetLabel(offset)).tag(offset)
-                            }
+                        if isExternalSemester || !schoolName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Divider().opacity(0.65)
+                            TextField("学校名称（选填）", text: $schoolName)
+                                .onChange(of: schoolName) { _, newValue in
+                                    if newValue.count > 24 {
+                                        schoolName = String(newValue.prefix(24))
+                                    }
+                                }
+                                .padding(.vertical, 2)
                         }
-                    } header: {
-                        Text("开学周次")
-                    } footer: {
-                        if let peerMonday = payload.weekOneMonday {
-                            if let localMonday = localWeekOneMonday, autoAlignedOffset != nil {
-                                Text("已根据双方第 1 周周一（本机 \(localMonday) / 对方 \(peerMonday)）自动对齐，如有差异可手动微调。")
-                            } else {
-                                Text("对方第 1 周周一为 \(peerMonday)，与本机差距较大或无法自动计算，请按实际开学差手动调整。")
+
+                        Divider().opacity(0.65)
+                        PeerColorPickerRow(colorIndex: $colorIndex)
+                    }
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .xCard(tint: peerTint, tintStrength: 0.06, cornerRadius: XRadius.card)
+
+                    if isExternalSemester || payload.weekOneMonday != nil || weekOffset != 0 {
+                        VStack(alignment: .leading, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 12) {
+                                XCardHeader(systemName: "calendar.badge.clock", tint: peerTint, title: "开学周次", showsChevron: false)
+
+                                LabeledContent("周次对齐") {
+                                    Picker("周次对齐", selection: $weekOffset) {
+                                        ForEach(-6...6, id: \.self) { offset in
+                                            Text(PeerTimetable.weekOffsetLabel(offset)).tag(offset)
+                                        }
+                                    }
+                                    .pickerStyle(.menu)
+                                    .labelsHidden()
+                                }
                             }
-                        } else {
-                            Text("该二维码未包含第 1 周周一日期（旧版生成），若双方开学时间不同可在此手动调整。")
+                            .padding(18)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .xCard(cornerRadius: XRadius.card)
+
+                            Group {
+                                if let peerMonday = payload.weekOneMonday {
+                                    if let localMonday = localWeekOneMonday, autoAlignedOffset != nil {
+                                        Text("已根据双方第 1 周周一（本机 \(localMonday) / 对方 \(peerMonday)）自动对齐，如有差异可手动微调。")
+                                    } else {
+                                        Text("对方第 1 周周一为 \(peerMonday)，与本机差距较大或无法自动计算，请按实际开学差手动调整。")
+                                    }
+                                } else {
+                                    Text("该二维码未包含第 1 周周一日期（旧版生成），若双方开学时间不同可在此手动调整。")
+                                }
+                            }
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
                         }
                     }
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .padding(.bottom, 28)
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
             }
-            .scrollContentBackground(.hidden)
             .background {
-                XAmbientTopGlow(height: 150)
-                    .opacity(0.75)
+                ZStack(alignment: .top) {
+                    Color(.systemGroupedBackground)
+                        .ignoresSafeArea()
+                    XAmbientTopGlow(color: peerTint, secondaryColor: peerTint.opacity(0.45), height: 180)
+                        .opacity(0.85)
+                }
             }
             .navigationTitle(targetExistingPeer == nil ? "导入好友课表" : "更新好友课表")
             .navigationBarTitleDisplayMode(.inline)
@@ -527,6 +595,7 @@ struct PeerImportConfirmSheet: View {
                 }
             }
         }
+        .presentationDragIndicator(.visible)
     }
 }
 
@@ -550,46 +619,82 @@ struct PeerEditSheet: View {
     }
 
     var body: some View {
+        let peerTint = PeerPalette.color(for: colorIndex)
         NavigationStack {
-            Form {
-                Section("备注与配色") {
-                    TextField("昵称", text: $nickname)
-                        .onChange(of: nickname) { _, newValue in
-                            if newValue.count > 20 {
-                                nickname = String(newValue.prefix(20))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        XCardHeader(systemName: "person.fill", tint: peerTint, title: "备注与配色", showsChevron: false)
+
+                        TextField("昵称", text: $nickname)
+                            .onChange(of: nickname) { _, newValue in
+                                if newValue.count > 20 {
+                                    nickname = String(newValue.prefix(20))
+                                }
+                            }
+                            .padding(.vertical, 2)
+
+                        Divider().opacity(0.65)
+
+                        TextField("学校名称（选填）", text: $schoolName)
+                            .onChange(of: schoolName) { _, newValue in
+                                if newValue.count > 24 {
+                                    schoolName = String(newValue.prefix(24))
+                                }
+                            }
+                            .padding(.vertical, 2)
+
+                        Divider().opacity(0.65)
+
+                        PeerColorPickerRow(colorIndex: $colorIndex)
+                    }
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .xCard(tint: peerTint, tintStrength: 0.07, cornerRadius: XRadius.card)
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            XCardHeader(systemName: "calendar.badge.clock", tint: peerTint, title: "开学周次", showsChevron: false)
+
+                            LabeledContent("周次对齐") {
+                                Picker("周次对齐", selection: $weekOffset) {
+                                    ForEach(-6...6, id: \.self) { offset in
+                                        Text(PeerTimetable.weekOffsetLabel(offset)).tag(offset)
+                                    }
+                                }
+                                .pickerStyle(.menu)
+                                .labelsHidden()
                             }
                         }
+                        .padding(18)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .xCard(cornerRadius: XRadius.card)
 
-                    TextField("学校名称（选填）", text: $schoolName)
-                        .onChange(of: schoolName) { _, newValue in
-                            if newValue.count > 24 {
-                                schoolName = String(newValue.prefix(24))
+                        Group {
+                            if let monday = peer.weekOneMonday {
+                                Text("对方第 1 周周一：\(monday)。查看本机教学周时，将自动按此偏移展示对方的对应周次课程。")
+                            } else {
+                                Text("查看本机教学周时，将自动按此偏移展示对方的对应周次课程。")
                             }
                         }
-
-                    PeerColorPickerRow(colorIndex: $colorIndex)
-                }
-
-                Section {
-                    Picker("周次对齐", selection: $weekOffset) {
-                        ForEach(-6...6, id: \.self) { offset in
-                            Text(PeerTimetable.weekOffsetLabel(offset)).tag(offset)
-                        }
-                    }
-                } header: {
-                    Text("开学周次")
-                } footer: {
-                    if let monday = peer.weekOneMonday {
-                        Text("对方第 1 周周一：\(monday)。查看本机教学周时，将自动按此偏移展示对方的对应周次课程。")
-                    } else {
-                        Text("查看本机教学周时，将自动按此偏移展示对方的对应周次课程。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
                     }
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .padding(.bottom, 28)
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
             }
-            .scrollContentBackground(.hidden)
             .background {
-                XAmbientTopGlow(height: 150)
-                    .opacity(0.75)
+                ZStack(alignment: .top) {
+                    Color(.systemGroupedBackground)
+                        .ignoresSafeArea()
+                    XAmbientTopGlow(color: peerTint, secondaryColor: peerTint.opacity(0.45), height: 180)
+                        .opacity(0.85)
+                }
             }
             .navigationTitle("编辑成员")
             .navigationBarTitleDisplayMode(.inline)
@@ -612,6 +717,7 @@ struct PeerEditSheet: View {
                 }
             }
         }
+        .presentationDragIndicator(.visible)
     }
 }
 
@@ -917,56 +1023,100 @@ struct CommonFreeSlotsSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section("参与成员（\(participants.count) 人）") {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(participants) { participant in
-                                HStack(spacing: 5) {
-                                    Circle()
-                                        .fill(PeerPalette.color(for: participant.colorIndex))
-                                        .frame(width: 8, height: 8)
-                                    Text(participant.name)
-                                        .font(.caption.weight(.medium))
-                                }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(Color(.tertiarySystemFill), in: Capsule())
-                            }
-                        }
-                        .padding(.vertical, 2)
-                    }
-                }
-
-                if groupedByDay.isEmpty {
-                    Section {
-                        ContentUnavailableView(
-                            "暂无全员共同空课",
-                            systemImage: "calendar.badge.minus",
-                            description: Text("第 \(week) 周内暂无所有成员同时无课的节次")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        XCardHeader(
+                            systemName: "person.2.fill",
+                            tint: .green,
+                            title: "参与成员（\(participants.count) 人）",
+                            showsChevron: false
                         )
-                    }
-                } else {
-                    ForEach(groupedByDay, id: \.day) { group in
-                        Section("周\(group.items[0].weekdayLabel)") {
-                            ForEach(group.items) { slot in
-                                HStack {
-                                    Text(slot.periodText)
-                                        .font(.body.weight(.medium))
-                                    Spacer()
-                                    Text(timeSpan(for: slot))
-                                        .font(.caption.monospacedDigit())
-                                        .foregroundStyle(.secondary)
+
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(participants) { participant in
+                                    HStack(spacing: 5) {
+                                        Circle()
+                                            .fill(PeerPalette.color(for: participant.colorIndex))
+                                            .frame(width: 8, height: 8)
+                                        Text(participant.name)
+                                            .font(.caption.weight(.medium))
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(Color(.tertiarySystemFill), in: Capsule())
                                 }
                             }
+                            .padding(.vertical, 2)
+                        }
+                    }
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .xCard(tint: .green, tintStrength: 0.06, cornerRadius: XRadius.card)
+
+                    if groupedByDay.isEmpty {
+                        VStack(spacing: 12) {
+                            XIconBadge(systemName: "calendar.badge.minus", tint: .green, size: 52)
+                            Text("暂无全员共同空课")
+                                .font(.headline)
+                                .foregroundStyle(.primary)
+                            Text("第 \(week) 周内暂无所有成员同时无课的节次")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 32)
+                        .padding(.horizontal, 20)
+                        .xCard(cornerRadius: XRadius.card)
+                    } else {
+                        ForEach(groupedByDay, id: \.day) { group in
+                            VStack(alignment: .leading, spacing: 12) {
+                                XCardHeader(
+                                    systemName: "calendar",
+                                    tint: .green,
+                                    title: "周\(group.items[0].weekdayLabel)",
+                                    trailing: "\(group.items.count) 段",
+                                    showsChevron: false
+                                )
+
+                                VStack(spacing: 0) {
+                                    ForEach(Array(group.items.enumerated()), id: \.element.id) { index, slot in
+                                        if index > 0 {
+                                            Divider().opacity(0.65).padding(.vertical, 10)
+                                        }
+                                        HStack {
+                                            Text(slot.periodText)
+                                                .font(.body.weight(.medium))
+                                                .foregroundStyle(.primary)
+                                            Spacer()
+                                            Text(timeSpan(for: slot))
+                                                .font(.caption.monospacedDigit())
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(18)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .xCard(cornerRadius: XRadius.card)
                         }
                     }
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .padding(.bottom, 28)
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
             }
-            .scrollContentBackground(.hidden)
             .background {
-                XAmbientTopGlow(color: .green, height: 150)
-                    .opacity(0.75)
+                ZStack(alignment: .top) {
+                    Color(.systemGroupedBackground)
+                        .ignoresSafeArea()
+                    XAmbientTopGlow(color: .green, secondaryColor: .mint, height: 180)
+                        .opacity(0.8)
+                }
             }
             .navigationTitle("第 \(week) 周共同空课")
             .navigationBarTitleDisplayMode(.inline)
@@ -995,6 +1145,7 @@ struct CommonFreeSlotsSheet: View {
                 }
             }
         }
+        .presentationDragIndicator(.visible)
     }
 
     private func timeSpan(for slot: CommonFreeSlot) -> String {

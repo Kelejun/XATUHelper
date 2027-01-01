@@ -156,3 +156,29 @@ struct ScheduleFlowLayout: Layout {
         return CacheData(rows: rows, rowHeights: rowHeights, totalHeight: totalHeight, lastWidth: maxWidth)
     }
 }
+
+/// 首页近期待办、课表页与日程页共用的快捷添加菜单项
+struct CampusQuickAddMenuContent: View {
+    let canEditTimetable: Bool
+    let onAddHomework: () -> Void
+    let onAddEvent: () -> Void
+    let onAddManualCourse: () -> Void
+    let onAIImportCourses: () -> Void
+
+    var body: some View {
+        Button(action: onAddHomework) {
+            Label("添加作业 / 待办", systemImage: "checklist")
+        }
+        Button(action: onAddEvent) {
+            Label("添加日程", systemImage: "calendar.badge.plus")
+        }
+        if canEditTimetable {
+            Button(action: onAddManualCourse) {
+                Label("手动添加课程", systemImage: "book.closed")
+            }
+            Button(action: onAIImportCourses) {
+                Label("AI 批量导入课程", systemImage: "sparkles")
+            }
+        }
+    }
+}

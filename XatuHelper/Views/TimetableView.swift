@@ -469,9 +469,11 @@ struct TimetableView: View {
         )
 
         return ZStack(alignment: .top) {
-            Color(.systemGroupedBackground)
-                .ignoresSafeArea()
-            XAmbientTopGlow(height: 180)
+            if embedsNavigationStack {
+                Color(.systemGroupedBackground)
+                    .ignoresSafeArea()
+                XAmbientTopGlow(height: XAmbientTopGlow.mainTabHeight)
+            }
 
             VStack(spacing: 0) {
                 VStack(spacing: 0) {
@@ -632,37 +634,34 @@ struct TimetableView: View {
             }
             if isViewingOnlySelf && app.canEditTimetable {
                 Menu {
-                    Button {
-                        addingScheduleKind = .homework
-                        showsAddScheduleItem = true
-                    } label: {
-                        Label("添加作业 / 待办", systemImage: "checklist")
-                    }
-                    Button {
-                        addingScheduleKind = .event
-                        showsAddScheduleItem = true
-                    } label: {
-                        Label("添加日程", systemImage: "calendar.badge.plus")
-                    }
-                    Button {
-                        showAddCourse = true
-                    } label: {
-                        Label("手动添加课程", systemImage: "book.closed")
-                    }
-                    Button {
-                        showSupplementAIImport = true
-                    } label: {
-                        Label("AI 批量导入课程", systemImage: "sparkles")
-                    }
+                    CampusQuickAddMenuContent(
+                        canEditTimetable: app.canEditTimetable,
+                        onAddHomework: {
+                            addingScheduleKind = .homework
+                            showsAddScheduleItem = true
+                        },
+                        onAddEvent: {
+                            addingScheduleKind = .event
+                            showsAddScheduleItem = true
+                        },
+                        onAddManualCourse: {
+                            showAddCourse = true
+                        },
+                        onAIImportCourses: {
+                            showSupplementAIImport = true
+                        }
+                    )
                 } label: {
-                    Label("添加", systemImage: "plus")
+                    Image(systemName: "plus")
                 }
+                .accessibilityLabel("添加")
             } else if let manualPeer = soleSelectedManualPeer {
                 Button {
                     addingManualCoursePeer = ManualPeerTarget(id: manualPeer.id)
                 } label: {
-                    Label("添加课程", systemImage: "plus")
+                    Image(systemName: "plus")
                 }
+                .accessibilityLabel("添加课程")
             }
         }
     }
@@ -1433,40 +1432,46 @@ struct TimetableScheduleHubView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                if hasMountedTimetable || segment == .timetable {
-                    let isActive = segment == .timetable
-                    TimetableView(
-                        visibleWeek: $visibleWeek,
-                        embedsNavigationStack: false,
-                        showsNavigationTitle: false,
-                        showsToolbar: isActive,
-                        isActiveInHub: isActive
-                    )
-                    .opacity(isActive ? 1 : 0)
-                    .offset(x: (!reduceMotion && !isActive) ? -18 : 0)
-                    .allowsHitTesting(isActive)
-                    .accessibilityHidden(!isActive)
-                    .zIndex(isActive ? 1 : 0)
-                }
+            ZStack(alignment: .top) {
+                Color(.systemGroupedBackground)
+                    .ignoresSafeArea()
+                XAmbientTopGlow(height: XAmbientTopGlow.mainTabHeight)
 
-                if hasMountedSchedule || segment == .schedule {
-                    let isActive = segment == .schedule
-                    ScheduleView(
-                        initialMode: .day,
-                        embeddedInTimetableTab: true,
-                        showsToolbar: isActive,
-                        isActiveInHub: isActive
-                    )
-                    .opacity(isActive ? 1 : 0)
-                    .offset(x: (!reduceMotion && !isActive) ? 18 : 0)
-                    .allowsHitTesting(isActive)
-                    .accessibilityHidden(!isActive)
-                    .zIndex(isActive ? 1 : 0)
+                ZStack {
+                    if hasMountedTimetable || segment == .timetable {
+                        let isActive = segment == .timetable
+                        TimetableView(
+                            visibleWeek: $visibleWeek,
+                            embedsNavigationStack: false,
+                            showsNavigationTitle: false,
+                            showsToolbar: isActive,
+                            isActiveInHub: isActive
+                        )
+                        .opacity(isActive ? 1 : 0)
+                        .offset(x: (!reduceMotion && !isActive) ? -18 : 0)
+                        .allowsHitTesting(isActive)
+                        .accessibilityHidden(!isActive)
+                        .zIndex(isActive ? 1 : 0)
+                    }
+
+                    if hasMountedSchedule || segment == .schedule {
+                        let isActive = segment == .schedule
+                        ScheduleView(
+                            initialMode: .day,
+                            embeddedInTimetableTab: true,
+                            showsToolbar: isActive,
+                            isActiveInHub: isActive
+                        )
+                        .opacity(isActive ? 1 : 0)
+                        .offset(x: (!reduceMotion && !isActive) ? 18 : 0)
+                        .allowsHitTesting(isActive)
+                        .accessibilityHidden(!isActive)
+                        .zIndex(isActive ? 1 : 0)
+                    }
                 }
+                .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.88), value: segment)
+                .xTabHorizontalSlide(activeIndex: activeMainTabIndex, tabIndex: 1)
             }
-            .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.88), value: segment)
-            .xTabHorizontalSlide(activeIndex: activeMainTabIndex, tabIndex: 1)
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

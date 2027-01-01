@@ -92,17 +92,144 @@ extension View {
     }
 }
 
-/// 卡片按压反馈，遵守系统「减少动态效果」设置
+/// 卡片按压反馈，遵守系统「减少动态效果」设置；快速轻点时最短保持 90ms 可见压缩态
 struct XCardPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        XCardPressStyleBody(isPressed: configuration.isPressed) {
+            configuration.label
+        }
+    }
+}
+
+private struct XCardPressStyleBody<Content: View>: View {
+    let isPressed: Bool
+    @ViewBuilder let content: () -> Content
+
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var visuallyPressed = false
+    @State private var pressedAt: Date?
+    @State private var releaseTask: Task<Void, Never>?
+
+    var body: some View {
+        content()
+            .scaleEffect(visuallyPressed && !reduceMotion ? 0.962 : 1.0)
+            .opacity(visuallyPressed ? 0.91 : 1.0)
+            .brightness(visuallyPressed ? (colorScheme == .dark ? 0.04 : -0.025) : 0)
+            .animation(
+                visuallyPressed
+                    ? .easeOut(duration: 0.07)
+                    : .spring(response: 0.24, dampingFraction: 0.76),
+                value: visuallyPressed
+            )
+            .onChange(of: isPressed) { _, pressed in
+                if pressed {
+                    releaseTask?.cancel()
+                    releaseTask = nil
+                    pressedAt = Date()
+                    visuallyPressed = true
+                } else {
+                    let elapsed = pressedAt.map { Date().timeIntervalSince($0) } ?? 1
+                    let remaining = max(0, 0.09 - elapsed)
+                    if remaining <= 0.005 {
+                        visuallyPressed = false
+                    } else {
+                        releaseTask?.cancel()
+                        releaseTask = Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(Int(remaining * 1000)))
+                            guard !Task.isCancelled else { return }
+                            visuallyPressed = false
+                        }
+                    }
+                }
+            }
+            .onDisappear {
+                releaseTask?.cancel()
+                releaseTask = nil
+                visuallyPressed = false
+            }
+    }
+}
+
+/// 独立卡片轻点脉冲按钮：即使在 ScrollView 中快速轻点，也会先完成一次清晰按压反馈再执行动作
+struct XCardPulseButton<Label: View>: View {
+    let action: () -> Void
+    @ViewBuilder let label: () -> Label
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHeld = false
+    @State private var wasHeldDuringPress = false
+    @State private var isPulsing = false
+    @State private var isHandlingTap = false
+
+    private var active: Bool {
+        isHeld || isPulsing
+    }
+
+    var body: some View {
+        Button {
+            handleTap()
+        } label: {
+            label()
+                .scaleEffect(active && !reduceMotion ? 0.962 : 1.0)
+                .opacity(active ? 0.91 : 1.0)
+                .brightness(active ? (colorScheme == .dark ? 0.04 : -0.025) : 0)
+                .animation(
+                    active
+                        ? .easeOut(duration: 0.07)
+                        : .spring(response: 0.24, dampingFraction: 0.76),
+                    value: active
+                )
+        }
+        .buttonStyle(XCardRawPressStyle(onPressedChange: { pressed in
+            if pressed {
+                wasHeldDuringPress = true
+            }
+            isHeld = pressed
+        }))
+        .onDisappear {
+            isHeld = false
+            isPulsing = false
+            isHandlingTap = false
+            wasHeldDuringPress = false
+        }
+    }
+
+    private func handleTap() {
+        let alreadyHeld = wasHeldDuringPress
+        wasHeldDuringPress = false
+
+        if reduceMotion || alreadyHeld {
+            isHeld = false
+            action()
+            return
+        }
+        guard !isHandlingTap else { return }
+        isHandlingTap = true
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        withAnimation(.easeOut(duration: 0.07)) {
+            isPulsing = true
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(80))
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.76)) {
+                isPulsing = false
+            }
+            isHandlingTap = false
+            action()
+        }
+    }
+}
+
+private struct XCardRawPressStyle: ButtonStyle {
+    let onPressedChange: (Bool) -> Void
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.968 : 1.0)
-            .opacity(configuration.isPressed ? 0.92 : 1.0)
-            .brightness(configuration.isPressed ? (colorScheme == .dark ? 0.04 : -0.025) : 0)
-            .animation(.spring(response: 0.20, dampingFraction: 0.78), value: configuration.isPressed)
+            .onChange(of: configuration.isPressed) { _, pressed in
+                onPressedChange(pressed)
+            }
     }
 }
 
@@ -133,34 +260,109 @@ private struct XCardPressTriggerKey: EnvironmentKey {
     static let defaultValue: ((Bool) -> Void)? = nil
 }
 
+private struct XCardTapPulseKey: EnvironmentKey {
+    static let defaultValue: ((@escaping () -> Void) -> Void)? = nil
+}
+
 extension EnvironmentValues {
     var xCardPressTrigger: ((Bool) -> Void)? {
         get { self[XCardPressTriggerKey.self] }
         set { self[XCardPressTriggerKey.self] = newValue }
     }
+
+    var xCardTapPulse: ((@escaping () -> Void) -> Void)? {
+        get { self[XCardTapPulseKey.self] }
+        set { self[XCardTapPulseKey.self] = newValue }
+    }
 }
 
-/// 整卡联动按压容器：配合 `XCardChildPressStyle` 使用，点击卡片内任意按钮时缩放整张卡片
+/// 整卡联动按压容器：配合 `XCardChildButton` / `XCardChildPressStyle` 使用，
+/// 点击卡片内任意按钮（含快速轻点）时缩放整张卡片
 struct XCardPressContainerModifier: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isPressed = false
+    @State private var isPulsing = false
+    @State private var wasHeld = false
+    @State private var isHandlingTap = false
+
+    private var active: Bool {
+        isPressed || isPulsing
+    }
 
     func body(content: Content) -> some View {
         content
             .environment(\.xCardPressTrigger) { pressed in
+                if pressed {
+                    wasHeld = true
+                }
                 isPressed = pressed
             }
-            .scaleEffect(isPressed && !reduceMotion ? 0.968 : 1.0)
-            .opacity(isPressed ? 0.92 : 1.0)
-            .brightness(isPressed ? (colorScheme == .dark ? 0.04 : -0.025) : 0)
-            .animation(.spring(response: 0.20, dampingFraction: 0.78), value: isPressed)
+            .environment(\.xCardTapPulse) { action in
+                let alreadyHeld = wasHeld
+                wasHeld = false
+                if reduceMotion || alreadyHeld {
+                    isPressed = false
+                    action()
+                    return
+                }
+                guard !isHandlingTap else { return }
+                isHandlingTap = true
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.easeOut(duration: 0.07)) {
+                    isPulsing = true
+                }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(80))
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.76)) {
+                        isPulsing = false
+                    }
+                    isHandlingTap = false
+                    action()
+                }
+            }
+            .scaleEffect(active && !reduceMotion ? 0.962 : 1.0)
+            .opacity(active ? 0.91 : 1.0)
+            .brightness(active ? (colorScheme == .dark ? 0.04 : -0.025) : 0)
+            .animation(
+                active
+                    ? .easeOut(duration: 0.07)
+                    : .spring(response: 0.24, dampingFraction: 0.76),
+                value: active
+            )
+            .onDisappear {
+                isPressed = false
+                isPulsing = false
+                wasHeld = false
+                isHandlingTap = false
+            }
     }
 }
 
 extension View {
     func xCardPressContainer() -> some View {
         modifier(XCardPressContainerModifier())
+    }
+}
+
+/// 配合 `.xCardPressContainer()` 使用的子按钮：轻点或按住时驱动整张父卡片按压回弹
+struct XCardChildButton<Label: View>: View {
+    let action: () -> Void
+    @ViewBuilder let label: () -> Label
+
+    @Environment(\.xCardTapPulse) private var pulseAndRun
+
+    var body: some View {
+        Button {
+            if let pulseAndRun {
+                pulseAndRun(action)
+            } else {
+                action()
+            }
+        } label: {
+            label()
+        }
+        .buttonStyle(XCardChildPressStyle())
     }
 }
 
@@ -369,6 +571,8 @@ struct XGlassCircle<Content: View>: View {
 
 /// 页面顶部氛围光，按浅深色模式微调不透明度并自然溶入页面底色
 struct XAmbientTopGlow: View {
+    static let mainTabHeight: CGFloat = 240
+
     @Environment(\.colorScheme) private var colorScheme
 
     var color: Color = Color(red: 0.16, green: 0.44, blue: 0.94)

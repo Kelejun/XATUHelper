@@ -22,6 +22,7 @@ struct HomeView: View {
     @State private var showsGreeting = false
     @State private var showsContent = false
     @State private var showsAddCourse = false
+    @State private var showsSupplementAIImport = false
     @State private var showsTimetableSettings = false
     @State private var showsUniversalImport = false
     @State private var showsAddScheduleItem = false
@@ -495,6 +496,9 @@ struct HomeView: View {
         .sheet(isPresented: $showsAddCourse) {
             TimetableEditSheet(operation: .add, week: max(1, app.homeWeek))
         }
+        .sheet(isPresented: $showsSupplementAIImport) {
+            SupplementAIImportSheet()
+        }
         .sheet(isPresented: $showsTimetableSettings) {
             TimetableSettingsSheet()
         }
@@ -581,7 +585,7 @@ struct HomeView: View {
         ]
         let meta = metaParts.compactMap { $0 }.joined(separator: " · ")
 
-        return Button {
+        return XCardPulseButton {
             openCourseDetail(block, showingTomorrow: false, referenceNow: referenceNow)
         } label: {
             VStack(alignment: .leading, spacing: 14) {
@@ -631,7 +635,6 @@ struct HomeView: View {
             .xCard(tint: tint, tintStrength: 0.14)
             .contentShape(.interaction, RoundedRectangle(cornerRadius: XRadius.card, style: .continuous))
         }
-        .buttonStyle(XCardPressStyle())
         .foregroundStyle(.primary)
     }
 
@@ -919,7 +922,7 @@ struct HomeView: View {
         tint: Color? = nil,
         tintStrength: Double = 0.09,
         padding: CGFloat = 20,
-        @ViewBuilder content: () -> Content
+        @ViewBuilder content: @escaping () -> Content
     ) -> some View {
         overviewButton(
             action: { openHomePage(page) },
@@ -937,17 +940,16 @@ struct HomeView: View {
         tint: Color? = nil,
         tintStrength: Double = 0.09,
         padding: CGFloat = 20,
-        @ViewBuilder content: () -> Content
+        @ViewBuilder content: @escaping () -> Content
     ) -> some View {
         let shape = RoundedRectangle(cornerRadius: XRadius.card, style: .continuous)
-        return Button(action: action) {
+        return XCardPulseButton(action: action) {
             content()
                 .padding(padding)
                 .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
                 .xCard(tint: tint, tintStrength: tintStrength)
                 .contentShape(.interaction, shape)
         }
-        .buttonStyle(XCardPressStyle())
         .foregroundStyle(.primary)
     }
 
@@ -961,7 +963,7 @@ struct HomeView: View {
 
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 8) {
-                Button {
+                XCardChildButton {
                     openSchedule(.deadlines)
                 } label: {
                     HStack(alignment: .center, spacing: 6) {
@@ -987,35 +989,33 @@ struct HomeView: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(XCardChildPressStyle())
                 .foregroundStyle(.primary)
 
                 Menu {
-                    Button {
-                        addingScheduleKind = .homework
-                        showsAddScheduleItem = true
-                    } label: {
-                        Label("添加作业 / 待办", systemImage: "checklist")
-                    }
-                    Button {
-                        addingScheduleKind = .event
-                        showsAddScheduleItem = true
-                    } label: {
-                        Label("添加日程", systemImage: "calendar.badge.plus")
-                    }
-                    Button {
-                        showsAddCourse = true
-                    } label: {
-                        Label("手动添加课程", systemImage: "book.closed")
-                    }
+                    CampusQuickAddMenuContent(
+                        canEditTimetable: app.canEditTimetable,
+                        onAddHomework: {
+                            addingScheduleKind = .homework
+                            showsAddScheduleItem = true
+                        },
+                        onAddEvent: {
+                            addingScheduleKind = .event
+                            showsAddScheduleItem = true
+                        },
+                        onAddManualCourse: {
+                            showsAddCourse = true
+                        },
+                        onAIImportCourses: {
+                            showsSupplementAIImport = true
+                        }
+                    )
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(Color.accentColor)
-                        .frame(width: 22, height: 22)
+                        .frame(width: 24, height: 24)
                         .background(Color.accentColor.opacity(0.12), in: Circle())
-                        .padding(.vertical, -2)
-                        .contentShape(Rectangle())
+                        .contentShape(Circle())
                 }
                 .accessibilityLabel("快捷添加")
             }
@@ -1024,7 +1024,7 @@ struct HomeView: View {
                 let displayCompleted = pendingToggleIDs.contains(item.id) ? !item.isCompleted : item.isCompleted
                 let tint = deadlineTint(item)
                 HStack(spacing: 10) {
-                    Button {
+                    XCardChildButton {
                         editingScheduleItem = item
                     } label: {
                         HStack(alignment: .center, spacing: 8) {
@@ -1059,7 +1059,6 @@ struct HomeView: View {
                         .animation(.easeInOut(duration: 0.2), value: displayCompleted)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(XCardChildPressStyle())
                     .foregroundStyle(.primary)
 
                     DeadlineCheckButton(
@@ -1162,7 +1161,7 @@ struct HomeView: View {
         }()
 
         return VStack(alignment: .leading, spacing: 14) {
-            Button(action: openTimetableTab) {
+            XCardChildButton(action: openTimetableTab) {
                 XCardHeader(
                     systemName: "calendar",
                     tint: .blue,
@@ -1172,11 +1171,10 @@ struct HomeView: View {
                 .padding(.vertical, 2)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(XCardChildPressStyle())
             .foregroundStyle(.primary)
 
             if snapshot.displayedPinned.isEmpty && timeline.isEmpty {
-                Button(action: openTimetableTab) {
+                XCardChildButton(action: openTimetableTab) {
                     VStack(spacing: 8) {
                         Image(systemName: "sun.horizon.fill")
                             .font(.system(size: 32, weight: .light))
@@ -1192,18 +1190,16 @@ struct HomeView: View {
                     .padding(.vertical, 14)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(XCardChildPressStyle())
                 .foregroundStyle(.primary)
             } else {
                 VStack(spacing: 8) {
                     ForEach(snapshot.displayedPinned) { item in
-                        Button {
+                        XCardChildButton {
                             editingScheduleItem = item
                         } label: {
                             pinnedOverviewRow(item, referenceNow: snapshot.referenceNow)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(XCardChildPressStyle())
                         .foregroundStyle(.primary)
                     }
                     if !snapshot.displayedPinned.isEmpty && !timeline.isEmpty {
@@ -1226,31 +1222,28 @@ struct HomeView: View {
     private func dayEntryOverviewButton(_ entry: ScheduleAggregator.DayEntry, snapshot: HomeCachedSnapshot) -> some View {
         switch entry {
         case .course(let block, _, _):
-            Button {
+            XCardChildButton {
                 openCourseDetail(block, showingTomorrow: snapshot.showingTomorrow, referenceNow: snapshot.referenceNow)
             } label: {
                 dayEntryOverviewRow(entry, snapshot: snapshot)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(XCardChildPressStyle())
             .foregroundStyle(.primary)
         case .officialExam:
-            Button {
+            XCardChildButton {
                 openHomePage(.exam)
             } label: {
                 dayEntryOverviewRow(entry, snapshot: snapshot)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(XCardChildPressStyle())
             .foregroundStyle(.primary)
         case .item(let item):
-            Button {
+            XCardChildButton {
                 editingScheduleItem = item
             } label: {
                 dayEntryOverviewRow(entry, snapshot: snapshot)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(XCardChildPressStyle())
             .foregroundStyle(.primary)
         }
     }
@@ -1458,9 +1451,9 @@ struct HomeView: View {
         .background((active || next) ? tint.opacity(0.09) : Color.clear, in: RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
     }
 
-    /// 顶部氛围光，往下自然溶入页面底色
+    /// 顶部氛围光，与课程表/校园页保持统一高度并自然溶入页面底色
     private var homeBackground: some View {
-        XAmbientTopGlow()
+        XAmbientTopGlow(height: XAmbientTopGlow.mainTabHeight)
     }
 
     private func examCard(_ item: ExamDisplayItem, referenceNow: Date) -> some View {

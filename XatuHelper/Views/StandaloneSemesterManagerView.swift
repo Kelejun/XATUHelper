@@ -136,25 +136,47 @@ private struct StandaloneSemesterEditorSheet: View {
 
     var body: some View {
         NavigationStack {
-            ZStack(alignment: .top) {
-                XAmbientTopGlow(color: .blue, secondaryColor: .indigo, height: 140)
-                    .opacity(0.75)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        XCardHeader(
+                            systemName: "calendar.badge.plus",
+                            tint: .blue,
+                            title: "学期信息",
+                            showsChevron: false
+                        )
 
-                Form {
-                    Section {
                         TextField("学期名称（如 2026-2027学年 第1学期）", text: $name)
                             .onChange(of: name) { _, newValue in
                                 if newValue.count > 40 { name = String(newValue.prefix(40)) }
                             }
+                            .padding(.vertical, 2)
+
+                        Divider().opacity(0.65)
+
                         DatePicker("第 1 周日期", selection: $weekOneDate, displayedComponents: .date)
-                    } header: {
-                        Text("学期信息")
-                    } footer: {
-                        Text("将自动对齐到所在周的周一（\(StandaloneSemester.formatDayKey(alignedMonday))）作为第 1 周起点。")
                     }
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .xCard(tint: .blue, tintStrength: 0.06, cornerRadius: XRadius.card)
+
+                    Text("将自动对齐到所在周的周一（\(StandaloneSemester.formatDayKey(alignedMonday))）作为第 1 周起点。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
                 }
-                .formStyle(.grouped)
-                .scrollContentBackground(.hidden)
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .padding(.bottom, 28)
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
+            }
+            .background {
+                ZStack(alignment: .top) {
+                    Color(.systemGroupedBackground).ignoresSafeArea()
+                    XAmbientTopGlow(color: .blue, secondaryColor: .indigo, height: 180)
+                        .opacity(0.8)
+                }
             }
             .navigationTitle(editing == nil ? "新建学期" : "编辑学期")
             .navigationBarTitleDisplayMode(.inline)
@@ -176,5 +198,6 @@ private struct StandaloneSemesterEditorSheet: View {
             }
         }
         .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
     }
 }

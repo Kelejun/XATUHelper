@@ -219,30 +219,64 @@ struct ChaoxingLoginSheet: View {
 
     private var pasteCookieSheet: some View {
         NavigationStack {
-            ZStack(alignment: .top) {
-                XAmbientTopGlow(color: .teal, secondaryColor: .cyan, height: 140)
-                    .opacity(0.75)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            XCardHeader(
+                                systemName: "doc.on.clipboard",
+                                tint: .teal,
+                                title: "学习通 Cookie",
+                                showsChevron: false
+                            )
 
-                Form {
-                    Section {
-                        TextEditor(text: $pastedCookieText)
-                            .font(.caption.monospaced())
-                            .frame(minHeight: 140)
-                    } header: {
-                        Text("学习通 Cookie")
-                    } footer: {
+                            TextEditor(text: $pastedCookieText)
+                                .font(.caption.monospaced())
+                                .scrollContentBackground(.hidden)
+                                .frame(minHeight: 140)
+                                .padding(8)
+                                .background(
+                                    Color(.tertiarySystemGroupedBackground),
+                                    in: RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous)
+                                )
+                        }
+                        .padding(18)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .xCard(tint: .teal, tintStrength: 0.06, cornerRadius: XRadius.card)
+
                         Text("支持从浏览器开发者工具复制完整 Cookie 请求头（须包含 _uid）。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
                     }
 
                     if let pasteError {
-                        Section {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.subheadline)
+                                .foregroundStyle(.red)
                             Text(pasteError)
                                 .font(.footnote)
                                 .foregroundStyle(.red)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
                         }
+                        .padding(14)
+                        .xCard(tint: .red, tintStrength: 0.09, cornerRadius: XRadius.callout)
                     }
                 }
-                .scrollContentBackground(.hidden)
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .padding(.bottom, 28)
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
+            }
+            .background {
+                ZStack(alignment: .top) {
+                    Color(.systemGroupedBackground).ignoresSafeArea()
+                    XAmbientTopGlow(color: .teal, secondaryColor: .cyan, height: 180)
+                        .opacity(0.8)
+                }
             }
             .navigationTitle("粘贴 Cookie")
             .navigationBarTitleDisplayMode(.inline)
@@ -259,6 +293,7 @@ struct ChaoxingLoginSheet: View {
             }
         }
         .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
     }
 
     @MainActor

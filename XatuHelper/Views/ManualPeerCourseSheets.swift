@@ -24,39 +24,70 @@ struct ManualPeerCreateSheet: View {
     }
 
     var body: some View {
+        let peerTint = PeerPalette.color(for: colorIndex)
         NavigationStack {
-            Form {
-                Section("成员信息") {
-                    TextField("昵称（必填）", text: $nickname)
-                        .onChange(of: nickname) { _, newValue in
-                            if newValue.count > 20 { nickname = String(newValue.prefix(20)) }
-                        }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        XCardHeader(systemName: "person.fill", tint: peerTint, title: "成员信息", showsChevron: false)
 
-                    TextField("学校名称（选填）", text: $schoolName)
-                        .onChange(of: schoolName) { _, newValue in
-                            if newValue.count > 24 { schoolName = String(newValue.prefix(24)) }
-                        }
+                        TextField("昵称（必填）", text: $nickname)
+                            .onChange(of: nickname) { _, newValue in
+                                if newValue.count > 20 { nickname = String(newValue.prefix(20)) }
+                            }
+                            .padding(.vertical, 2)
 
-                    PeerColorPickerRow(colorIndex: $colorIndex)
-                }
+                        Divider().opacity(0.65)
 
-                Section {
-                    Picker("周次对齐", selection: $weekOffset) {
-                        ForEach(-6...6, id: \.self) { offset in
-                            Text(PeerTimetable.weekOffsetLabel(offset)).tag(offset)
-                        }
+                        TextField("学校名称（选填）", text: $schoolName)
+                            .onChange(of: schoolName) { _, newValue in
+                                if newValue.count > 24 { schoolName = String(newValue.prefix(24)) }
+                            }
+                            .padding(.vertical, 2)
+
+                        Divider().opacity(0.65)
+
+                        PeerColorPickerRow(colorIndex: $colorIndex)
                     }
-                } header: {
-                    Text("开学周次")
-                } footer: {
-                    Text("若对方学校开学周次与本校不同，可在此调整偏移，查看本校课表时会自动换算对应教学周。")
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .xCard(tint: peerTint, tintStrength: 0.07, cornerRadius: XRadius.card)
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            XCardHeader(systemName: "calendar.badge.clock", tint: peerTint, title: "开学周次", showsChevron: false)
+
+                            LabeledContent("周次对齐") {
+                                Picker("周次对齐", selection: $weekOffset) {
+                                    ForEach(-6...6, id: \.self) { offset in
+                                        Text(PeerTimetable.weekOffsetLabel(offset)).tag(offset)
+                                    }
+                                }
+                                .pickerStyle(.menu)
+                                .labelsHidden()
+                            }
+                        }
+                        .padding(18)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .xCard(cornerRadius: XRadius.card)
+
+                        Text("若对方学校开学周次与本校不同，可在此调整偏移，查看本校课表时会自动换算对应教学周。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                    }
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .padding(.bottom, 28)
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
             }
-            .scrollContentBackground(.hidden)
             .background {
-                ZStack {
+                ZStack(alignment: .top) {
                     Color(.systemGroupedBackground).ignoresSafeArea()
-                    XAmbientTopGlow(color: PeerPalette.color(for: colorIndex), secondaryColor: .blue, height: 180)
+                    XAmbientTopGlow(color: peerTint, secondaryColor: peerTint.opacity(0.45), height: 180)
+                        .opacity(0.85)
                 }
             }
             .navigationTitle("添加外校课表")
@@ -80,6 +111,7 @@ struct ManualPeerCreateSheet: View {
                 }
             }
         }
+        .presentationDragIndicator(.visible)
     }
 }
 
@@ -417,92 +449,150 @@ struct ManualPeerCourseEditorSheet: View {
     }
 
     var body: some View {
+        let peerTint = PeerPalette.color(for: peer?.colorIndex ?? 0)
         NavigationStack {
-            Form {
-                Section("课程信息") {
-                    TextField("课程名称（必填）", text: $name)
-                        .onChange(of: name) { _, newValue in
-                            if newValue.count > 40 { name = String(newValue.prefix(40)) }
-                        }
-                    TextField("教室地点（选填）", text: $room)
-                        .onChange(of: room) { _, newValue in
-                            if newValue.count > 24 { room = String(newValue.prefix(24)) }
-                        }
-                    TextField("任课教师（选填）", text: $teacher)
-                        .onChange(of: teacher) { _, newValue in
-                            if newValue.count > 20 { teacher = String(newValue.prefix(20)) }
-                        }
-                }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        XCardHeader(systemName: "book.closed.fill", tint: peerTint, title: "课程信息", showsChevron: false)
 
-                Section("上课时间") {
-                    Picker("星期", selection: $day) {
-                        ForEach(1...7, id: \.self) { value in
-                            Text(dayLabels[value - 1]).tag(value)
+                        TextField("课程名称（必填）", text: $name)
+                            .onChange(of: name) { _, newValue in
+                                if newValue.count > 40 { name = String(newValue.prefix(40)) }
+                            }
+                            .padding(.vertical, 2)
+
+                        Divider().opacity(0.65)
+
+                        TextField("教室地点（选填）", text: $room)
+                            .onChange(of: room) { _, newValue in
+                                if newValue.count > 24 { room = String(newValue.prefix(24)) }
+                            }
+                            .padding(.vertical, 2)
+
+                        Divider().opacity(0.65)
+
+                        TextField("任课教师（选填）", text: $teacher)
+                            .onChange(of: teacher) { _, newValue in
+                                if newValue.count > 20 { teacher = String(newValue.prefix(20)) }
+                            }
+                            .padding(.vertical, 2)
+                    }
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .xCard(tint: peerTint, tintStrength: 0.06, cornerRadius: XRadius.card)
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        XCardHeader(systemName: "clock.fill", tint: peerTint, title: "上课时间", showsChevron: false)
+
+                        LabeledContent("星期") {
+                            Picker("星期", selection: $day) {
+                                ForEach(1...7, id: \.self) { value in
+                                    Text(dayLabels[value - 1]).tag(value)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            .labelsHidden()
+                        }
+
+                        Divider().opacity(0.65)
+
+                        LabeledContent("开始节次") {
+                            Picker("开始节次", selection: $startPeriod) {
+                                ForEach(1...maxPeriod, id: \.self) { period in
+                                    Text("第 \(period) 节 (\(PeriodSchedule.startTime(period)))").tag(period)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            .labelsHidden()
+                        }
+                        .onChange(of: startPeriod) { _, newStart in
+                            if endPeriod < newStart {
+                                endPeriod = newStart
+                            }
+                        }
+
+                        Divider().opacity(0.65)
+
+                        LabeledContent("结束节次") {
+                            Picker("结束节次", selection: $endPeriod) {
+                                ForEach(startPeriod...maxPeriod, id: \.self) { period in
+                                    Text("第 \(period) 节 (\(PeriodSchedule.endTime(period)))").tag(period)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            .labelsHidden()
                         }
                     }
-
-                    Picker("开始节次", selection: $startPeriod) {
-                        ForEach(1...maxPeriod, id: \.self) { period in
-                            Text("第 \(period) 节 (\(PeriodSchedule.startTime(period)))").tag(period)
-                        }
-                    }
-                    .onChange(of: startPeriod) { _, newStart in
-                        if endPeriod < newStart {
-                            endPeriod = newStart
-                        }
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .xCard(cornerRadius: XRadius.card)
+                    .onAppear {
+                        startPeriod = min(max(startPeriod, 1), maxPeriod)
+                        endPeriod = min(max(endPeriod, startPeriod), maxPeriod)
                     }
 
-                    Picker("结束节次", selection: $endPeriod) {
-                        ForEach(startPeriod...maxPeriod, id: \.self) { period in
-                            Text("第 \(period) 节 (\(PeriodSchedule.endTime(period)))").tag(period)
-                        }
-                    }
-                }
-                .onAppear {
-                    startPeriod = min(max(startPeriod, 1), maxPeriod)
-                    endPeriod = min(max(endPeriod, startPeriod), maxPeriod)
-                }
+                    VStack(alignment: .leading, spacing: 12) {
+                        XCardHeader(
+                            systemName: "calendar",
+                            tint: peerTint,
+                            title: "上课周次",
+                            trailing: selectedWeeks.isEmpty ? nil : "已选 \(selectedWeeks.count) 周",
+                            showsChevron: false
+                        )
 
-                Section {
-                    WeekGridSelector(selectedWeeks: $selectedWeeks, referenceWeek: clampedDefaultWeek)
-                } header: {
-                    HStack {
-                        Text("上课周次")
-                        Spacer()
-                        if !selectedWeeks.isEmpty {
-                            Text("已选 \(selectedWeeks.count) 周")
+                        WeekGridSelector(selectedWeeks: $selectedWeeks, referenceWeek: clampedDefaultWeek)
+                    }
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .xCard(cornerRadius: XRadius.card)
+
+                    if !conflicts.isEmpty {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.subheadline)
+                                .foregroundStyle(.orange)
+                            Text("与「\(conflicts.map(\.name).joined(separator: "、"))」存在时段重叠，仍可保存。")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
                         }
+                        .padding(14)
+                        .xCard(tint: .orange, tintStrength: 0.10, cornerRadius: XRadius.callout)
                     }
-                }
 
-                if !conflicts.isEmpty {
-                    Section {
-                        Label(
-                            "与「\(conflicts.map(\.name).joined(separator: "、"))」存在时段重叠，仍可保存。",
-                            systemImage: "exclamationmark.triangle"
-                        )
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                    }
-                }
-
-                if let editingBlock {
-                    Section {
-                        Button("删除这门课程", role: .destructive) {
+                    if let editingBlock {
+                        Button(role: .destructive) {
                             app.removeManualPeerCourse(peerID: peerID, occurrenceIDs: editingBlock.occurrenceIDs)
                             dismiss()
                             onFinished?()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "trash")
+                                Text("删除这门课程")
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.red)
+                            .frame(maxWidth: .infinity)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 14)
+                            .xCard(tint: .red, tintStrength: 0.04, cornerRadius: XRadius.card)
                         }
+                        .buttonStyle(XCardPressStyle())
                     }
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .padding(.bottom, 28)
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
             }
-            .scrollContentBackground(.hidden)
             .background {
-                ZStack {
+                ZStack(alignment: .top) {
                     Color(.systemGroupedBackground).ignoresSafeArea()
-                    XAmbientTopGlow(color: PeerPalette.color(for: peer?.colorIndex ?? 0), secondaryColor: .blue, height: 180)
+                    XAmbientTopGlow(color: peerTint, secondaryColor: peerTint.opacity(0.45), height: 180)
+                        .opacity(0.85)
                 }
             }
             .navigationTitle(editingBlock == nil ? "添加外校课程" : "编辑外校课程")
@@ -545,6 +635,7 @@ struct ManualPeerCourseEditorSheet: View {
                 }
             }
         }
+        .presentationDragIndicator(.visible)
     }
 
     private var clampedDefaultWeek: Int {

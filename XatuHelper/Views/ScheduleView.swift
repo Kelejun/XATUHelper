@@ -25,6 +25,7 @@ struct ScheduleView: View {
     @State private var showingEditor = false
     @State private var editorInitialKind: ScheduleItemKind? = nil
     @State private var showingAddCourse = false
+    @State private var showingSupplementAIImport = false
     @State private var editorInitialDate: Date
     @State private var showingChaoxingSync = false
     @State private var editingItem: ScheduleItem?
@@ -159,10 +160,12 @@ struct ScheduleView: View {
             }
         }
         .background {
-            ZStack(alignment: .top) {
-                Color(.systemGroupedBackground)
-                    .ignoresSafeArea()
-                XAmbientTopGlow(height: 180)
+            if !embeddedInTimetableTab {
+                ZStack(alignment: .top) {
+                    Color(.systemGroupedBackground)
+                        .ignoresSafeArea()
+                    XAmbientTopGlow(height: XAmbientTopGlow.mainTabHeight)
+                }
             }
         }
         .modifier(ScheduleNavigationTitleModifier(enabled: !embeddedInTimetableTab, title: "日程"))
@@ -203,6 +206,9 @@ struct ScheduleView: View {
         }
         .sheet(isPresented: $showingAddCourse) {
             TimetableEditSheet(operation: .add, week: max(1, app.homeWeek))
+        }
+        .sheet(isPresented: $showingSupplementAIImport) {
+            SupplementAIImportSheet()
         }
         .sheet(item: $editingItem) { item in
             ScheduleItemEditorSheet(editingItem: item)
@@ -245,29 +251,27 @@ struct ScheduleView: View {
                 .accessibilityLabel("学习通同步")
             }
             Menu {
-                Button {
-                    editingItem = nil
-                    editorInitialKind = .homework
-                    editorInitialDate = selectedDate
-                    showingEditor = true
-                } label: {
-                    Label("添加作业 / 待办", systemImage: "checklist")
-                }
-                Button {
-                    editingItem = nil
-                    editorInitialKind = .event
-                    editorInitialDate = selectedDate
-                    showingEditor = true
-                } label: {
-                    Label("添加日程", systemImage: "calendar.badge.plus")
-                }
-                if app.canEditTimetable {
-                    Button {
+                CampusQuickAddMenuContent(
+                    canEditTimetable: app.canEditTimetable,
+                    onAddHomework: {
+                        editingItem = nil
+                        editorInitialKind = .homework
+                        editorInitialDate = selectedDate
+                        showingEditor = true
+                    },
+                    onAddEvent: {
+                        editingItem = nil
+                        editorInitialKind = .event
+                        editorInitialDate = selectedDate
+                        showingEditor = true
+                    },
+                    onAddManualCourse: {
                         showingAddCourse = true
-                    } label: {
-                        Label("手动添加课程", systemImage: "book.closed")
+                    },
+                    onAIImportCourses: {
+                        showingSupplementAIImport = true
                     }
-                }
+                )
             } label: {
                 Image(systemName: "plus")
             }
