@@ -221,6 +221,6 @@ enum WidgetStore {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(snapshot) else { return false }
-        return (try? data.write(to: url, options: .atomic)) != nil
+        return (try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
     }
 }

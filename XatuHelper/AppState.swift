@@ -1472,7 +1472,7 @@ final class AppState: ObservableObject {
         }
 
         let task = Task<Void, Error> {
-            if await CASService.silentRenew(service: CASService.graduateService) {
+            if try await CASService.silentRenew(service: CASService.graduateService) {
                 try Task.checkCancellation()
                 CookieVault.pinAndSave()
                 return
@@ -1502,6 +1502,13 @@ final class AppState: ObservableObject {
             try Task.checkCancellation()
             CookieVault.pinAndSave()
         } catch {
+            if error is CancellationError || (error as? URLError)?.code == .cancelled {
+                throw error
+            }
+            if Net.isNetworkFailure(error) {
+                CASService.recordDiagnostic("rawGraduateCASRelogin 网络错误（保留登录态）: \(error.localizedDescription)", isError: true)
+                throw error is AppError ? error : AppError.network(Net.describe(error))
+            }
             CASService.recordDiagnostic("rawGraduateCASRelogin 失败: \(error.localizedDescription)", isError: true)
             throw AppError.reloginFailed("统一身份认证自动续期失败（\(error.localizedDescription)），请更新认证密码")
         }
@@ -1550,7 +1557,7 @@ final class AppState: ObservableObject {
         }
 
         let task = Task<Void, Error> {
-            if await CASService.silentRenew() {
+            if try await CASService.silentRenew() {
                 try Task.checkCancellation()
                 CookieVault.pinAndSave()
                 return
@@ -1574,6 +1581,13 @@ final class AppState: ObservableObject {
             try Task.checkCancellation()
             CookieVault.pinAndSave()
         } catch {
+            if error is CancellationError || (error as? URLError)?.code == .cancelled {
+                throw error
+            }
+            if Net.isNetworkFailure(error) {
+                CASService.recordDiagnostic("rawRelogin 网络错误（保留登录态）: \(error.localizedDescription)", isError: true)
+                throw error is AppError ? error : AppError.network(Net.describe(error))
+            }
             CASService.recordDiagnostic("rawRelogin 失败: \(error.localizedDescription)", isError: true)
             EamsService.lastError = "自动重登失败：\(error.localizedDescription)"
             throw AppError.reloginFailed("登录已过期，自动重新登录没成功（\(error.localizedDescription)），请手动登录一次")

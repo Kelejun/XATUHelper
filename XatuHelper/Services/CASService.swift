@@ -84,6 +84,13 @@ enum Net {
             || ns.code == NSURLErrorNetworkConnectionLost
     }
 
+    static func isNetworkFailure(_ error: Error) -> Bool {
+        if case AppError.network = error { return true }
+        let ns = error as NSError
+        guard ns.domain == NSURLErrorDomain else { return false }
+        return ns.code != NSURLErrorCancelled && ns.code != NSURLErrorHTTPTooManyRedirects
+    }
+
     /// 重定向打转时，把链子摊出来，方便判断是在 CAS 之间来回还是同一个地址死循环
     static var redirectTrail: String {
         guard !lastHops.isEmpty else { return "" }
@@ -272,7 +279,7 @@ struct CASService {
 
     /// 只拿现有的统一认证票据换一次票，不填密码。
     /// 浏览器就是这么做的：cookie 还在，CAS 直接 302 带 ticket 回来。
-    static func silentRenew(service: String = service) async -> Bool {
+    static func silentRenew(service: String = service) async throws -> Bool {
         clearTargetServiceSessionCookies(for: service)
         guard var components = URLComponents(string: loginPage) else { return false }
         components.queryItems = [URLQueryItem(name: "service", value: service)]
@@ -289,8 +296,16 @@ struct CASService {
             )
             return ok
         } catch {
-            recordDiagnostic("silentRenew 异常: \(Net.describe(error))\(Net.redirectTrail)", isError: false)
-            return false
+            if error is CancellationError || (error as? URLError)?.code == .cancelled {
+                throw error
+            }
+            let ns = error as NSError
+            if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorHTTPTooManyRedirects {
+                recordDiagnostic("silentRenew 异常（重定向循环）: \(Net.describe(error))\(Net.redirectTrail)", isError: false)
+                return false
+            }
+            recordDiagnostic("silentRenew 网络异常（保留登录态）: \(Net.describe(error))\(Net.redirectTrail)", isError: false)
+            throw AppError.network(Net.describe(error))
         }
     }
 

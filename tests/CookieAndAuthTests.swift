@@ -146,6 +146,21 @@ struct CookieAndAuthTests {
         check(!afterUndergradClear.contains("jwgl2018.xatu.edu.cn:GSESSIONID"), "undergrad clear removes EAMS GSESSIONID")
         check(afterUndergradClear.contains("authserver.xatu.edu.cn:MULTIFACTOR_BROWSER_FINGERPRINT"), "undergrad clear preserves fingerprint")
 
+        // 6. Net.isNetworkFailure classifies offline/transport errors separately from cancellations, redirect loops, and auth failures.
+        check(Net.isNetworkFailure(AppError.network("offline")), "AppError.network is network failure")
+        check(Net.isNetworkFailure(URLError(.notConnectedToInternet)), "notConnectedToInternet is network failure")
+        check(Net.isNetworkFailure(URLError(.cannotFindHost)), "cannotFindHost is network failure")
+        check(Net.isNetworkFailure(URLError(.cannotConnectToHost)), "cannotConnectToHost is network failure")
+        check(Net.isNetworkFailure(URLError(.timedOut)), "timedOut is network failure")
+        check(Net.isNetworkFailure(URLError(.networkConnectionLost)), "networkConnectionLost is network failure")
+        check(Net.isNetworkFailure(URLError(.dataNotAllowed)), "dataNotAllowed is network failure")
+        check(!Net.isNetworkFailure(URLError(.cancelled)), "URLError.cancelled is not network failure")
+        check(!Net.isNetworkFailure(URLError(.httpTooManyRedirects)), "httpTooManyRedirects is not network failure")
+        check(!Net.isNetworkFailure(CancellationError()), "CancellationError is not network failure")
+        check(!Net.isNetworkFailure(AppError.sessionExpired), "sessionExpired is not network failure")
+        check(!Net.isNetworkFailure(AppError.reloginFailed("fail")), "reloginFailed is not network failure")
+        check(!Net.isNetworkFailure(AppError.needCaptcha), "needCaptcha is not network failure")
+
         clear(storage)
         print("CookieAndAuthTests passed: \(passed)")
     }
