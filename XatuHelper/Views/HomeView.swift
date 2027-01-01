@@ -15,6 +15,7 @@ struct HomeView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.activeMainTabIndex) private var activeMainTabIndex
+    @Environment(\.previousMainTabIndex) private var previousMainTabIndex
     @State private var now = Date()
     @State private var calendarInfo: CalendarService.Info?
     @State private var cachedSnapshot: HomeCachedSnapshot?
@@ -748,7 +749,7 @@ struct HomeView: View {
             .frame(maxWidth: .infinity, alignment: .top)
         }
         .modifier(HomeTopScrollEdgeHidden())
-        .xTabHorizontalSlide(activeIndex: activeMainTabIndex, tabIndex: 0)
+        .xTabHorizontalSlide(activeIndex: activeMainTabIndex, previousIndex: previousMainTabIndex, tabIndex: 0)
     }
 
     private func shouldFillColumnCard(_ card: HomeCardKind, in columnCards: [HomeCardKind], isPrimary: Bool) -> Bool {

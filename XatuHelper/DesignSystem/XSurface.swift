@@ -92,16 +92,41 @@ extension View {
     }
 }
 
-/// 统一按压与回弹弹性物理参数：保留初速与非线性惯性
+/// 统一按压参数：按下无回弹、松手轻微回弹；卡片缩放按尺寸自适应（大卡片缩得少）
 enum XPressPhysics {
-    static let pressDown: Animation = .spring(duration: 0.18, bounce: 0.12)
-    static let releaseBounce: Animation = .spring(duration: 0.44, bounce: 0.34)
-    static let tapReboundDelayMs = 65
-    static let cardPressedScale: CGFloat = 0.948
-    static let rowPressedScale: CGFloat = 0.974
+    static let pressDown: Animation = .spring(duration: 0.16, bounce: 0)
+    static let release: Animation = .spring(duration: 0.4, bounce: 0.12)
+    static let tapHoldMs = 80
+    static let rowPressedScale: CGFloat = 0.985
+
+    static func cardScale(for size: CGSize) -> CGFloat {
+        let longest = max(size.width, size.height)
+        guard longest > 1 else { return 0.97 }
+        return min(0.985, max(0.96, 1 - 12 / longest))
+    }
+
+    static func cardBrightness(_ scheme: ColorScheme) -> Double {
+        scheme == .dark ? 0.03 : -0.02
+    }
 }
 
-/// 卡片按压反馈，遵守系统「减少动态效果」设置；快速轻点时最短保持 65ms 可见压缩态
+/// 卡片按压视觉：自适应缩放 + 轻微明暗，不改透明度、不位移
+private struct XCardPressEffect: ViewModifier {
+    let active: Bool
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var size: CGSize = .zero
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+            .scaleEffect(active && !reduceMotion ? XPressPhysics.cardScale(for: size) : 1)
+            .brightness(active ? XPressPhysics.cardBrightness(colorScheme) : 0)
+            .animation(active ? XPressPhysics.pressDown : XPressPhysics.release, value: active)
+    }
+}
+
+/// 卡片按压反馈，遵守系统「减少动态效果」设置；快速轻点时最短保持 80ms 可见压缩态
 struct XCardPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         XCardPressStyleBody(isPressed: configuration.isPressed) {
@@ -114,7 +139,6 @@ private struct XCardPressStyleBody<Content: View>: View {
     let isPressed: Bool
     @ViewBuilder let content: () -> Content
 
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var visuallyPressed = false
     @State private var pressedAt: Date?
@@ -122,14 +146,7 @@ private struct XCardPressStyleBody<Content: View>: View {
 
     var body: some View {
         content()
-            .scaleEffect(visuallyPressed && !reduceMotion ? XPressPhysics.cardPressedScale : 1.0)
-            .offset(y: visuallyPressed && !reduceMotion ? 1 : 0)
-            .opacity(visuallyPressed ? 0.91 : 1.0)
-            .brightness(visuallyPressed ? (colorScheme == .dark ? 0.04 : -0.025) : 0)
-            .animation(
-                visuallyPressed ? XPressPhysics.pressDown : XPressPhysics.releaseBounce,
-                value: visuallyPressed
-            )
+            .modifier(XCardPressEffect(active: visuallyPressed))
             .onChange(of: isPressed) { _, pressed in
                 if pressed {
                     releaseTask?.cancel()
@@ -138,7 +155,7 @@ private struct XCardPressStyleBody<Content: View>: View {
                     visuallyPressed = true
                 } else {
                     let elapsed = pressedAt.map { Date().timeIntervalSince($0) } ?? 1
-                    let minHold = Double(XPressPhysics.tapReboundDelayMs) / 1000.0
+                    let minHold = Double(XPressPhysics.tapHoldMs) / 1000.0
                     let remaining = max(0, minHold - elapsed)
                     if remaining <= 0.005 {
                         visuallyPressed = false
@@ -165,7 +182,6 @@ struct XCardPulseButton<Label: View>: View {
     let action: () -> Void
     @ViewBuilder let label: () -> Label
 
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHeld = false
     @State private var wasHeldDuringPress = false
@@ -181,14 +197,7 @@ struct XCardPulseButton<Label: View>: View {
             handleTap()
         } label: {
             label()
-                .scaleEffect(active && !reduceMotion ? XPressPhysics.cardPressedScale : 1.0)
-                .offset(y: active && !reduceMotion ? 1 : 0)
-                .opacity(active ? 0.91 : 1.0)
-                .brightness(active ? (colorScheme == .dark ? 0.04 : -0.025) : 0)
-                .animation(
-                    active ? XPressPhysics.pressDown : XPressPhysics.releaseBounce,
-                    value: active
-                )
+                .modifier(XCardPressEffect(active: active))
         }
         .buttonStyle(XCardRawPressStyle(onPressedChange: { pressed in
             if pressed {
@@ -215,15 +224,10 @@ struct XCardPulseButton<Label: View>: View {
         }
         guard !isHandlingTap else { return }
         isHandlingTap = true
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        withAnimation(XPressPhysics.pressDown) {
-            isPulsing = true
-        }
+        isPulsing = true
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(XPressPhysics.tapReboundDelayMs))
-            withAnimation(XPressPhysics.releaseBounce) {
-                isPulsing = false
-            }
+            try? await Task.sleep(for: .milliseconds(XPressPhysics.tapHoldMs))
+            isPulsing = false
             isHandlingTap = false
             action()
         }
@@ -260,7 +264,7 @@ struct XRowPulseButton<Label: View>: View {
                 }
                 .scaleEffect(active && !reduceMotion ? XPressPhysics.rowPressedScale : 1.0)
                 .animation(
-                    active ? XPressPhysics.pressDown : XPressPhysics.releaseBounce,
+                    active ? XPressPhysics.pressDown : XPressPhysics.release,
                     value: active
                 )
         }
@@ -289,15 +293,10 @@ struct XRowPulseButton<Label: View>: View {
         }
         guard !isHandlingTap else { return }
         isHandlingTap = true
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        withAnimation(XPressPhysics.pressDown) {
-            isPulsing = true
-        }
+        isPulsing = true
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(XPressPhysics.tapReboundDelayMs))
-            withAnimation(XPressPhysics.releaseBounce) {
-                isPulsing = false
-            }
+            try? await Task.sleep(for: .milliseconds(XPressPhysics.tapHoldMs))
+            isPulsing = false
             isHandlingTap = false
             action()
         }
@@ -332,7 +331,7 @@ struct XRowPressStyle: ButtonStyle {
             }
             .scaleEffect(configuration.isPressed && !reduceMotion ? XPressPhysics.rowPressedScale : 1.0)
             .animation(
-                configuration.isPressed ? XPressPhysics.pressDown : XPressPhysics.releaseBounce,
+                configuration.isPressed ? XPressPhysics.pressDown : XPressPhysics.release,
                 value: configuration.isPressed
             )
     }
@@ -361,7 +360,6 @@ extension EnvironmentValues {
 /// 整卡联动按压容器：配合 `XCardChildButton` / `XCardChildPressStyle` 使用，
 /// 点击卡片内任意按钮（含快速轻点）时缩放整张卡片
 struct XCardPressContainerModifier: ViewModifier {
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isPressed = false
     @State private var isPulsing = false
@@ -390,27 +388,15 @@ struct XCardPressContainerModifier: ViewModifier {
                 }
                 guard !isHandlingTap else { return }
                 isHandlingTap = true
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                withAnimation(XPressPhysics.pressDown) {
-                    isPulsing = true
-                }
+                isPulsing = true
                 Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(XPressPhysics.tapReboundDelayMs))
-                    withAnimation(XPressPhysics.releaseBounce) {
-                        isPulsing = false
-                    }
+                    try? await Task.sleep(for: .milliseconds(XPressPhysics.tapHoldMs))
+                    isPulsing = false
                     isHandlingTap = false
                     action()
                 }
             }
-            .scaleEffect(active && !reduceMotion ? XPressPhysics.cardPressedScale : 1.0)
-            .offset(y: active && !reduceMotion ? 1 : 0)
-            .opacity(active ? 0.91 : 1.0)
-            .brightness(active ? (colorScheme == .dark ? 0.04 : -0.025) : 0)
-            .animation(
-                active ? XPressPhysics.pressDown : XPressPhysics.releaseBounce,
-                value: active
-            )
+            .modifier(XCardPressEffect(active: active))
             .onDisappear {
                 isPressed = false
                 isPulsing = false
@@ -466,83 +452,81 @@ private struct ActiveMainTabIndexKey: EnvironmentKey {
     static let defaultValue: Int? = nil
 }
 
+private struct PreviousMainTabIndexKey: EnvironmentKey {
+    static let defaultValue: Int? = nil
+}
+
 extension EnvironmentValues {
     var activeMainTabIndex: Int? {
         get { self[ActiveMainTabIndexKey.self] }
         set { self[ActiveMainTabIndexKey.self] = newValue }
     }
+
+    var previousMainTabIndex: Int? {
+        get { self[PreviousMainTabIndexKey.self] }
+        set { self[PreviousMainTabIndexKey.self] = newValue }
+    }
 }
 
-private struct XTabSlideTrigger: Equatable {
-    var count: Int = 0
-    var direction: CGFloat = 1
+enum XTabMotion {
+    static let distance: CGFloat = 14
+    static let startOpacity: Double = 0.3
+    static let slide: Animation = .spring(duration: 0.36, bounce: 0)
+    static let fade: Animation = .easeOut(duration: 0.2)
 }
 
-private struct XTabSlideKeyframeValues {
-    var offsetX: CGFloat = 0
-    var scale: CGFloat = 1
-    var opacity: Double = 1
-}
-
-/// 基于关键帧的非线性弹性左右滑动切入动效：解耦位移惯性、轻微缩放与快速淡入
+/// 主 Tab 切入：同一帧即处于起始位，再无回弹地滑入并淡入，避免首帧闪烁
 struct XTabHorizontalSlideModifier: ViewModifier {
     let activeIndex: Int?
+    let previousIndex: Int?
     let tabIndex: Int
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var slideTrigger = XTabSlideTrigger()
+    @State private var offsetSettled: Bool
+    @State private var opacitySettled: Bool
+
+    init(activeIndex: Int?, previousIndex: Int?, tabIndex: Int) {
+        self.activeIndex = activeIndex
+        self.previousIndex = previousIndex
+        self.tabIndex = tabIndex
+        let entersOnCreate = activeIndex == tabIndex && previousIndex != nil && previousIndex != tabIndex
+        _offsetSettled = State(initialValue: !entersOnCreate)
+        _opacitySettled = State(initialValue: !entersOnCreate)
+    }
 
     func body(content: Content) -> some View {
-        let shouldReduceMotion = reduceMotion
-        let slideDirection = slideTrigger.direction
+        let direction: CGFloat = (previousIndex ?? tabIndex) > tabIndex ? -1 : 1
         content
-            .keyframeAnimator(
-                initialValue: XTabSlideKeyframeValues(),
-                trigger: slideTrigger
-            ) { view, values in
-                view
-                    .offset(x: shouldReduceMotion ? 0 : values.offsetX)
-                    .scaleEffect(shouldReduceMotion ? 1 : values.scale)
-                    .opacity(values.opacity)
-            } keyframes: { _ in
-                KeyframeTrack(\.offsetX) {
-                    MoveKeyframe(slideDirection * 38)
-                    SpringKeyframe(
-                        0,
-                        duration: 0.52,
-                        spring: .smooth(duration: 0.52, extraBounce: 0.08)
-                    )
-                }
-                KeyframeTrack(\.scale) {
-                    MoveKeyframe(0.986)
-                    SpringKeyframe(
-                        1.0,
-                        duration: 0.46,
-                        spring: .smooth(duration: 0.46, extraBounce: 0.04)
-                    )
-                }
-                KeyframeTrack(\.opacity) {
-                    MoveKeyframe(0.84)
-                    CubicKeyframe(1.0, duration: 0.16)
+            .offset(x: (!reduceMotion && !offsetSettled) ? direction * XTabMotion.distance : 0)
+            .opacity(opacitySettled ? 1 : XTabMotion.startOpacity)
+            .onAppear {
+                if activeIndex == tabIndex { settle() }
+            }
+            .onChange(of: activeIndex) { _, newIndex in
+                guard let newIndex else { return }
+                if newIndex == tabIndex {
+                    settle()
+                } else {
+                    var t = Transaction()
+                    t.disablesAnimations = true
+                    withTransaction(t) {
+                        offsetSettled = false
+                        opacitySettled = false
+                    }
                 }
             }
-            .onChange(of: activeIndex) { oldIndex, newIndex in
-                guard let oldIndex, let newIndex,
-                      newIndex == tabIndex, oldIndex != tabIndex else {
-                    return
-                }
-                let direction: CGFloat = newIndex > oldIndex ? 1 : -1
-                slideTrigger = XTabSlideTrigger(
-                    count: slideTrigger.count + 1,
-                    direction: direction
-                )
-            }
+    }
+
+    private func settle() {
+        guard !offsetSettled || !opacitySettled else { return }
+        withAnimation(reduceMotion ? nil : XTabMotion.slide) { offsetSettled = true }
+        withAnimation(XTabMotion.fade) { opacitySettled = true }
     }
 }
 
 extension View {
-    func xTabHorizontalSlide(activeIndex: Int?, tabIndex: Int) -> some View {
-        modifier(XTabHorizontalSlideModifier(activeIndex: activeIndex, tabIndex: tabIndex))
+    func xTabHorizontalSlide(activeIndex: Int?, previousIndex: Int?, tabIndex: Int) -> some View {
+        modifier(XTabHorizontalSlideModifier(activeIndex: activeIndex, previousIndex: previousIndex, tabIndex: tabIndex))
     }
 }
 

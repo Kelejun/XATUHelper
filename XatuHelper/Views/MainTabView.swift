@@ -120,6 +120,7 @@ struct MainTabView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var selection: Tab = .home
+    @State private var previousTabIndex: Int?
     @State private var timetableWeek: Int?
     @State private var showsSettings = false
     @State private var standaloneExamRequest = false
@@ -142,6 +143,17 @@ struct MainTabView: View {
 
     private var usesWorkspace: Bool {
         UIDevice.current.userInterfaceIdiom == .pad || horizontalSizeClass == .regular
+    }
+
+    private var tabSelection: Binding<Tab> {
+        Binding(
+            get: { selection },
+            set: { newValue in
+                guard newValue != selection else { return }
+                previousTabIndex = selection.index
+                selection = newValue
+            }
+        )
     }
 
     var body: some View {
@@ -193,7 +205,8 @@ struct MainTabView: View {
                 selection = app.isStandaloneMode ? .home : .info
             }
         }
-        .onChange(of: selection) { _, tab in
+        .onChange(of: selection) { oldTab, tab in
+            previousTabIndex = oldTab.index
             guard !usesWorkspace else { return }
             switch tab {
             case .home: sidebarSelection = .home
@@ -481,7 +494,7 @@ struct MainTabView: View {
     }
 
     private var tabs: some View {
-        TabView(selection: $selection) {
+        TabView(selection: tabSelection) {
             HomeView(openExamRequest: $standaloneExamRequest)
                 .environment(\.campusNavigation, { sidebarSelection = $0 })
                 .tabItem { Label("首页", systemImage: "house") }
@@ -502,6 +515,7 @@ struct MainTabView: View {
             }
         }
         .environment(\.activeMainTabIndex, selection.index)
+        .environment(\.previousMainTabIndex, previousTabIndex)
     }
 
     private func handlePendingRefresh() async {
