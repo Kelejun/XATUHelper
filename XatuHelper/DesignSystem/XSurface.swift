@@ -129,6 +129,108 @@ struct XRowPressStyle: ButtonStyle {
     }
 }
 
+private struct XCardPressTriggerKey: EnvironmentKey {
+    static let defaultValue: ((Bool) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var xCardPressTrigger: ((Bool) -> Void)? {
+        get { self[XCardPressTriggerKey.self] }
+        set { self[XCardPressTriggerKey.self] = newValue }
+    }
+}
+
+/// 整卡联动按压容器：配合 `XCardChildPressStyle` 使用，点击卡片内任意按钮时缩放整张卡片
+struct XCardPressContainerModifier: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isPressed = false
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.xCardPressTrigger) { pressed in
+                isPressed = pressed
+            }
+            .scaleEffect(isPressed && !reduceMotion ? 0.968 : 1.0)
+            .opacity(isPressed ? 0.92 : 1.0)
+            .brightness(isPressed ? (colorScheme == .dark ? 0.04 : -0.025) : 0)
+            .animation(.spring(response: 0.20, dampingFraction: 0.78), value: isPressed)
+    }
+}
+
+extension View {
+    func xCardPressContainer() -> some View {
+        modifier(XCardPressContainerModifier())
+    }
+}
+
+/// 配合 `.xCardPressContainer()` 使用：按压时驱动整张父卡片微缩反馈，子控件本身不单独缩放
+struct XCardChildPressStyle: ButtonStyle {
+    @Environment(\.xCardPressTrigger) private var setCardPressed
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .onChange(of: configuration.isPressed) { _, pressed in
+                setCardPressed?(pressed)
+            }
+            .onDisappear {
+                setCardPressed?(false)
+            }
+    }
+}
+
+private struct ActiveMainTabIndexKey: EnvironmentKey {
+    static let defaultValue: Int? = nil
+}
+
+extension EnvironmentValues {
+    var activeMainTabIndex: Int? {
+        get { self[ActiveMainTabIndexKey.self] }
+        set { self[ActiveMainTabIndexKey.self] = newValue }
+    }
+}
+
+/// 轻量左右滑动切入动效：按 Tab 索引自动判断滑入方向，仅作用于内容层，不抖动导航栏
+struct XTabHorizontalSlideModifier: ViewModifier {
+    let activeIndex: Int?
+    let tabIndex: Int
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var offsetX: CGFloat = 0
+    @State private var opacity: Double = 1
+
+    func body(content: Content) -> some View {
+        content
+            .offset(x: reduceMotion ? 0 : offsetX)
+            .opacity(opacity)
+            .onChange(of: activeIndex) { oldIndex, newIndex in
+                guard let oldIndex, let newIndex,
+                      newIndex == tabIndex, oldIndex != tabIndex else {
+                    return
+                }
+                let direction: CGFloat = newIndex > oldIndex ? 1 : -1
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    offsetX = direction * 22
+                    opacity = 0.6
+                }
+                DispatchQueue.main.async {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
+                        offsetX = 0
+                        opacity = 1
+                    }
+                }
+            }
+    }
+}
+
+extension View {
+    func xTabHorizontalSlide(activeIndex: Int?, tabIndex: Int) -> some View {
+        modifier(XTabHorizontalSlideModifier(activeIndex: activeIndex, tabIndex: tabIndex))
+    }
+}
+
 /// 轻盈的语义色浅底圆角方形 SF Symbol 徽章
 struct XIconBadge: View {
     @Environment(\.colorScheme) private var colorScheme

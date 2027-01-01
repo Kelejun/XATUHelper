@@ -8,6 +8,7 @@ struct InfoView: View {
     @Environment(\.campusNavigation) private var navigate
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.activeMainTabIndex) private var activeMainTabIndex
 
     private static let maxPinnedCount = 4
     private static let nonePinnedToken = "__none__"
@@ -424,6 +425,7 @@ struct InfoView: View {
         .padding(.bottom, 28)
         .frame(maxWidth: 1080)
         .frame(maxWidth: .infinity)
+        .xTabHorizontalSlide(activeIndex: activeMainTabIndex, tabIndex: 2)
         .animation(didLoadPinned ? .spring(response: 0.34, dampingFraction: 0.82) : nil, value: pinnedList)
         .animation(didLoadPinned ? .spring(response: 0.28, dampingFraction: 0.85) : nil, value: isEditingPins)
         .onDrop(of: [.text], isTargeted: nil) { _ in
@@ -587,6 +589,7 @@ struct InfoView: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: XRadius.card, style: .continuous))
             .xCard(cornerRadius: XRadius.card)
+            .xCardPressContainer()
         }
     }
 
@@ -648,13 +651,13 @@ struct InfoView: View {
             } label: {
                 rowContent
             }
-            .buttonStyle(XRowPressStyle(cornerRadius: 0))
+            .buttonStyle(XCardChildPressStyle())
             .accessibilityLabel(pinned ? "移出常用 \(entry.title)" : "加入常用 \(entry.title)")
         } else {
             entryControl(entry) {
                 rowContent
             }
-            .buttonStyle(XRowPressStyle(cornerRadius: 0))
+            .buttonStyle(XCardChildPressStyle())
             .contextMenu {
                 pinContextMenu(for: entry)
             }
@@ -757,7 +760,7 @@ struct InfoView: View {
                             }
                         }
                     }
-                    .buttonStyle(XRowPressStyle(cornerRadius: 0))
+                    .buttonStyle(XCardChildPressStyle())
                     .contextMenu {
                         pinContextMenu(for: entry)
                     }
@@ -765,6 +768,7 @@ struct InfoView: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: XRadius.card, style: .continuous))
             .xCard(cornerRadius: XRadius.card)
+            .xCardPressContainer()
             .padding(.horizontal, 20)
             .padding(.top, 4)
             .padding(.bottom, 28)
@@ -880,11 +884,12 @@ struct InfoView: View {
                     entryControl(entry) {
                         serviceRow(entry, showsDivider: index < entries.count - 1)
                     }
-                    .buttonStyle(XRowPressStyle(cornerRadius: 0))
+                    .buttonStyle(XCardChildPressStyle())
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: XRadius.card, style: .continuous))
             .xCard(cornerRadius: XRadius.card)
+            .xCardPressContainer()
         }
     }
 

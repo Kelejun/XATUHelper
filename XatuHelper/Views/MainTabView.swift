@@ -130,6 +130,14 @@ struct MainTabView: View {
 
     enum Tab: Hashable {
         case home, timetable, info, settings
+
+        var index: Int {
+            switch self {
+            case .home: return 0
+            case .timetable: return 1
+            case .info, .settings: return 2
+            }
+        }
     }
 
     private var usesWorkspace: Bool {
@@ -493,6 +501,7 @@ struct MainTabView: View {
                     .tag(Tab.info)
             }
         }
+        .environment(\.activeMainTabIndex, selection.index)
     }
 
     private func handlePendingRefresh() async {

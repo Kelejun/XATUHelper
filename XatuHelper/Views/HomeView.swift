@@ -14,6 +14,7 @@ struct HomeView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.activeMainTabIndex) private var activeMainTabIndex
     @State private var now = Date()
     @State private var calendarInfo: CalendarService.Info?
     @State private var cachedSnapshot: HomeCachedSnapshot?
@@ -744,6 +745,7 @@ struct HomeView: View {
             .frame(maxWidth: .infinity, alignment: .top)
         }
         .modifier(HomeTopScrollEdgeHidden())
+        .xTabHorizontalSlide(activeIndex: activeMainTabIndex, tabIndex: 0)
     }
 
     private func shouldFillColumnCard(_ card: HomeCardKind, in columnCards: [HomeCardKind], isPrimary: Bool) -> Bool {
@@ -985,7 +987,7 @@ struct HomeView: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(XRowPressStyle(cornerRadius: XRadius.inner))
+                .buttonStyle(XCardChildPressStyle())
                 .foregroundStyle(.primary)
 
                 Menu {
@@ -1057,7 +1059,7 @@ struct HomeView: View {
                         .animation(.easeInOut(duration: 0.2), value: displayCompleted)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(XRowPressStyle(cornerRadius: XRadius.inner))
+                    .buttonStyle(XCardChildPressStyle())
                     .foregroundStyle(.primary)
 
                     DeadlineCheckButton(
@@ -1078,6 +1080,7 @@ struct HomeView: View {
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .xCard(tint: summary.overdue > 0 ? .red : nil, tintStrength: 0.06)
+        .xCardPressContainer()
     }
 
     private func handleHomeToggleCompleted(_ item: ScheduleItem) {
@@ -1169,7 +1172,7 @@ struct HomeView: View {
                 .padding(.vertical, 2)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(XRowPressStyle(cornerRadius: XRadius.inner))
+            .buttonStyle(XCardChildPressStyle())
             .foregroundStyle(.primary)
 
             if snapshot.displayedPinned.isEmpty && timeline.isEmpty {
@@ -1189,7 +1192,7 @@ struct HomeView: View {
                     .padding(.vertical, 14)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(XRowPressStyle(cornerRadius: XRadius.inner))
+                .buttonStyle(XCardChildPressStyle())
                 .foregroundStyle(.primary)
             } else {
                 VStack(spacing: 8) {
@@ -1200,7 +1203,7 @@ struct HomeView: View {
                             pinnedOverviewRow(item, referenceNow: snapshot.referenceNow)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(XRowPressStyle(cornerRadius: XRadius.inner))
+                        .buttonStyle(XCardChildPressStyle())
                         .foregroundStyle(.primary)
                     }
                     if !snapshot.displayedPinned.isEmpty && !timeline.isEmpty {
@@ -1216,6 +1219,7 @@ struct HomeView: View {
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
         .xCard()
+        .xCardPressContainer()
     }
 
     @ViewBuilder
@@ -1228,7 +1232,7 @@ struct HomeView: View {
                 dayEntryOverviewRow(entry, snapshot: snapshot)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(XRowPressStyle(cornerRadius: XRadius.inner))
+            .buttonStyle(XCardChildPressStyle())
             .foregroundStyle(.primary)
         case .officialExam:
             Button {
@@ -1237,7 +1241,7 @@ struct HomeView: View {
                 dayEntryOverviewRow(entry, snapshot: snapshot)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(XRowPressStyle(cornerRadius: XRadius.inner))
+            .buttonStyle(XCardChildPressStyle())
             .foregroundStyle(.primary)
         case .item(let item):
             Button {
@@ -1246,7 +1250,7 @@ struct HomeView: View {
                 dayEntryOverviewRow(entry, snapshot: snapshot)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(XRowPressStyle(cornerRadius: XRadius.inner))
+            .buttonStyle(XCardChildPressStyle())
             .foregroundStyle(.primary)
         }
     }

@@ -611,6 +611,25 @@ struct TimetableView: View {
                     Label("导入课表", systemImage: "square.and.arrow.down")
                 }
             }
+            if !app.isStandaloneMode, app.isParticipantSelected(TimetableMemberID.selfID) {
+                Button {
+                    Task {
+                        await app.refresh()
+                        jump(to: week, animated: false)
+                    }
+                } label: {
+                    Group {
+                        if app.isLoading {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                    }
+                    .frame(width: 22, height: 22)
+                }
+                .disabled(app.isLoading)
+            }
             if isViewingOnlySelf && app.canEditTimetable {
                 Menu {
                     Button {
@@ -644,25 +663,6 @@ struct TimetableView: View {
                 } label: {
                     Label("添加课程", systemImage: "plus")
                 }
-            }
-            if !app.isStandaloneMode, app.isParticipantSelected(TimetableMemberID.selfID) {
-                Button {
-                    Task {
-                        await app.refresh()
-                        jump(to: week, animated: false)
-                    }
-                } label: {
-                    Group {
-                        if app.isLoading {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                        }
-                    }
-                    .frame(width: 22, height: 22)
-                }
-                .disabled(app.isLoading)
             }
         }
     }
@@ -1425,6 +1425,8 @@ struct TimetableScheduleHubView: View {
     }
 
     @Binding var visibleWeek: Int?
+    @Environment(\.activeMainTabIndex) private var activeMainTabIndex
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(TimetableScheduleHubView.segmentStorageKey) private var segment: Segment = .timetable
     @State private var hasMountedTimetable = false
     @State private var hasMountedSchedule = false
@@ -1442,6 +1444,7 @@ struct TimetableScheduleHubView: View {
                         isActiveInHub: isActive
                     )
                     .opacity(isActive ? 1 : 0)
+                    .offset(x: (!reduceMotion && !isActive) ? -18 : 0)
                     .allowsHitTesting(isActive)
                     .accessibilityHidden(!isActive)
                     .zIndex(isActive ? 1 : 0)
@@ -1456,11 +1459,14 @@ struct TimetableScheduleHubView: View {
                         isActiveInHub: isActive
                     )
                     .opacity(isActive ? 1 : 0)
+                    .offset(x: (!reduceMotion && !isActive) ? 18 : 0)
                     .allowsHitTesting(isActive)
                     .accessibilityHidden(!isActive)
                     .zIndex(isActive ? 1 : 0)
                 }
             }
+            .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.88), value: segment)
+            .xTabHorizontalSlide(activeIndex: activeMainTabIndex, tabIndex: 1)
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
