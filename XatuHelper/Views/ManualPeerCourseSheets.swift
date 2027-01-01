@@ -83,7 +83,7 @@ struct ManualPeerCreateSheet: View {
     }
 }
 
-/// 手动外校课表的课程管理列表：支持连续录入、点击编辑、左滑删除
+/// 手动外校课表的课程管理列表：支持连续录入、点击编辑、长按菜单删除
 struct ManualPeerCourseManagerSheet: View {
     @EnvironmentObject private var app: AppState
     @Environment(\.dismiss) private var dismiss
@@ -114,127 +114,58 @@ struct ManualPeerCourseManagerSheet: View {
         NavigationStack {
             Group {
                 if let peer {
-                    List {
-                        Section {
-                            HStack(spacing: 12) {
-                                Circle()
-                                    .fill(PeerPalette.color(for: peer.colorIndex))
-                                    .frame(width: 12, height: 12)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(peer.nickname)
-                                        .font(.headline)
-                                    let details = [
-                                        peer.trimmedSchoolName.isEmpty ? "外校课表" : peer.trimmedSchoolName,
-                                        PeerTimetable.weekOffsetLabel(peer.effectiveWeekOffset),
-                                    ].joined(separator: " · ")
-                                    Text(details)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                HStack(spacing: 12) {
-                                    if let onRequestQRUpdate {
-                                        Button("扫码更新") {
-                                            onRequestQRUpdate(peer)
-                                            dismiss()
-                                        }
-                                        .font(.subheadline)
-                                        .buttonStyle(.borderless)
-                                    }
-                                    Button("资料") { showEditMeta = true }
-                                        .font(.subheadline)
-                                        .buttonStyle(.borderless)
-                                }
-                            }
-                        }
+                    let peerTint = PeerPalette.color(for: peer.colorIndex)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            peerHeaderCard(peer: peer, tint: peerTint)
 
-                        if groupedByDay.isEmpty {
-                            Section {
-                                VStack(spacing: 12) {
-                                    XIconBadge(systemName: "calendar.badge.plus", tint: PeerPalette.color(for: peer.colorIndex), size: 52)
-                                    Text("还没有添加课程")
-                                        .font(.subheadline.weight(.medium))
-                                    Text("录入后即可在课表页单人查看、双人对比或多人查空课。")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .multilineTextAlignment(.center)
-                                    Button {
-                                        showAddCourse = true
-                                    } label: {
-                                        HStack(spacing: 6) {
-                                            Image(systemName: "plus")
-                                            Text("添加课程")
-                                        }
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 6)
-                                    }
-                                    .buttonStyle(.borderedProminent)
-                                    .padding(.top, 4)
-                                }
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 20)
-                            }
-                        } else {
-                            ForEach(groupedByDay, id: \.day) { group in
-                                Section("周\(group.blocks[0].weekdayLabel)") {
-                                    ForEach(group.blocks) { block in
-                                        Button {
-                                            editingBlock = block
-                                        } label: {
-                                            VStack(alignment: .leading, spacing: 4) {
-                                                HStack {
-                                                    Text(block.name)
-                                                        .font(.body.weight(.medium))
-                                                        .foregroundStyle(.primary)
-                                                    Spacer()
-                                                    Text(block.periodText)
-                                                        .font(.caption.monospacedDigit())
-                                                        .foregroundStyle(.secondary)
-                                                }
-                                                let meta = [block.weeksText, block.room, block.teacher]
-                                                    .filter { !$0.isEmpty }
-                                                    .joined(separator: " · ")
-                                                Text(meta)
-                                                    .font(.caption)
-                                                    .foregroundStyle(.secondary)
-                                            }
-                                            .padding(.vertical, 2)
-                                        }
-                                        .swipeActions(edge: .trailing) {
-                                            Button(role: .destructive) {
-                                                app.removeManualPeerCourse(peerID: peerID, occurrenceIDs: block.occurrenceIDs)
-                                            } label: {
-                                                Label("删除", systemImage: "trash")
-                                            }
-                                        }
-                                    }
+                            if groupedByDay.isEmpty {
+                                emptyCoursesCard(tint: peerTint)
+                            } else {
+                                ForEach(groupedByDay, id: \.day) { group in
+                                    dayCoursesCard(group: group, tint: peerTint)
                                 }
                             }
                         }
+                        .padding(.horizontal, 20)
+                        .padding(.top, 12)
+                        .padding(.bottom, 28)
+                        .frame(maxWidth: 720)
+                        .frame(maxWidth: .infinity)
                     }
-                    .scrollContentBackground(.hidden)
                     .background {
-                        XAmbientTopGlow(color: PeerPalette.color(for: peer.colorIndex), secondaryColor: .blue, height: 180)
-                            .opacity(0.75)
+                        ZStack(alignment: .top) {
+                            Color(.systemGroupedBackground)
+                                .ignoresSafeArea()
+                            XAmbientTopGlow(color: peerTint, secondaryColor: peerTint.opacity(0.45), height: 180)
+                                .opacity(0.85)
+                        }
                     }
                     .navigationTitle("\(peer.nickname)的课程")
                 } else {
                     ContentUnavailableView("成员不存在", systemImage: "person.slash")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color(.systemGroupedBackground).ignoresSafeArea())
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .accessibilityLabel("完成")
+                }
+                ToolbarItem(placement: .primaryAction) {
                     Button {
                         showAddCourse = true
                     } label: {
-                        Label("添加课程", systemImage: "plus")
+                        Image(systemName: "plus")
                     }
                     .disabled(peer == nil)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
+                    .accessibilityLabel("添加课程")
                 }
             }
             .sheet(isPresented: $showAddCourse) {
@@ -249,6 +180,164 @@ struct ManualPeerCourseManagerSheet: View {
                 }
             }
         }
+        .presentationDragIndicator(.visible)
+    }
+
+    private func peerHeaderCard(peer: PeerTimetable, tint: Color) -> some View {
+        let details = [
+            peer.trimmedSchoolName.isEmpty ? "外校课表" : peer.trimmedSchoolName,
+            PeerTimetable.weekOffsetLabel(peer.effectiveWeekOffset),
+        ].joined(separator: " · ")
+
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                XIconBadge(systemName: "person.fill", tint: tint, size: 40)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(peer.nickname)
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    Text(details)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 4)
+            }
+
+            HStack(spacing: 10) {
+                if let onRequestQRUpdate {
+                    Button {
+                        onRequestQRUpdate(peer)
+                        dismiss()
+                    } label: {
+                        Label("扫码更新", systemImage: "qrcode.viewfinder")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.primary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 36)
+                            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
+                    }
+                    .buttonStyle(XCardPressStyle())
+                }
+
+                Button {
+                    showEditMeta = true
+                } label: {
+                    Label("编辑资料", systemImage: "slider.horizontal.3")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 36)
+                        .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
+                }
+                .buttonStyle(XCardPressStyle())
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .xCard(tint: tint, tintStrength: 0.08, cornerRadius: XRadius.card)
+    }
+
+    private func emptyCoursesCard(tint: Color) -> some View {
+        VStack(spacing: 12) {
+            XIconBadge(systemName: "calendar.badge.plus", tint: tint, size: 52)
+            Text("还没有添加课程")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.primary)
+            Text("录入后即可在课表页单人查看、双人对比或多人查空课。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            Button {
+                showAddCourse = true
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "plus")
+                    Text("添加课程")
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 6)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(tint)
+            .padding(.top, 4)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 28)
+        .padding(.horizontal, 20)
+        .xCard(tint: tint, tintStrength: 0.06, cornerRadius: XRadius.card)
+    }
+
+    private func dayCoursesCard(group: (day: Int, blocks: [CourseBlock]), tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            XCardHeader(
+                systemName: "calendar",
+                tint: tint,
+                title: "周\(group.blocks[0].weekdayLabel)",
+                trailing: "\(group.blocks.count) 门",
+                showsChevron: false
+            )
+
+            VStack(spacing: 0) {
+                ForEach(Array(group.blocks.enumerated()), id: \.element.id) { index, block in
+                    if index > 0 {
+                        Divider().opacity(0.65).padding(.vertical, 10)
+                    }
+
+                    Button {
+                        editingBlock = block
+                    } label: {
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Text(block.name)
+                                        .font(.body.weight(.medium))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Spacer(minLength: 4)
+                                    Text(block.periodText)
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                                let meta = [block.weeksText, block.room, block.teacher]
+                                    .filter { !$0.isEmpty }
+                                    .joined(separator: " · ")
+                                if !meta.isEmpty {
+                                    Text(meta)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(XCardChildPressStyle())
+                    .contextMenu {
+                        Button {
+                            editingBlock = block
+                        } label: {
+                            Label("编辑", systemImage: "pencil")
+                        }
+                        Button(role: .destructive) {
+                            app.removeManualPeerCourse(peerID: peerID, occurrenceIDs: block.occurrenceIDs)
+                        } label: {
+                            Label("删除", systemImage: "trash")
+                        }
+                    }
+                }
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .xCard(cornerRadius: XRadius.card)
+        .xCardPressContainer()
     }
 }
 
