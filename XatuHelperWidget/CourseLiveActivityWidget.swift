@@ -37,9 +37,16 @@ struct CourseLiveActivityWidget: Widget {
                         .padding(.leading, 5)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    course.timer(width: 55, font: .headline)
-                        .modifier(CourseExpandedHeaderAlignment())
-                        .padding(.trailing, 5)
+                    HStack(spacing: 5) {
+                        if !course.finished {
+                            Text(course.countdownLabel)
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(course.foreground.opacity(0.62))
+                        }
+                        course.timer(width: 55, font: .subheadline, horizontalPadding: 8, verticalPadding: 3.5)
+                    }
+                    .modifier(CourseExpandedHeaderAlignment())
+                    .padding(.trailing, 5)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 11) {
@@ -47,11 +54,11 @@ struct CourseLiveActivityWidget: Widget {
                         CourseProgressFooter(course: course, height: 5)
                     }
                     .padding(.horizontal, 7)
-                    .padding(.top, 11)
+                    .padding(.top, 10)
                     .padding(.bottom, 8)
                 }
             } compactLeading: {
-                let room = Text(course.state.room).font(.system(size: 11, weight: .semibold))
+                let room = Text(course.state.room).font(.system(size: 11, weight: .semibold, design: .rounded))
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 3) {
                         course.mark.font(.system(size: 10, weight: .semibold))
@@ -127,7 +134,7 @@ private struct CourseWatchActivityView: View {
                 .minimumScaleFactor(0.75)
             }
             if !course.finished {
-                CourseProgressFooter(course: course, height: 4, routeFont: .caption, routeTruncation: .head, routeLineLimit: 1, spacing: 4)
+                CourseProgressFooter(course: course, height: 4, routeFont: .caption, routeTruncation: .head, routeLineLimit: 1, spacing: 4, showsTimeLabels: false)
             }
         }
         .padding(.horizontal, 8)
@@ -180,7 +187,7 @@ private struct CourseLockScreen: View {
                 CourseActivityCard(course: course)
             }
         }
-        .background(course.background)
+        .background(course.surfaceBackground)
         .activityBackgroundTint(fullscreen ? course.background : .clear)
         .activitySystemActionForegroundColor(course.foreground)
     }
@@ -193,13 +200,20 @@ private struct CourseCompactTimer: View {
         Group {
             if course.finished {
                 course.completionMark(font: .caption)
+                    .frame(width: 20, height: 20)
             } else {
-                course.progressRing
+                Text(timerInterval: course.interval, countsDown: true, showsHours: false)
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .multilineTextAlignment(.trailing)
+                    .foregroundStyle(course.tint)
+                    .frame(maxWidth: 44, alignment: .trailing)
                     .accessibilityLabel(Text(course.countdownLabel))
                     .accessibilityValue(Text(timerInterval: course.interval, countsDown: true))
             }
         }
-        .frame(width: 20, height: 20)
     }
 }
 
@@ -214,7 +228,7 @@ private struct CourseActivityEmblem: View {
             course.mark.font(.system(size: 10, weight: .semibold))
         }
         .foregroundStyle(course.tint)
-        .frame(width: 23, height: 23)
+        .frame(width: 22, height: 22)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(course.isExam ? "考试进度，\(course.phase)" : "课程进度，\(course.phase)"))
     }

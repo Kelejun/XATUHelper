@@ -569,6 +569,7 @@ struct InfoView: View {
             } label: {
                 content
             }
+            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: XRadius.card, style: .continuous))
             .contextMenu {
                 pinContextMenu(for: entry)
             }
@@ -590,7 +591,13 @@ struct InfoView: View {
 
             VStack(spacing: 0) {
                 ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                    compactListRow(entry, showsDivider: index < entries.count - 1)
+                    if index > 0 {
+                        Rectangle()
+                            .fill(Color(.separator).opacity(0.38))
+                            .frame(height: 0.5)
+                            .padding(.leading, 58)
+                    }
+                    compactListRow(entry)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: XRadius.card, style: .continuous))
@@ -599,7 +606,7 @@ struct InfoView: View {
     }
 
     @ViewBuilder
-    private func compactListRow(_ entry: Entry, showsDivider: Bool) -> some View {
+    private func compactListRow(_ entry: Entry) -> some View {
         let pinned = isPinned(entry)
         let canAddMore = pinnedEntries.count < Self.maxPinnedCount
 
@@ -636,15 +643,8 @@ struct InfoView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 11)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground))
         .contentShape(Rectangle())
-        .overlay(alignment: .bottom) {
-            if showsDivider {
-                Rectangle()
-                    .fill(Color(.separator).opacity(0.38))
-                    .frame(height: 0.5)
-                    .padding(.leading, 58)
-            }
-        }
         .animation(didLoadPinned ? .spring(response: 0.28, dampingFraction: 0.82) : nil, value: pinnedList)
         .animation(didLoadPinned ? .spring(response: 0.28, dampingFraction: 0.82) : nil, value: isEditingPins)
 
@@ -663,6 +663,7 @@ struct InfoView: View {
             } label: {
                 rowContent
             }
+            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
             .contextMenu {
                 pinContextMenu(for: entry)
             }
@@ -712,6 +713,7 @@ struct InfoView: View {
                                 .padding(.vertical, 10)
                             }
                         }
+                        .contentShape(.contextMenuPreview, Capsule())
                         .contextMenu {
                             pinContextMenu(for: entry)
                         }
@@ -731,6 +733,12 @@ struct InfoView: View {
         } else {
             VStack(spacing: 0) {
                 ForEach(Array(filteredEntries.enumerated()), id: \.element.id) { index, entry in
+                    if index > 0 {
+                        Rectangle()
+                            .fill(Color(.separator).opacity(0.4))
+                            .frame(height: 0.5)
+                            .padding(.leading, 60)
+                    }
                     XRowPulseButton(cornerRadius: 0) {
                         openEntry(entry)
                     } label: {
@@ -758,16 +766,10 @@ struct InfoView: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 11)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color(.secondarySystemGroupedBackground))
                         .contentShape(Rectangle())
-                        .overlay(alignment: .bottom) {
-                            if index < filteredEntries.count - 1 {
-                                Rectangle()
-                                    .fill(Color(.separator).opacity(0.4))
-                                    .frame(height: 0.5)
-                                    .padding(.leading, 60)
-                            }
-                        }
                     }
+                    .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
                     .contextMenu {
                         pinContextMenu(for: entry)
                     }

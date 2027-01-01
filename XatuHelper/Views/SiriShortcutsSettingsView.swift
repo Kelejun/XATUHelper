@@ -1,9 +1,13 @@
 import AppIntents
+import Intents
 import SwiftUI
 import UIKit
 
 struct SiriShortcutsSettingsView: View {
     @EnvironmentObject private var app: AppState
+    @StateObject private var voiceStore = SiriVoiceShortcutStore()
+    @State private var addingAction: SiriVoiceAction?
+    @State private var editingShortcut: INVoiceShortcut?
     @State private var previewDay: ScheduleDayOption = .tomorrow
     @State private var includeExams = true
     @State private var includeRemote = false
@@ -26,6 +30,7 @@ struct SiriShortcutsSettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 quickEntrySection
+                voiceShortcutsCard
                 builtInShortcutsCard
                 pronunciationCard
                 if app.isLoggedIn {
@@ -48,6 +53,107 @@ struct SiriShortcutsSettingsView: View {
         }
         .navigationTitle("Siri 与快捷指令")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            voiceStore.reload()
+        }
+        .sheet(item: $addingAction, onDismiss: { voiceStore.reload() }) { action in
+            AddVoiceShortcutSheet(shortcut: action.makeINShortcut()) {
+                addingAction = nil
+                voiceStore.reload()
+            }
+        }
+        .sheet(item: Binding(
+            get: { editingShortcut.map(EditableVoiceShortcut.init) },
+            set: { if $0 == nil { editingShortcut = nil } }
+        ), onDismiss: { voiceStore.reload() }) { wrapper in
+            EditVoiceShortcutSheet(voiceShortcut: wrapper.shortcut) {
+                editingShortcut = nil
+                voiceStore.reload()
+            }
+        }
+    }
+
+    private var availableVoiceActions: [SiriVoiceAction] {
+        SiriVoiceAction.allCases.filter { !app.isStandaloneMode || !$0.requiresCampusAccount }
+    }
+
+    private var voiceShortcutsCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 12) {
+                XCardHeader(
+                    systemName: "mic.badge.plus",
+                    tint: .purple,
+                    title: "免说 App 名 · 自定义 Siri 语音",
+                    showsChevron: false
+                )
+
+                VStack(spacing: 0) {
+                    ForEach(Array(availableVoiceActions.enumerated()), id: \.element.id) { index, action in
+                        voiceActionRow(action)
+                        if index < availableVoiceActions.count - 1 {
+                            Divider()
+                                .opacity(0.65)
+                                .padding(.leading, 44)
+                        }
+                    }
+                }
+            }
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .xCard(tint: .purple, tintStrength: 0.06, cornerRadius: XRadius.card)
+
+            Text("录制后可直接对 Siri 说你的自定义口令，无需再加「用 XATune」。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+        }
+    }
+
+    private func voiceActionRow(_ action: SiriVoiceAction) -> some View {
+        let existing = voiceStore.shortcut(for: action)
+        return HStack(spacing: 12) {
+            XIconBadge(systemName: action.icon, tint: action.tint, size: 32)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(action.title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                if let phrase = existing?.invocationPhrase, !phrase.isEmpty {
+                    Text("已添加：“\(phrase)”")
+                        .font(.caption)
+                        .foregroundStyle(.purple)
+                        .lineLimit(1)
+                } else {
+                    Text("建议口令：“\(action.suggestedPhrase)”")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button {
+                if let existing {
+                    editingShortcut = existing
+                } else {
+                    addingAction = action
+                }
+            } label: {
+                Text(existing == nil ? "添加到 Siri" : "已添加")
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .foregroundStyle(existing == nil ? .white : .purple)
+                    .background(
+                        existing == nil ? Color.purple : Color.purple.opacity(0.14),
+                        in: Capsule()
+                    )
+            }
+            .buttonStyle(.plain)
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        .padding(.vertical, 10)
     }
 
     private var quickEntrySection: some View {

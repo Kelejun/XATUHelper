@@ -698,7 +698,7 @@ struct HomeView: View {
                                 title: "已隐藏所有首页卡片",
                                 showsChevron: false
                             )
-                            Text("可在「设置 → 首页卡片」中重新开启并调整顺序。")
+                            Text("可在「设置 → 首页」中重新开启并调整顺序。")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }

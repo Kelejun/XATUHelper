@@ -297,7 +297,7 @@ struct SettingsContent: View {
                 NavigationLink {
                     HomeCardSettingsView()
                 } label: {
-                    settingsRow("首页卡片", systemImage: "square.grid.2x2.fill", tint: .blue)
+                    settingsRow("首页", systemImage: "square.grid.2x2.fill", tint: .blue)
                 }
                 .buttonStyle(.plain)
                 Divider().opacity(0.65).padding(.vertical, 10)

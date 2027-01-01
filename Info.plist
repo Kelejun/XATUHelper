@@ -66,6 +66,15 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>com.cell.xatuapp.siri.today-schedule</string>
+		<string>com.cell.xatuapp.siri.tomorrow-schedule</string>
+		<string>com.cell.xatuapp.siri.next-exam</string>
+		<string>com.cell.xatuapp.siri.electricity</string>
+		<string>com.cell.xatuapp.siri.checkin</string>
+		<string>com.cell.xatuapp.siri.grade</string>
+	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>

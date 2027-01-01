@@ -186,6 +186,7 @@ struct ContentView: View {
         .onChange(of: colorScheme, initial: true) { _, scheme in
             CourseActivityController.shared.setDarkAppearance(scheme == .dark)
         }
+        .modifier(SiriVoiceActivityContinuationModifier(app: app))
         .animation(.easeInOut(duration: 0.2), value: app.isLoggedIn)
         .background {
             AnnouncementNotice(center: announcements,

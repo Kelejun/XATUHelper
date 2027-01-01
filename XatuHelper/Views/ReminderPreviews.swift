@@ -276,7 +276,11 @@ struct CourseActivityPreview: View {
                 let offset = tick.date.addingTimeInterval(remaining).timeIntervalSince(end)
                 let state = CourseActivityAttributes.ContentState(slot: slot, timeOffset: offset)
                 CourseActivityCard(course: CoursePresentation(state: state, colorScheme: scheme, now: tick.date))
-                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                    .clipShape(RoundedRectangle(cornerRadius: XRadius.card, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: XRadius.card, style: .continuous)
+                            .strokeBorder(Color(.separator).opacity(0.35), lineWidth: 0.5)
+                    )
             }
         } else if let slot = examSlot {
             let end = slot.exam.start
@@ -285,7 +289,11 @@ struct CourseActivityPreview: View {
                 let offset = tick.date.addingTimeInterval(remaining).timeIntervalSince(end)
                 let state = CourseActivityAttributes.ContentState(examSlot: slot, timeOffset: offset)
                 CourseActivityCard(course: CoursePresentation(state: state, colorScheme: scheme, now: tick.date))
-                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                    .clipShape(RoundedRectangle(cornerRadius: XRadius.card, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: XRadius.card, style: .continuous)
+                            .strokeBorder(Color(.separator).opacity(0.35), lineWidth: 0.5)
+                    )
             }
         } else {
             Text(emptyMessage)

@@ -85,17 +85,34 @@ struct CalendarSyncSettingsSection: View {
 
     @ViewBuilder
     private var innerContent: some View {
-        Toggle("写入日历日程", isOn: enabledBinding)
+        Toggle("把课程与考试写入系统日历日程", isOn: enabledBinding)
             .disabled(busy)
         if isTimetableEnabled {
-            LabeledContent("日历方式") {
-                Picker("日历方式", selection: layoutBinding) {
-                    ForEach(CalendarSyncLayout.allCases, id: \.self) { option in
-                        Text(option.label).tag(option)
+            HStack(spacing: 12) {
+                Text("日历方式")
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 8)
+                Menu {
+                    Picker("日历方式", selection: layoutBinding) {
+                        ForEach(CalendarSyncLayout.allCases, id: \.self) { option in
+                            Text(option.label).tag(option)
+                        }
                     }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(layout.label)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .allowsTightening(true)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .foregroundStyle(Color.accentColor)
+                    .fixedSize(horizontal: true, vertical: false)
                 }
-                .pickerStyle(.menu)
-                .labelsHidden()
+                .accessibilityLabel("日历方式")
+                .accessibilityValue(layout.label)
             }
             .disabled(busy || app.calendarSyncing)
 
@@ -130,7 +147,7 @@ struct CalendarSyncSettingsSection: View {
             if asCard {
                 VStack(alignment: .leading, spacing: 8) {
                     VStack(alignment: .leading, spacing: 12) {
-                        XCardHeader(systemName: "calendar.badge.plus", tint: .blue, title: "写入日历日程", showsChevron: false)
+                        XCardHeader(systemName: "calendar.badge.plus", tint: .blue, title: "把课程与考试写入系统日历日程", showsChevron: false)
                         innerContent
                     }
                     .padding(18)
@@ -147,7 +164,7 @@ struct CalendarSyncSettingsSection: View {
                 Section {
                     innerContent
                 } header: {
-                    Text("写入日历日程")
+                    Text("把课程与考试写入系统日历日程")
                 } footer: {
                     if let footerText {
                         Text(footerText)
@@ -169,7 +186,7 @@ struct CalendarSyncSettingsSection: View {
         } message: {
             Text("请在系统设置中允许 XATune 完全访问日历，以便写入和自动更新课程、考试与日程安排。")
         }
-        .alert("关闭写入日历日程", isPresented: $showsDisableConfirm) {
+        .alert("关闭写入系统日历日程", isPresented: $showsDisableConfirm) {
             Button("移除日历并关闭", role: .destructive) {
                 disableSync(removeCalendars: true)
             }
@@ -321,7 +338,7 @@ struct ScheduleCalendarSyncSettingsSection: View {
 
     @ViewBuilder
     private var innerContent: some View {
-        Toggle("写入日程", isOn: enabledBinding)
+        Toggle("把日程写入系统日历日程", isOn: enabledBinding)
             .disabled(busy)
         if isScheduleSyncEnabled {
             if authStatus != .fullAccess {
@@ -350,7 +367,7 @@ struct ScheduleCalendarSyncSettingsSection: View {
             if asCard {
                 VStack(alignment: .leading, spacing: 8) {
                     VStack(alignment: .leading, spacing: 12) {
-                        XCardHeader(systemName: "calendar.badge.plus", tint: .teal, title: "写入日历日程", showsChevron: false)
+                        XCardHeader(systemName: "calendar.badge.plus", tint: .teal, title: "把日程写入系统日历日程", showsChevron: false)
                         innerContent
                     }
                     .padding(18)
@@ -367,7 +384,7 @@ struct ScheduleCalendarSyncSettingsSection: View {
                 Section {
                     innerContent
                 } header: {
-                    Text("写入日历日程")
+                    Text("把日程写入系统日历日程")
                 } footer: {
                     if let footerText {
                         Text(footerText)
@@ -389,7 +406,7 @@ struct ScheduleCalendarSyncSettingsSection: View {
         } message: {
             Text("请在系统设置中允许 XATune 完全访问日历，以便写入和自动更新日程安排。")
         }
-        .alert("关闭写入日历日程", isPresented: $showsDisableConfirm) {
+        .alert("关闭写入系统日历日程", isPresented: $showsDisableConfirm) {
             Button("移除日历并关闭", role: .destructive) {
                 disableSync(removeCalendars: true)
             }

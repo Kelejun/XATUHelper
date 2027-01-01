@@ -8,6 +8,9 @@ struct HomeCardSettingsView: View {
 
     @State private var visibleCards: [HomeCardKind] = []
     @State private var draggingCard: HomeCardKind?
+    @State private var dragStartMidY: CGFloat?
+    @State private var dragTargetY: CGFloat?
+    @State private var rowFrames: [HomeCardKind: CGRect] = [:]
 
     private var hiddenSet: Set<HomeCardKind> {
         HomeCardLayoutConfig.resolvedHidden(from: hiddenRaw)
@@ -38,18 +41,18 @@ struct HomeCardSettingsView: View {
                                 if index < visibleCards.count - 1 {
                                     Divider()
                                         .opacity(0.65)
-                                        .padding(.leading, 44)
+                                        .padding(.leading, 72)
                                 }
                             }
+                        }
+                        .coordinateSpace(name: "homeCardList")
+                        .onPreferenceChange(CardFramePreferenceKey.self) { frames in
+                            rowFrames = frames
                         }
                     }
                     .padding(18)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .xCard(cornerRadius: XRadius.card)
-                    .onDrop(of: [.text], isTargeted: nil) { _ in
-                        draggingCard = nil
-                        return false
-                    }
 
                     Text("可拖动卡片或使用上下箭头调整顺序，关闭后对应内容将从首页隐藏。关闭「当前 / 下一节课」时，对应课程仍会在日程卡片中显示。")
                         .font(.footnote)
@@ -93,7 +96,7 @@ struct HomeCardSettingsView: View {
                 XAmbientTopGlow(color: .blue, secondaryColor: .indigo, height: 180)
             }
         }
-        .navigationTitle("首页卡片")
+        .navigationTitle("首页")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             reloadVisibleCards()
@@ -107,8 +110,43 @@ struct HomeCardSettingsView: View {
         let isEnabled = !hiddenSet.contains(card)
         let isFirst = index == 0
         let isLast = index == visibleCards.count - 1
+        let isDragging = draggingCard == card
+        let currentMidY = rowFrames[card]?.midY ?? 0
+        let dragOffsetY: CGFloat = isDragging ? ((dragTargetY ?? currentMidY) - currentMidY) : 0
+
+        let handleDragGesture = DragGesture(minimumDistance: 2, coordinateSpace: .named("homeCardList"))
+            .onChanged { value in
+                handleDragChanged(for: card, translationY: value.translation.height)
+            }
+            .onEnded { _ in
+                handleDragEnded()
+            }
+
+        let rowLongPressDragGesture = LongPressGesture(minimumDuration: 0.25)
+            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("homeCardList")))
+            .onChanged { value in
+                switch value {
+                case .first(true):
+                    break
+                case .second(true, let drag):
+                    handleDragChanged(for: card, translationY: drag?.translation.height ?? 0)
+                default:
+                    break
+                }
+            }
+            .onEnded { _ in
+                handleDragEnded()
+            }
 
         return HStack(spacing: 12) {
+            Image(systemName: "line.3.horizontal")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(isDragging ? Color.primary : Color(.tertiaryLabel))
+                .frame(width: 24, height: 36)
+                .contentShape(Rectangle())
+                .highPriorityGesture(handleDragGesture)
+                .accessibilityLabel("拖动调整 \(card.title) 顺序")
+
             XIconBadge(systemName: card.systemImage, tint: card.tint, size: 32)
                 .opacity(isEnabled ? 1 : 0.45)
 
@@ -173,21 +211,67 @@ struct HomeCardSettingsView: View {
             .labelsHidden()
         }
         .padding(.vertical, 10)
-        .opacity(draggingCard == card ? 0.55 : 1)
-        .contentShape(Rectangle())
-        .onDrag {
-            draggingCard = card
-            return NSItemProvider(object: card.rawValue as NSString)
+        .padding(.horizontal, isDragging ? 8 : 0)
+        .background {
+            if isDragging {
+                RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous)
+                    .fill(Color(.secondarySystemGroupedBackground))
+                    .shadow(color: .black.opacity(0.14), radius: 12, x: 0, y: 6)
+            }
         }
-        .onDrop(
-            of: [.text],
-            delegate: HomeCardDropDelegate(
-                target: card,
-                items: $visibleCards,
-                dragging: $draggingCard,
-                onReorder: persistOrder
-            )
-        )
+        .background {
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: CardFramePreferenceKey.self,
+                    value: [card: proxy.frame(in: .named("homeCardList"))]
+                )
+            }
+        }
+        .scaleEffect(isDragging ? 1.02 : 1)
+        .offset(y: dragOffsetY)
+        .zIndex(isDragging ? 10 : 0)
+        .contentShape(Rectangle())
+        .gesture(rowLongPressDragGesture)
+    }
+
+    private func handleDragChanged(for card: HomeCardKind, translationY: CGFloat) {
+        if draggingCard != card {
+            draggingCard = card
+            dragStartMidY = rowFrames[card]?.midY
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
+        guard let startMidY = dragStartMidY,
+              let index = visibleCards.firstIndex(of: card) else {
+            return
+        }
+        let targetY = startMidY + translationY
+        dragTargetY = targetY
+
+        if index > 0,
+           let prevMidY = rowFrames[visibleCards[index - 1]]?.midY,
+           targetY < prevMidY {
+            withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                visibleCards.swapAt(index, index - 1)
+            }
+            UISelectionFeedbackGenerator().selectionChanged()
+            persistOrder()
+        } else if index < visibleCards.count - 1,
+                  let nextMidY = rowFrames[visibleCards[index + 1]]?.midY,
+                  targetY > nextMidY {
+            withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                visibleCards.swapAt(index, index + 1)
+            }
+            UISelectionFeedbackGenerator().selectionChanged()
+            persistOrder()
+        }
+    }
+
+    private func handleDragEnded() {
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+            draggingCard = nil
+            dragStartMidY = nil
+            dragTargetY = nil
+        }
     }
 
     private func reloadVisibleCards() {
@@ -220,35 +304,10 @@ struct HomeCardSettingsView: View {
     }
 }
 
-private struct HomeCardDropDelegate: DropDelegate {
-    let target: HomeCardKind
-    @Binding var items: [HomeCardKind]
-    @Binding var dragging: HomeCardKind?
-    let onReorder: () -> Void
+private struct CardFramePreferenceKey: PreferenceKey {
+    static var defaultValue: [HomeCardKind: CGRect] = [:]
 
-    func dropEntered(info: DropInfo) {
-        guard let dragging,
-              dragging != target,
-              let fromIndex = items.firstIndex(of: dragging),
-              let toIndex = items.firstIndex(of: target) else {
-            return
-        }
-        UISelectionFeedbackGenerator().selectionChanged()
-        withAnimation(.spring(response: 0.30, dampingFraction: 0.82)) {
-            items.move(
-                fromOffsets: IndexSet(integer: fromIndex),
-                toOffset: toIndex > fromIndex ? toIndex + 1 : toIndex
-            )
-        }
-        onReorder()
-    }
-
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        DropProposal(operation: .move)
-    }
-
-    func performDrop(info: DropInfo) -> Bool {
-        dragging = nil
-        return true
+    static func reduce(value: inout [HomeCardKind: CGRect], nextValue: () -> [HomeCardKind: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
     }
 }
