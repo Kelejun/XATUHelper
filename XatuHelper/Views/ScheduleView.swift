@@ -609,131 +609,26 @@ struct ScheduleView: View {
                     .padding(.top, 64)
                 }
             } else {
-                List {
-                    if let bannerMessage = chaoxingBannerMessage {
-                        Section {
+                ScrollView {
+                    LazyVStack(spacing: 14) {
+                        if let bannerMessage = chaoxingBannerMessage {
                             chaoxingStatusBanner(bannerMessage)
-                                .listRowInsets(EdgeInsets())
-                                .listRowBackground(Color.clear)
-                                .listRowSeparator(.hidden)
+                        }
+
+                        ForEach(buckets, id: \.urgency.id) { bucket in
+                            deadlineBucketCard(urgency: bucket.urgency, items: bucket.items)
+                        }
+
+                        if !completed.isEmpty {
+                            completedDeadlinesCard(completed)
                         }
                     }
-
-                    ForEach(buckets, id: \.urgency.id) { bucket in
-                        Section {
-                            ForEach(bucket.items) { item in
-                                deadlineRow(item)
-                                    .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
-                                    .listRowBackground(Color(.secondarySystemGroupedBackground))
-                                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                        Button(role: .destructive) {
-                                            withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
-                                                app.deleteScheduleItem(id: item.id)
-                                            }
-                                        } label: {
-                                            Label("删除", systemImage: "trash")
-                                        }
-
-                                        if !isDisplayCompleted(item) {
-                                            Button {
-                                                withAnimation(.spring(response: 0.34, dampingFraction: 0.85)) {
-                                                    app.postponeScheduleItemDeadline(id: item.id, byDays: 1)
-                                                }
-                                            } label: {
-                                                Label("推迟 1 天", systemImage: "calendar.badge.plus")
-                                            }
-                                            .tint(.orange)
-                                        }
-                                    }
-                            }
-                        } header: {
-                            XCardHeader(
-                                systemName: urgencyIconName(for: bucket.urgency),
-                                tint: urgencyHeaderColor(for: bucket.urgency),
-                                title: bucket.urgency.title,
-                                trailing: "\(bucket.items.count) 项",
-                                showsChevron: false
-                            )
-                            .textCase(nil)
-                        }
-                    }
-
-                    if !completed.isEmpty {
-                        let visibleItems = Array(completed.prefix(completedDisplayLimit))
-                        let remaining = max(0, completed.count - visibleItems.count)
-
-                        Section {
-                            if showsCompletedDeadlines {
-                                ForEach(visibleItems) { item in
-                                    deadlineRow(item)
-                                        .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
-                                        .listRowBackground(Color(.secondarySystemGroupedBackground))
-                                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                            Button(role: .destructive) {
-                                                withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
-                                                    app.deleteScheduleItem(id: item.id)
-                                                }
-                                            } label: {
-                                                Label("删除", systemImage: "trash")
-                                            }
-                                        }
-                                }
-
-                                if remaining > 0 {
-                                    Button {
-                                        withAnimation(.snappy(duration: 0.2)) {
-                                            completedDisplayLimit += 30
-                                        }
-                                    } label: {
-                                        Text("显示更多（还有 \(remaining) 项）")
-                                            .font(.subheadline.weight(.medium))
-                                            .foregroundStyle(Color.accentColor)
-                                            .frame(maxWidth: .infinity)
-                                            .padding(.vertical, 4)
-                                    }
-                                    .listRowBackground(Color(.secondarySystemGroupedBackground))
-                                }
-                            }
-                        } header: {
-                            Button {
-                                withAnimation(.snappy(duration: 0.24)) {
-                                    showsCompletedDeadlines.toggle()
-                                    if !showsCompletedDeadlines {
-                                        completedDisplayLimit = 15
-                                    }
-                                }
-                            } label: {
-                                HStack(spacing: 8) {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .font(.system(size: 14, weight: .semibold))
-                                        .foregroundStyle(.green)
-                                    Text("已完成")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.secondary)
-                                    Spacer(minLength: 4)
-                                    Text("\(completed.count) 项")
-                                        .font(.subheadline.weight(.medium))
-                                        .foregroundStyle(.secondary)
-                                        .monospacedDigit()
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(.tertiary)
-                                        .rotationEffect(.degrees(showsCompletedDeadlines ? 90 : 0))
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .textCase(nil)
-                        }
-                    }
+                    .frame(maxWidth: 760)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 14)
+                    .padding(.bottom, max(28, bottomSafeInset + 16))
                 }
-                .listStyle(.insetGrouped)
-                .scrollContentBackground(.hidden)
-                .listSectionSpacing(14)
-                .contentMargins(.top, 10, for: .scrollContent)
-                .contentMargins(.bottom, max(28, bottomSafeInset + 16), for: .scrollContent)
-                .frame(maxWidth: 760)
-                .frame(maxWidth: .infinity)
                 .refreshable {
                     if app.isChaoxingConnected {
                         await app.syncChaoxing(force: true)
@@ -757,6 +652,116 @@ struct ScheduleView: View {
                 }
             }
         }
+    }
+
+    private func deadlineBucketCard(urgency: ScheduleAggregator.DeadlineUrgency, items: [ScheduleItem]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            XCardHeader(
+                systemName: urgencyIconName(for: urgency),
+                tint: urgencyHeaderColor(for: urgency),
+                title: urgency.title,
+                trailing: "\(items.count) 项",
+                showsChevron: false
+            )
+            .padding(.horizontal, 20)
+
+            VStack(spacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    if index > 0 {
+                        Divider()
+                            .padding(.leading, 46)
+                            .padding(.trailing, 12)
+                    }
+                    deadlineRow(item)
+                }
+            }
+            .padding(.horizontal, 8)
+        }
+        .padding(.top, 18)
+        .padding(.bottom, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .xCard(
+            tint: urgencyCardTint(for: urgency),
+            tintStrength: urgencyTintStrength(for: urgency),
+            cornerRadius: XRadius.card
+        )
+    }
+
+    private func completedDeadlinesCard(_ completed: [ScheduleItem]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.snappy(duration: 0.24)) {
+                    showsCompletedDeadlines.toggle()
+                    if !showsCompletedDeadlines {
+                        completedDisplayLimit = 15
+                    }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.green)
+                    Text("已完成")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 4)
+                    Text("\(completed.count) 项")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(showsCompletedDeadlines ? 90 : 0))
+                }
+                .padding(.horizontal, 20)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if showsCompletedDeadlines {
+                let visibleItems = Array(completed.prefix(completedDisplayLimit))
+                let remaining = max(0, completed.count - visibleItems.count)
+
+                VStack(spacing: 0) {
+                    ForEach(Array(visibleItems.enumerated()), id: \.element.id) { index, item in
+                        if index > 0 {
+                            Divider()
+                                .padding(.leading, 46)
+                                .padding(.trailing, 12)
+                        }
+                        deadlineRow(item)
+                    }
+
+                    if remaining > 0 {
+                        Divider()
+                            .padding(.leading, 46)
+                            .padding(.trailing, 12)
+                        Button {
+                            withAnimation(.snappy(duration: 0.2)) {
+                                completedDisplayLimit += 30
+                            }
+                        } label: {
+                            Text("显示更多（还有 \(remaining) 项）")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(Color.accentColor)
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, 12)
+                                .padding(.bottom, 6)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.top, 8)
+                .transition(.opacity)
+            }
+        }
+        .padding(.top, 18)
+        .padding(.bottom, showsCompletedDeadlines ? 10 : 18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .clipped()
+        .xCard(cornerRadius: XRadius.card)
     }
 
     private func scheduleEmptyState<Actions: View>(
@@ -922,7 +927,8 @@ struct ScheduleView: View {
             }
             .buttonStyle(.plain)
         }
-        .padding(.vertical, 2)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: XRadius.inner, style: .continuous))
         .contextMenu {
             Button {
