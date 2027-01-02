@@ -495,21 +495,11 @@ struct InfoView: View {
         let content = HStack(spacing: 11) {
             serviceIcon(entry, size: 34)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(entry.shortTitle)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-
-                let sub = compactSubtitle(for: entry)
-                if !sub.isEmpty {
-                    Text(sub)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(entry.shortTitle)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
             if isEditingPins {
                 Image(systemName: "line.3.horizontal")
@@ -614,20 +604,11 @@ struct InfoView: View {
             serviceIcon(entry, size: 30)
                 .opacity(isEditingPins && !pinned && !canAddMore ? 0.45 : 1)
 
-            VStack(alignment: .leading, spacing: 1.5) {
-                Text(entry.title)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                let sub = subtitle(for: entry)
-                if !sub.isEmpty {
-                    Text(sub)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(entry.title)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
             if isEditingPins {
                 Image(systemName: pinned ? "minus.circle.fill" : "plus.circle.fill")
@@ -744,20 +725,11 @@ struct InfoView: View {
                     } label: {
                         HStack(spacing: 12) {
                             serviceIcon(entry, size: 32)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(entry.title)
-                                    .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                let sub = subtitle(for: entry)
-                                if !sub.isEmpty {
-                                    Text(sub)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            Text(entry.title)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
 
                             Image(systemName: entry.isWeb ? "arrow.up.right" : "chevron.right")
                                 .font(.caption2.weight(.semibold))
@@ -985,51 +957,21 @@ struct InfoView: View {
         }
     }
 
-    private func subtitle(for entry: Entry) -> String {
-        if entry == .bill {
-            if app.isGraduateMode && !app.isGraduateCASBound {
-                return "绑定统一身份认证后查看"
-            }
-            if let balance = app.electricityBalance {
-                return "剩 \(balance) \(app.electricityUnit)"
-            }
-        }
-        return entry.subtitle
-    }
-
-    private func compactSubtitle(for entry: Entry) -> String {
-        if entry == .bill {
-            if app.isGraduateMode && !app.isGraduateCASBound {
-                return "待绑定"
-            }
-            if let balance = app.electricityBalance {
-                return "剩 \(balance) \(app.electricityUnit)"
-            }
-        }
-        if entry.isWeb {
-            return "外部网页"
-        }
-        return entry.subtitle
-    }
-
     private func serviceRow(_ entry: Entry, showsDivider: Bool) -> some View {
         HStack(spacing: 14) {
             serviceIcon(entry, size: 36)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(entry.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
-                let subtitle = subtitle(for: entry)
-                if !subtitle.isEmpty {
-                    Text(subtitle).font(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .multilineTextAlignment(.leading)
+            Text(entry.title)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .multilineTextAlignment(.leading)
             Spacer(minLength: 4)
             Image(systemName: entry.isWeb ? "arrow.up.right" : "chevron.right")
                 .font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
         .contentShape(Rectangle())
         .overlay(alignment: .bottom) {
             if showsDivider {
